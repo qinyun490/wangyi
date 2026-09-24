@@ -1,0 +1,43 @@
+# ===== Unreal Engine 5 generated files =====
+Binaries/
+DerivedDataCache/
+Intermediate/
+Saved/
+
+# Visual Studio user/solution files (regenerate via "Generate Visual Studio project files")
+.vs/
+
+# JetBrains Rider / CLion IDE settings
+.idea/
+*.sln
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+.vsconfig
+
+# Build output
+[Bb]uild/
+[Bb]in/
+[Oo]bj/
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+
+# Compiled C++ artifacts
+*.obj
+*.pch
+*.pdb
+*.lib
+*.dll
+*.exp
+*.VC.db
+*.opensdf
+*.opendb
+*.sdf
+*.cachefile
+
+# Crash reports / logs / autosave
+CrashReportClient/
+*.log
