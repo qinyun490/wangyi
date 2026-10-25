@@ -1,0 +1,45 @@
+// Fill out your copyright notice in the Description page of Project Settings.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "Weapon_Base.generated.h"
+
+class UWeapon_DataAsset;
+class AController;
+
+UCLASS()
+class CS2_API AWeapon_Base : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AWeapon_Base();
+
+	// 武器数据资产(所有武器都有)
+	UPROPERTY(EditAnywhere, Category = "Weapon")
+	UWeapon_DataAsset* WeaponData;
+
+	// 攻击/使用:由具体武器类实现(单发/霰弹/近战/投掷)。
+	// 注意:UE 反射不允许 UCLASS 里有纯虚函数(= 0),用 PURE_VIRTUAL 达到"抽象"效果。
+	virtual void Fire(FVector StartLocation, FVector AimDirection) PURE_VIRTUAL(AWeapon_Base::Fire, );
+	// 可选接口:有默认空实现,枪械层重写;近战/投掷物不实现就什么都不做
+	virtual void StopFire() {}
+	virtual void Reload() {}
+	
+	// 状态查询(供 HUD/AI 用),枪械/投掷物重写,非枪械返回默认值
+	virtual int32 GetCurrentAmmo() const { return 0; }
+	virtual int32 GetMagazineSize() const { return 0; }
+	virtual bool IsReloading() const { return false; }
+
+	virtual void Tick(float DeltaTime) override;
+
+protected:
+	// 攻击间隔计时(所有武器都有"攻击节奏"),Tick 里累加
+	UPROPERTY()
+	float FireCooldownTimer = 0.f;
+
+	// 计算开火者(武器持有者的 Controller),供伤害判定用
+	AController* GetShooterController() const;
+};

@@ -1,22 +1,22 @@
-# ===== Unreal Engine 5 generated files =====
+# ===== Unreal Engine 5 引擎生成文件 =====
 Binaries/
 DerivedDataCache/
 Intermediate/
 Saved/
 
-# Visual Studio user/solution files (regenerate via "Generate Visual Studio project files")
+# Visual Studio 用户/解决方案文件（可右键项目重新生成）
 .vs/
-
-# JetBrains Rider / CLion IDE settings
-.idea/
 *.sln
 *.suo
 *.user
 *.userosscache
 *.sln.docstates
+
+# JetBrains Rider / CLion IDE 配置缓存
+.idea/
 .vsconfig
 
-# Build output
+# 编译输出目录
 [Bb]uild/
 [Bb]in/
 [Oo]bj/
@@ -25,7 +25,7 @@ Saved/
 x64/
 x86/
 
-# Compiled C++ artifacts
+# C++ 编译产物
 *.obj
 *.pch
 *.pdb
@@ -38,6 +38,12 @@ x86/
 *.sdf
 *.cachefile
 
-# Crash reports / logs / autosave
+# 崩溃报告 / 日志 / 自动备份文件
 CrashReportClient/
 *.log
+*.autosave
+
+# UE 其他杂项缓存
+*.uproject.Dir
+*.uplugin.Dir
+

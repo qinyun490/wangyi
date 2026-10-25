@@ -1,4 +1,5 @@
-// Fill out your copyright notice in the Description page of Project Settings.
+// 玩家角色：第三人称相机 + Enhanced Input 操作定义 + 背包组件
+// 战斗/交互的具体玩法用蓝图事件钩子接入，这里只定义操作与状态。
 
 #pragma once
 
@@ -6,24 +7,108 @@
 #include "GameFramework/Character.h"
 #include "MyCharacter.generated.h"
 
+class USpringArmComponent;
+class UCameraComponent;
+class UInventoryComponent;
+class UInputAction;
+class UInputMappingContext;
+struct FInputActionValue;
+
 UCLASS()
 class WANGYI_API AMyCharacter : public ACharacter
 {
 	GENERATED_BODY()
 
 public:
-	// Sets default values for this character's properties
 	AMyCharacter();
 
+	// ==== 相机 ====
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
+	USpringArmComponent* CameraBoom;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
+	UCameraComponent* FollowCamera;
+
+	// ==== 背包 ====
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory")
+	UInventoryComponent* InventoryComponent;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Inventory")
+	bool bInventoryOpen = false;
+
+	// ==== 移动参数 ====
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Movement")
+	float WalkSpeed = 600.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Movement")
+	float SprintSpeed = 950.f;
+
+	// ==== Enhanced Input 资产（在角色蓝图/编辑器里赋值） ====
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+	UInputAction* MoveAction = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+	UInputAction* LookAction = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+	UInputAction* JumpAction = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+	UInputAction* SprintAction = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+	UInputAction* FireAction = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+	UInputAction* AimAction = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+	UInputAction* ReloadAction = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+	UInputAction* InteractAction = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+	UInputAction* ToggleInventoryAction = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+	UInputMappingContext* InventoryMappingContext = nullptr;
+
 protected:
-	// Called when the game starts or when spawned
 	virtual void BeginPlay() override;
-
-public:	
-	// Called every frame
-	virtual void Tick(float DeltaTime) override;
-
-	// Called to bind functionality to input
 	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
 
+	// 输入回调
+	void Move(const FInputActionValue& Value);
+	void Look(const FInputActionValue& Value);
+	void StartSprint();
+	void StopSprint();
+	void FirePressed();
+	void AimPressed();
+	void AimReleased();
+	void ReloadPressed();
+	void InteractPressed();
+	void ToggleInventoryPressed();
+
+	// ==== 蓝图事件钩子：具体玩法后续在蓝图接 ====
+	UFUNCTION(BlueprintImplementableEvent, Category = "Combat")
+	void OnFire();
+
+	UFUNCTION(BlueprintImplementableEvent, Category = "Combat")
+	void OnAimStart();
+
+	UFUNCTION(BlueprintImplementableEvent, Category = "Combat")
+	void OnAimEnd();
+
+	UFUNCTION(BlueprintImplementableEvent, Category = "Combat")
+	void OnReload();
+
+	UFUNCTION(BlueprintImplementableEvent, Category = "Interaction")
+	void OnInteract();
+
+	UFUNCTION(BlueprintImplementableEvent, Category = "Inventory")
+	void OnInventoryOpened();
+
+	UFUNCTION(BlueprintImplementableEvent, Category = "Inventory")
+	void OnInventoryClosed();
 };
