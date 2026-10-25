@@ -2,6 +2,7 @@
 
 #include "UI/ItemDragDropOperation.h"
 #include "Blueprint/DragDropOperation.h"
+#include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Input/Reply.h"
 #include "Input/Events.h"
 #include "InputCoreTypes.h"
@@ -18,7 +19,7 @@ FReply UInventoryItemWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry
 	if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 	{
 		// 触发拖拽检测，之后会回调 NativeOnDragDetected
-		return DetectDrag(InMouseEvent, EKeys::LeftMouseButton);
+		return UWidgetBlueprintLibrary::DetectDragIfPressed(InMouseEvent, this, EKeys::LeftMouseButton).NativeReply;
 	}
 	return FReply::Unhandled();
 }

@@ -86,11 +86,11 @@ void UInventoryPanelWidget::PlaceInCanvas(UWidget* Widget, FVector2D Pos, FVecto
 		return;
 	}
 	ItemCanvas->AddChild(Widget);
-	if (UCanvasPanelSlot* Slot = Cast<UCanvasPanelSlot>(Widget->Slot))
+	if (UCanvasPanelSlot* CanvasSlot = Cast<UCanvasPanelSlot>(Widget->Slot))
 	{
-		Slot->SetAutoSize(false);
-		Slot->SetPosition(Pos);
-		Slot->SetSize(Size);
+		CanvasSlot->SetAutoSize(false);
+		CanvasSlot->SetPosition(Pos);
+		CanvasSlot->SetSize(Size);
 	}
 }
 
@@ -234,10 +234,10 @@ void UInventoryPanelWidget::ShowHighlight(FVector2D Pos, FVector2D Size, bool bV
 	}
 	Highlight->SetVisibility(ESlateVisibility::Visible);
 	Highlight->SetColorAndOpacity(bValid ? FLinearColor(0.f, 1.f, 0.f, 0.4f) : FLinearColor(1.f, 0.f, 0.f, 0.4f));
-	if (UCanvasPanelSlot* Slot = Cast<UCanvasPanelSlot>(Highlight->Slot))
+	if (UCanvasPanelSlot* CanvasSlot = Cast<UCanvasPanelSlot>(Highlight->Slot))
 	{
-		Slot->SetPosition(Pos);
-		Slot->SetSize(Size);
+		CanvasSlot->SetPosition(Pos);
+		CanvasSlot->SetSize(Size);
 	}
 }
 

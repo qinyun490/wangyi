@@ -1,0 +1,117 @@
+// Fill out your copyright notice in the Description page of Project Settings.
+
+
+#include "Weapons/Weapon_Shooting.h"
+#include "Weapons/Weapon_DataAsset.h"
+#include "Engine/World.h"
+#include "Engine/DamageEvents.h"
+#include "DrawDebugHelpers.h"
+#include "Characters/CombatCharacter.h"
+#include "Net/UnrealNetwork.h"
+
+void AWeapon_Shooting::BeginPlay()
+{
+	Super::BeginPlay();
+	if (!WeaponData) return;
+	CurrentAmmo = WeaponData->MagazineSize;
+	CurrentSpread = WeaponData->BaseSpread;
+}
+
+void AWeapon_Shooting::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);   // 累加 FireCooldownTimer
+	if (!WeaponData) return;
+
+	if (bIsReloading)
+	{
+		ReloadTimer += DeltaTime;
+		if (ReloadTimer >= WeaponData->ReloadTime)
+		{
+			ReloadTimer = 0.0f;
+			CurrentAmmo = WeaponData->MagazineSize;
+			bIsReloading = false;
+		}
+	}
+
+	if (!bIsFiring)
+	{
+		if (CurrentSpread > WeaponData->BaseSpread)
+		{
+			CurrentSpread = FMath::Max(CurrentSpread - WeaponData->SpreadRecoverySpeed * DeltaTime, WeaponData->BaseSpread);
+		}
+	}
+}
+
+int32 AWeapon_Shooting::GetMagazineSize() const
+{
+	return WeaponData ? WeaponData->MagazineSize : 0;
+}
+
+void AWeapon_Shooting::Fire(FVector StartLocation, FVector AimDirection)
+{
+	if (!WeaponData) return;
+	if (bIsReloading) return;
+	if (CurrentAmmo <= 0) return;
+	if (FireCooldownTimer < 1.0f / WeaponData->RateOfFire) return;
+	if (!bIsAttacking) return;
+	if (!WeaponData->bIsAutomatic) bIsAttacking = false;
+
+	FireCooldownTimer = 0.0f;
+	CurrentAmmo--;
+	bIsFiring = true;
+
+	FVector SpreadDirection = FMath::VRandCone(AimDirection, FMath::DegreesToRadians(CurrentSpread));
+	const FVector Start = StartLocation;
+	const FVector End = Start + SpreadDirection * WeaponData->MaxRange;
+
+	CurrentSpread += WeaponData->BaseSpread;
+
+	FHitResult Hit;
+	FCollisionQueryParams Params;
+	Params.AddIgnoredActor(this);
+	Params.AddIgnoredActor(GetOwner());
+
+	if (GetWorld()->LineTraceSingleByChannel(Hit, Start, End, ECollisionChannel::ECC_Pawn, Params))
+	{
+		if (AActor* HitActor = Hit.GetActor())
+		{
+			HitActor->TakeDamage(WeaponData->Damage, FDamageEvent(), GetShooterController(), this);
+		}
+	}
+
+	DrawDebugLine(GetWorld(), Start, End, FColor::Red, false, 10.0f);
+}
+
+void AWeapon_Shooting::StopFire()
+{
+	bIsFiring = false;
+	bIsAttacking = true;
+}
+
+void AWeapon_Shooting::Reload()
+{
+	if (!WeaponData) return;
+	if (bIsReloading) return;
+	if (CurrentAmmo == WeaponData->MagazineSize) return;
+
+	bIsReloading = true;
+	ReloadTimer = 0.0f;
+}
+
+void AWeapon_Shooting::AimDownSights()
+{
+}
+
+void AWeapon_Shooting::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(AWeapon_Shooting, CurrentAmmo);
+}
+
+void AWeapon_Shooting::OnRep_Ammo()
+{
+	if (ACombatCharacter* OwnerChar = Cast<ACombatCharacter>(GetOwner()))
+	{
+		OwnerChar->RefreshHUD();
+	}
+}
