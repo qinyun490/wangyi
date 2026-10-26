@@ -4,7 +4,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "GameFramework/Character.h"
+#include "Characters/CombatCharacter.h"
 #include "MyCharacter.generated.h"
 
 class USpringArmComponent;
@@ -15,7 +15,7 @@ class UInputMappingContext;
 struct FInputActionValue;
 
 UCLASS()
-class WANGYI_API AMyCharacter : public ACharacter
+class WANGYI_API AMyCharacter : public ACombatCharacter
 {
 	GENERATED_BODY()
 
@@ -84,6 +84,7 @@ protected:
 	void StartSprint();
 	void StopSprint();
 	void FirePressed();
+	void FireReleased();
 	void AimPressed();
 	void AimReleased();
 	void ReloadPressed();

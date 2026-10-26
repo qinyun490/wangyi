@@ -59,6 +59,9 @@ struct FItemDefinition : public FTableRowBase
 	// >1 表示可堆叠（如弹药）
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item")
 	int32 MaxStackSize = 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item", meta = (ClampMin = "0"))
+	int32 ExtractionValue = 0;
 };
 
 // 背包里的一个具体物品实例：记录"它在哪、有几个"

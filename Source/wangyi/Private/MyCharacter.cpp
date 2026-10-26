@@ -11,6 +11,9 @@
 #include "EnhancedInputSubsystems.h"
 #include "InputActionValue.h"
 #include "Inventory/InventoryComponent.h"
+#include "Gameplay/ExtractionActors.h"
+#include "EngineUtils.h"
+#include "Weapons/Weapon_Base.h"
 
 AMyCharacter::AMyCharacter()
 {
@@ -86,7 +89,9 @@ void AMyCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompone
 		}
 		if (FireAction)
 		{
-			EIC->BindAction(FireAction, ETriggerEvent::Started, this, &AMyCharacter::FirePressed);
+			EIC->BindAction(FireAction, ETriggerEvent::Triggered, this, &AMyCharacter::FirePressed);
+			EIC->BindAction(FireAction, ETriggerEvent::Completed, this, &AMyCharacter::FireReleased);
+			EIC->BindAction(FireAction, ETriggerEvent::Canceled, this, &AMyCharacter::FireReleased);
 		}
 		if (AimAction)
 		{
@@ -159,8 +164,14 @@ void AMyCharacter::FirePressed()
 {
 	if (!bInventoryOpen)
 	{
+		if (HasAuthority() && IsValid(CurrentWeapon)) CurrentWeapon->Fire(FollowCamera->GetComponentLocation(), FollowCamera->GetForwardVector());
 		OnFire();
 	}
+}
+
+void AMyCharacter::FireReleased()
+{
+	if (IsValid(CurrentWeapon)) CurrentWeapon->StopFire();
 }
 
 void AMyCharacter::AimPressed()
@@ -180,6 +191,7 @@ void AMyCharacter::ReloadPressed()
 {
 	if (!bInventoryOpen)
 	{
+		if (HasAuthority() && IsValid(CurrentWeapon)) CurrentWeapon->Reload();
 		OnReload();
 	}
 }
@@ -188,6 +200,16 @@ void AMyCharacter::InteractPressed()
 {
 	if (!bInventoryOpen)
 	{
+		AActor* Nearest = nullptr;
+		float BestDistance = 200.f;
+		for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+		{
+			if (!It->IsA<AExtractionChest>() && !It->IsA<AExtractionGold>()) continue;
+			const float Distance = GetDistanceTo(*It);
+			if (Distance <= BestDistance) { BestDistance = Distance; Nearest = *It; }
+		}
+		if (AExtractionChest* Chest = Cast<AExtractionChest>(Nearest)) { Chest->Open(this); return; }
+		if (AExtractionGold* GoldPickup = Cast<AExtractionGold>(Nearest)) { GoldPickup->Collect(this); return; }
 		OnInteract();
 	}
 }
@@ -197,6 +219,8 @@ void AMyCharacter::ToggleInventoryPressed()
 	bInventoryOpen = !bInventoryOpen;
 	if (bInventoryOpen)
 	{
+		FireReleased();
+		StopSprint();
 		OnInventoryOpened();
 	}
 	else

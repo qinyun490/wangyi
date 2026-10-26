@@ -22,6 +22,12 @@ class WANGYI_API UInventoryComponent : public UActorComponent
 public:
 	UInventoryComponent();
 
+	UFUNCTION(BlueprintPure, Category = "Inventory")
+	int32 GetRelicValue() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Inventory")
+	void ClearInventory();
+
 	// ==== 配置 ====
 	// 主网格尺寸（可调，改这里即可换大小）
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory|Grid")

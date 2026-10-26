@@ -580,3 +580,22 @@ FInventoryItem UInventoryComponent::DropItem(int32 UID)
 	}
 	return FInventoryItem();
 }
+
+int32 UInventoryComponent::GetRelicValue() const
+{
+ int64 Value=0;
+ auto Accumulate=[&](const FInventoryItem& Item)
+ {
+  const FItemDefinition* Definition=GetDefinition(Item.ItemID);
+  if (Definition && Definition->Type==EItemType::Relic) Value+=static_cast<int64>(FMath::Max(0,Definition->ExtractionValue))*FMath::Max(0,Item.StackCount);
+ };
+ for (const FInventoryItem& Item: GridItems) Accumulate(Item);
+ for (const FInventorySlot& Entry: Slots) Accumulate(Entry.Item);
+ return static_cast<int32>(FMath::Min<int64>(Value,MAX_int32));
+}
+void UInventoryComponent::ClearInventory()
+{
+ GridItems.Empty();
+ for (FInventorySlot& Entry: Slots) Entry.Item=FInventoryItem();
+ OnInventoryChanged.Broadcast();
+}

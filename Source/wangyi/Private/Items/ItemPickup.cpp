@@ -4,6 +4,8 @@
 #include "Components/SphereComponent.h"
 #include "GameFramework/Character.h"
 #include "Inventory/InventoryComponent.h"
+#include "Game/SurvivalGameMode.h"
+#include "Characters/CombatCharacter.h"
 
 AItemPickup::AItemPickup()
 {
@@ -22,6 +24,9 @@ AItemPickup::AItemPickup()
 void AItemPickup::OnOverlapBegin(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor,
 	UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult)
 {
+	if (!HasAuthority()) return;
+	if (const ASurvivalGameMode* Mode = GetWorld()->GetAuthGameMode<ASurvivalGameMode>())
+		if (!Mode->IsRunning() || OtherActor != Mode->GetRunPlayer()) return;
 	ACharacter* Ch = Cast<ACharacter>(OtherActor);
 	if (!Ch)
 	{
