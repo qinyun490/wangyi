@@ -29,9 +29,6 @@ class WANGYI_API AEnemyCharacter : public ACombatCharacter
 	UWidgetComponent* WidgetComponent;
 
 public:
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Loot")
-	int32 GoldReward = 10;
-
 	UPROPERTY(EditAnywhere, Category = "AI")
 	UAIDataAsset* AICharacterAsset;
 

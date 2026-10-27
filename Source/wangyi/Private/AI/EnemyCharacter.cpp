@@ -18,7 +18,7 @@ AEnemyCharacter::AEnemyCharacter()
 	AIPerceptionComponent = CreateDefaultSubobject<UAIPerceptionComponent>(FName("AIPerceptionComponent"));
 	SightConfig = CreateDefaultSubobject<UAISenseConfig_Sight>(FName("SightConfig"));
 
-	SightConfig->SightRadius = 800.0f;                    // 视距:能看多远
+	SightConfig->SightRadius = 1000.0f;                    // 视距:能看多远
 	SightConfig->LoseSightRadius = 1500.0f;                // 丢失视距:多远才"跟丢"
 	SightConfig->PeripheralVisionAngleDegrees = 45.0f;     // 视野角:扇形总角度
 	SightConfig->DetectionByAffiliation.bDetectEnemies = true;   // 检测敌人
@@ -95,7 +95,6 @@ void AEnemyCharacter::Died()
 
 void AEnemyCharacter::OnPerceptionUpdated(AActor* Actor, FAIStimulus Stimulus)
 {
-	if (!Actor || !Cast<APawn>(Actor) || !Cast<APawn>(Actor)->IsPlayerControlled()) return;
 	if (Stimulus.WasSuccessfullySensed())
 	{
 		PerceivedEnemies.Add(Actor);

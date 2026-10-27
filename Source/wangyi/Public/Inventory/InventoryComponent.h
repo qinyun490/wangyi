@@ -14,6 +14,9 @@ class UDataTable;
 // 背包任何变化后广播，供 UI 刷新
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnInventoryChanged);
 
+// 某类物品的持有数量发生变化时广播；Delta 为正表示获得，为负表示失去
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnItemQuantityChanged, FName, ItemID, int32, Delta);
+
 UCLASS(ClassGroup = (Custom), meta = (BlueprintSpawnableComponent))
 class WANGYI_API UInventoryComponent : public UActorComponent
 {
@@ -21,12 +24,6 @@ class WANGYI_API UInventoryComponent : public UActorComponent
 
 public:
 	UInventoryComponent();
-
-	UFUNCTION(BlueprintPure, Category = "Inventory")
-	int32 GetRelicValue() const;
-
-	UFUNCTION(BlueprintCallable, Category = "Inventory")
-	void ClearInventory();
 
 	// ==== 配置 ====
 	// 主网格尺寸（可调，改这里即可换大小）
@@ -48,6 +45,9 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Inventory")
 	FOnInventoryChanged OnInventoryChanged;
 
+	UPROPERTY(BlueprintAssignable, Category = "Inventory")
+	FOnItemQuantityChanged OnItemQuantityChanged;
+
 	// ==== 查询 ====
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	void GetItemSize(FName ItemID, int32& OutSizeX, int32& OutSizeY) const;
@@ -67,7 +67,19 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	bool FindItem(int32 UID, FInventoryItem& OutItem) const;
 
+	// 统计主网格和专用槽位里所有同类物品的数量
+	UFUNCTION(BlueprintPure, Category = "Inventory")
+	int32 GetTotalItemQuantity(FName ItemID) const;
+
 	// ==== 放置判定 ====
+	// 是否能把整批物品放入主网格；用于拾取/开箱前的原子预检
+	UFUNCTION(BlueprintCallable, Category = "Inventory")
+	bool CanAddItemQuantity(FName ItemID, int32 Quantity) const;
+
+	// 多类物品一起预检，避免分别判断都通过、实际却互相争格。
+	UFUNCTION(BlueprintCallable, Category = "Inventory")
+	bool CanAddItems(const TArray<FItemGrant>& Grants) const;
+
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	bool CanPlaceInGrid(FName ItemID, bool bRotated, int32 X, int32 Y) const;
 
@@ -88,7 +100,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	int32 AddItemToSlot(FName ItemID, int32 SlotIndex, int32 StackCount = 1);
 
-	// 自动找第一个空位（拾取用）
+	// 自动合并已有堆叠并寻找空位（拾取用）。整批放不下时返回 -1 且不修改背包。
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	int32 AddItemAuto(FName ItemID, int32 StackCount = 1);
 

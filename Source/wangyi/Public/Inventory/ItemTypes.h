@@ -43,6 +43,10 @@ struct FItemDefinition : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item")
 	FText DisplayName;
 
+	// 用于商店定价和局外结算的基础价值
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item", meta = (ClampMin = "0"))
+	int32 Value = 0;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item")
 	UTexture2D* Icon = nullptr;
 
@@ -56,12 +60,22 @@ struct FItemDefinition : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item")
 	EItemType Type = EItemType::Other;
 
-	// >1 表示可堆叠（如弹药）
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item")
+	// >1 表示可堆叠（如弹药）；1 表示每个物品独占一个实例
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item", meta = (ClampMin = "1"))
 	int32 MaxStackSize = 1;
+};
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item", meta = (ClampMin = "0"))
-	int32 ExtractionValue = 0;
+// 批量赠予/拾取请求；用于开箱前的全量容量检查。
+USTRUCT(BlueprintType)
+struct FItemGrant
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Item")
+	FName ItemID = NAME_None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Item", meta = (ClampMin = "1"))
+	int32 Quantity = 1;
 };
 
 // 背包里的一个具体物品实例：记录"它在哪、有几个"

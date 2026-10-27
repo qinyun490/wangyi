@@ -11,7 +11,6 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Perception/AISense_Sight.h"
 #include "Net/UnrealNetwork.h"
-#include "Game/SurvivalGameMode.h"
 
 
 ACombatCharacter::ACombatCharacter()
@@ -55,11 +54,11 @@ void ACombatCharacter::Died()
 {
     if (!HasAuthority()) return;
     AController* DeadController = GetController();
+    DetachFromControllerPendingDestroy();
     if (AMatchGameMode* GM = GetWorld()->GetAuthGameMode<AMatchGameMode>())
     {
         GM->HandleDeath(DeadController, LastAttacker);
     }
-    DetachFromControllerPendingDestroy();
     if (IsValid(CurrentWeapon) && CurrentWeapon->GetOwner() == this)
     {
         CurrentWeapon->Destroy();
@@ -69,8 +68,6 @@ void ACombatCharacter::Died()
 
 float ACombatCharacter::TakeDamage(float DamageAmount, FDamageEvent const& DamageEvent, AController* EventInstigator, AActor* DamageCauser)
 {
-    if (const ASurvivalGameMode* Mode = GetWorld()->GetAuthGameMode<ASurvivalGameMode>())
-        if (!Mode->IsRunning()) return 0.f;
     if (!HasAuthority() || Health <= 0.f || DamageAmount <= 0.f) return 0.f;
     const float AppliedDamage = FMath::Clamp(
         Super::TakeDamage(DamageAmount, DamageEvent, EventInstigator, DamageCauser), 0.f, Health);

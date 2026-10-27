@@ -111,6 +111,120 @@ bool UInventoryComponent::FindItem(int32 UID, FInventoryItem& OutItem) const
 	return false;
 }
 
+int32 UInventoryComponent::GetTotalItemQuantity(FName ItemID) const
+{
+	int32 Total = 0;
+	for (const FInventoryItem& Item : GridItems)
+	{
+		if (Item.ItemID == ItemID)
+		{
+			Total += Item.StackCount;
+		}
+	}
+	for (const FInventorySlot& Slot : Slots)
+	{
+		if (!Slot.Item.IsEmpty() && Slot.Item.ItemID == ItemID)
+		{
+			Total += Slot.Item.StackCount;
+		}
+	}
+	return Total;
+}
+
+bool UInventoryComponent::CanAddItemQuantity(FName ItemID, int32 Quantity) const
+{
+	FItemGrant Grant;
+	Grant.ItemID = ItemID;
+	Grant.Quantity = Quantity;
+	TArray<FItemGrant> Grants;
+	Grants.Add(Grant);
+	return CanAddItems(Grants);
+}
+
+bool UInventoryComponent::CanAddItems(const TArray<FItemGrant>& Grants) const
+{
+	if (Grants.IsEmpty())
+	{
+		return false;
+	}
+
+	// 在副本上依序模拟全部赠予。副本包含每一格占用和每一堆剩余容量。
+	TArray<FInventoryItem> Simulated = GridItems;
+	for (const FItemGrant& Grant : Grants)
+	{
+		const FItemDefinition* Definition = GetDefinition(Grant.ItemID);
+		if (!Definition || Grant.Quantity <= 0 ||
+			Definition->SizeX <= 0 || Definition->SizeY <= 0)
+		{
+			return false;
+		}
+
+		const int32 MaxStack = FMath::Max(1, Definition->MaxStackSize);
+		int32 Remaining = Grant.Quantity;
+
+		// 先填未满的同类堆叠，不额外占格。
+		for (FInventoryItem& Existing : Simulated)
+		{
+			if (Existing.ItemID != Grant.ItemID || Existing.StackCount >= MaxStack)
+			{
+				continue;
+			}
+			const int32 Added = FMath::Min(MaxStack - Existing.StackCount, Remaining);
+			Existing.StackCount += Added;
+			Remaining -= Added;
+			if (Remaining == 0)
+			{
+				break;
+			}
+		}
+
+		while (Remaining > 0)
+		{
+			bool bFound = false;
+			for (int32 Y = 0; Y + Definition->SizeY <= GridHeight && !bFound; ++Y)
+			{
+				for (int32 X = 0; X + Definition->SizeX <= GridWidth; ++X)
+				{
+					const FIntRect Candidate(
+						X, Y,
+						X + Definition->SizeX, Y + Definition->SizeY);
+					const bool bOverlaps = Simulated.ContainsByPredicate(
+						[this, &Candidate](const FInventoryItem& Existing)
+						{
+							int32 Width = 0;
+							int32 Height = 0;
+							GetEffectiveSize(Existing, Width, Height);
+							const FIntRect ExistingRect(
+								Existing.GridX, Existing.GridY,
+								Existing.GridX + Width, Existing.GridY + Height);
+							return Candidate.Intersect(ExistingRect);
+						});
+
+					if (!bOverlaps)
+					{
+						FInventoryItem NewItem;
+						NewItem.ItemID = Grant.ItemID;
+						NewItem.Container = EContainerType::Grid;
+						NewItem.GridX = X;
+						NewItem.GridY = Y;
+						NewItem.StackCount = FMath::Min(MaxStack, Remaining);
+						Simulated.Add(NewItem);
+						Remaining -= NewItem.StackCount;
+						bFound = true;
+						break;
+					}
+				}
+			}
+
+			if (!bFound)
+			{
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
 // ==== 内部工具 ====
 
 void UInventoryComponent::GetEffectiveSize(const FInventoryItem& Item, int32& OutW, int32& OutH) const
@@ -325,6 +439,11 @@ bool UInventoryComponent::CanPlaceInSlot(FName ItemID, bool bRotated, int32 Slot
 
 int32 UInventoryComponent::AddItemToGrid(FName ItemID, int32 X, int32 Y, int32 StackCount, bool bRotated)
 {
+	const FItemDefinition* Definition = GetDefinition(ItemID);
+	if (!Definition || StackCount <= 0 || StackCount > FMath::Max(1, Definition->MaxStackSize))
+	{
+		return -1;
+	}
 	if (!CanPlaceInGrid(ItemID, bRotated, X, Y))
 	{
 		return -1;
@@ -339,12 +458,18 @@ int32 UInventoryComponent::AddItemToGrid(FName ItemID, int32 X, int32 Y, int32 S
 	Item.bRotated = bRotated;
 	GridItems.Add(Item);
 
+	OnItemQuantityChanged.Broadcast(ItemID, StackCount);
 	OnInventoryChanged.Broadcast();
 	return Item.UID;
 }
 
 int32 UInventoryComponent::AddItemToSlot(FName ItemID, int32 SlotIndex, int32 StackCount)
 {
+	const FItemDefinition* Definition = GetDefinition(ItemID);
+	if (!Definition || StackCount <= 0 || StackCount > FMath::Max(1, Definition->MaxStackSize))
+	{
+		return -1;
+	}
 	if (!CanPlaceInSlot(ItemID, false, SlotIndex))
 	{
 		return -1;
@@ -357,22 +482,84 @@ int32 UInventoryComponent::AddItemToSlot(FName ItemID, int32 SlotIndex, int32 St
 	Item.StackCount = StackCount;
 	Slots[SlotIndex].Item = Item;
 
+	OnItemQuantityChanged.Broadcast(ItemID, StackCount);
 	OnInventoryChanged.Broadcast();
 	return Item.UID;
 }
 
 int32 UInventoryComponent::AddItemAuto(FName ItemID, int32 StackCount)
 {
-	FInventoryItem Probe;
-	Probe.ItemID = ItemID;
-	Probe.StackCount = StackCount;
-
-	int32 X = 0, Y = 0;
-	if (!FindFirstFit(Probe, X, Y))
+	// 先做全量预检，避免拾取/开箱只加入一部分。
+	if (!CanAddItemQuantity(ItemID, StackCount))
 	{
 		return -1;
 	}
-	return AddItemToGrid(ItemID, X, Y, StackCount, false);
+
+	const FItemDefinition* Definition = GetDefinition(ItemID);
+	const int32 MaxStack = FMath::Max(1, Definition->MaxStackSize);
+	const TArray<FInventoryItem> OriginalGrid = GridItems;
+	const int32 OriginalNextUID = NextUID;
+	int32 Remaining = StackCount;
+	int32 FirstAffectedUID = -1;
+
+	// 先合并所有未满的已有堆叠。
+	for (FInventoryItem& Existing : GridItems)
+	{
+		if (Existing.ItemID != ItemID || Existing.StackCount >= MaxStack)
+		{
+			continue;
+		}
+
+		const int32 Added = FMath::Min(MaxStack - Existing.StackCount, Remaining);
+		if (Added <= 0)
+		{
+			continue;
+		}
+		Existing.StackCount += Added;
+		Remaining -= Added;
+		if (FirstAffectedUID == -1)
+		{
+			FirstAffectedUID = Existing.UID;
+		}
+		if (Remaining == 0)
+		{
+			break;
+		}
+	}
+
+	// 剩余数量按最大堆叠拆分成新实例。
+	while (Remaining > 0)
+	{
+		FInventoryItem Probe;
+		Probe.ItemID = ItemID;
+		int32 X = 0;
+		int32 Y = 0;
+		if (!FindFirstFit(Probe, X, Y))
+		{
+			// CanAddItemQuantity 已保证不会到这里；仍回滚以防运行时数据被外部修改。
+			GridItems = OriginalGrid;
+			NextUID = OriginalNextUID;
+			return -1;
+		}
+
+		FInventoryItem NewItem;
+		NewItem.UID = NextUID++;
+		NewItem.ItemID = ItemID;
+		NewItem.Container = EContainerType::Grid;
+		NewItem.GridX = X;
+		NewItem.GridY = Y;
+		NewItem.StackCount = FMath::Min(MaxStack, Remaining);
+		GridItems.Add(NewItem);
+		Remaining -= NewItem.StackCount;
+		if (FirstAffectedUID == -1)
+		{
+			FirstAffectedUID = NewItem.UID;
+		}
+	}
+
+	OnItemQuantityChanged.Broadcast(ItemID, StackCount);
+	OnInventoryChanged.Broadcast();
+	return FirstAffectedUID;
 }
 
 bool UInventoryComponent::PlaceItem(int32 UID, int32 X, int32 Y)
@@ -411,6 +598,7 @@ bool UInventoryComponent::PlaceItem(int32 UID, int32 X, int32 Y)
 	{
 		Tgt.StackCount += Src.StackCount;
 		GridItems[TargetIndex] = Tgt;
+		OnItemQuantityChanged.Broadcast(Tgt.ItemID, Src.StackCount);
 		OnInventoryChanged.Broadcast();
 		return true;
 	}
@@ -575,27 +763,9 @@ FInventoryItem UInventoryComponent::DropItem(int32 UID)
 	FInventoryItem Item;
 	if (RemoveItemByUID(UID, Item))
 	{
+		OnItemQuantityChanged.Broadcast(Item.ItemID, -Item.StackCount);
 		OnInventoryChanged.Broadcast();
 		return Item;
 	}
 	return FInventoryItem();
-}
-
-int32 UInventoryComponent::GetRelicValue() const
-{
- int64 Value=0;
- auto Accumulate=[&](const FInventoryItem& Item)
- {
-  const FItemDefinition* Definition=GetDefinition(Item.ItemID);
-  if (Definition && Definition->Type==EItemType::Relic) Value+=static_cast<int64>(FMath::Max(0,Definition->ExtractionValue))*FMath::Max(0,Item.StackCount);
- };
- for (const FInventoryItem& Item: GridItems) Accumulate(Item);
- for (const FInventorySlot& Entry: Slots) Accumulate(Entry.Item);
- return static_cast<int32>(FMath::Min<int64>(Value,MAX_int32));
-}
-void UInventoryComponent::ClearInventory()
-{
- GridItems.Empty();
- for (FInventorySlot& Entry: Slots) Entry.Item=FInventoryItem();
- OnInventoryChanged.Broadcast();
 }

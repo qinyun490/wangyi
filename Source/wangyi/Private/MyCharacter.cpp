@@ -1,3 +1,9 @@
+// 系统: A 玩家控制与 B 搜集入口
+// 职责: 绑定玩家输入，并把交互、背包和局内收益作为组件组合。
+// 信号: 通过组件事件向 UI 广播，角色自身保留输入蓝图钩子。
+// 方法: 实现移动、视角、交互和背包开关输入。
+// 依赖: EnhancedInput、UInventoryComponent、UInteractionComponent、URunLootComponent。
+
 #include "MyCharacter.h"
 
 #include "GameFramework/SpringArmComponent.h"
@@ -11,9 +17,8 @@
 #include "EnhancedInputSubsystems.h"
 #include "InputActionValue.h"
 #include "Inventory/InventoryComponent.h"
-#include "Gameplay/ExtractionActors.h"
-#include "EngineUtils.h"
-#include "Weapons/Weapon_Base.h"
+#include "Inventory/RunLootComponent.h"
+#include "Interaction/InteractionComponent.h"
 
 AMyCharacter::AMyCharacter()
 {
@@ -39,6 +44,8 @@ AMyCharacter::AMyCharacter()
 	FollowCamera->bUsePawnControlRotation = false;
 
 	InventoryComponent = CreateDefaultSubobject<UInventoryComponent>(TEXT("InventoryComponent"));
+	InteractionComponent = CreateDefaultSubobject<UInteractionComponent>(TEXT("InteractionComponent"));
+	RunLootComponent = CreateDefaultSubobject<URunLootComponent>(TEXT("RunLootComponent"));
 }
 
 void AMyCharacter::BeginPlay()
@@ -52,7 +59,9 @@ void AMyCharacter::BeginPlay()
 	{
 		if (ULocalPlayer* LocalPlayer = PC->GetLocalPlayer())
 		{
-			if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(LocalPlayer))
+			UEnhancedInputLocalPlayerSubsystem* Subsystem =
+				ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(LocalPlayer);
+			if (Subsystem)
 			{
 				if (InventoryMappingContext)
 				{
@@ -89,9 +98,7 @@ void AMyCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompone
 		}
 		if (FireAction)
 		{
-			EIC->BindAction(FireAction, ETriggerEvent::Triggered, this, &AMyCharacter::FirePressed);
-			EIC->BindAction(FireAction, ETriggerEvent::Completed, this, &AMyCharacter::FireReleased);
-			EIC->BindAction(FireAction, ETriggerEvent::Canceled, this, &AMyCharacter::FireReleased);
+			EIC->BindAction(FireAction, ETriggerEvent::Started, this, &AMyCharacter::FirePressed);
 		}
 		if (AimAction)
 		{
@@ -108,7 +115,11 @@ void AMyCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompone
 		}
 		if (ToggleInventoryAction)
 		{
-			EIC->BindAction(ToggleInventoryAction, ETriggerEvent::Started, this, &AMyCharacter::ToggleInventoryPressed);
+			EIC->BindAction(
+				ToggleInventoryAction,
+				ETriggerEvent::Started,
+				this,
+				&AMyCharacter::ToggleInventoryPressed);
 		}
 	}
 }
@@ -164,14 +175,8 @@ void AMyCharacter::FirePressed()
 {
 	if (!bInventoryOpen)
 	{
-		if (HasAuthority() && IsValid(CurrentWeapon)) CurrentWeapon->Fire(FollowCamera->GetComponentLocation(), FollowCamera->GetForwardVector());
 		OnFire();
 	}
-}
-
-void AMyCharacter::FireReleased()
-{
-	if (IsValid(CurrentWeapon)) CurrentWeapon->StopFire();
 }
 
 void AMyCharacter::AimPressed()
@@ -191,26 +196,19 @@ void AMyCharacter::ReloadPressed()
 {
 	if (!bInventoryOpen)
 	{
-		if (HasAuthority() && IsValid(CurrentWeapon)) CurrentWeapon->Reload();
 		OnReload();
 	}
 }
 
 void AMyCharacter::InteractPressed()
 {
-	if (!bInventoryOpen)
+	if (!bInventoryOpen && InteractionComponent)
 	{
-		AActor* Nearest = nullptr;
-		float BestDistance = 200.f;
-		for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+		// 接口交互优先；找不到接口目标时保留旧蓝图钩子做兼容。
+		if (!InteractionComponent->TryInteract())
 		{
-			if (!It->IsA<AExtractionChest>() && !It->IsA<AExtractionGold>()) continue;
-			const float Distance = GetDistanceTo(*It);
-			if (Distance <= BestDistance) { BestDistance = Distance; Nearest = *It; }
+			OnInteract();
 		}
-		if (AExtractionChest* Chest = Cast<AExtractionChest>(Nearest)) { Chest->Open(this); return; }
-		if (AExtractionGold* GoldPickup = Cast<AExtractionGold>(Nearest)) { GoldPickup->Collect(this); return; }
-		OnInteract();
 	}
 }
 
@@ -219,8 +217,6 @@ void AMyCharacter::ToggleInventoryPressed()
 	bInventoryOpen = !bInventoryOpen;
 	if (bInventoryOpen)
 	{
-		FireReleased();
-		StopSprint();
 		OnInventoryOpened();
 	}
 	else

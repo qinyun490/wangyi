@@ -1,21 +1,26 @@
-// 玩家角色：第三人称相机 + Enhanced Input 操作定义 + 背包组件
-// 战斗/交互的具体玩法用蓝图事件钩子接入，这里只定义操作与状态。
+// 系统: A 玩家控制与 B 搜集入口
+// 职责: 组合相机、输入、交互、背包和局内收益组件，不承载具体物品规则。
+// 信号: OnInventoryOpened / OnInventoryClosed 蓝图事件。
+// 方法: Enhanced Input 回调与组件公开查询。
+// 依赖: UInventoryComponent / UInteractionComponent / URunLootComponent。
 
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Characters/CombatCharacter.h"
+#include "GameFramework/Character.h"
 #include "MyCharacter.generated.h"
 
 class USpringArmComponent;
 class UCameraComponent;
 class UInventoryComponent;
+class UInteractionComponent;
+class URunLootComponent;
 class UInputAction;
 class UInputMappingContext;
 struct FInputActionValue;
 
 UCLASS()
-class WANGYI_API AMyCharacter : public ACombatCharacter
+class WANGYI_API AMyCharacter : public ACharacter
 {
 	GENERATED_BODY()
 
@@ -32,6 +37,13 @@ public:
 	// ==== 背包 ====
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory")
 	UInventoryComponent* InventoryComponent;
+
+	// 从相机准星检测 IInteractableInterface 目标
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Interaction")
+	UInteractionComponent* InteractionComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Run Loot")
+	URunLootComponent* RunLootComponent;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Inventory")
 	bool bInventoryOpen = false;
@@ -84,7 +96,6 @@ protected:
 	void StartSprint();
 	void StopSprint();
 	void FirePressed();
-	void FireReleased();
 	void AimPressed();
 	void AimReleased();
 	void ReloadPressed();

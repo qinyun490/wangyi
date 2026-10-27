@@ -1,139 +1,113 @@
+// Fill out your copyright notice in the Description page of Project Settings.
+
+
 #include "Game/SurvivalGameMode.h"
-#include "MyCharacter.h"
 #include "AI/EnemyCharacter.h"
-#include "AIController.h"
-#include "BrainComponent.h"
-#include "Gameplay/ExtractionActors.h"
-#include "Inventory/InventoryComponent.h"
-#include "GameFramework/CharacterMovementComponent.h"
-#include "Kismet/GameplayStatics.h"
-#include "Engine/TargetPoint.h"
-#include "EngineUtils.h"
-#include "Weapons/Weapon_Base.h"
+#include "Game/SurvivalGameState.h"
+#include "Characters/CombatPlayerCharacter.h"
+#include "AI/EnemyAIController.h"
+#include "Player/MatchPlayerController.h"
+#include "Player/MatchPlayerState.h"
+#include "GameFramework/PlayerController.h"
+#include "TimerManager.h"
+#include "EngineUtils.h"  
 
 ASurvivalGameMode::ASurvivalGameMode()
 {
- PrimaryActorTick.bCanEverTick=true;
- DefaultPawnClass=AMyCharacter::StaticClass();
+	// 玩家默认生成玩家专属角色
+	DefaultPawnClass = ACombatPlayerCharacter::StaticClass();
+	PlayerStateClass = AMatchPlayerState::StaticClass();
+	GameStateClass = ASurvivalGameState::StaticClass();
 }
-bool ASurvivalGameMode::StartRun(ACombatCharacter* Player)
+
+void ASurvivalGameMode::HandleDeath(AController* DeadController, AController* AttackController)
 {
- if (!HasAuthority() || Result!=EExtractionResult::Waiting || !IsValid(Player) || Player->Health<=0.f) return false;
- RunPlayer=Player; Result=EExtractionResult::Playing;
- Remaining=FMath::Max(1.f,RoundDuration); Elapsed=0.f; Gold=Kills=ExtractedValue=Score=0;
- ExitProgress=0.f; bExitOpen=false; TideStage=0; SpawnCountdown=0.f;
- OnUpdated.Broadcast(); return true;
+    Super::HandleDeath(DeadController, AttackController);
+	if (AEnemyAIController* AC = Cast<AEnemyAIController>(DeadController))
+	{
+		FTimerDelegate Delegate = FTimerDelegate::CreateUObject(this, &ASurvivalGameMode::RespawnAI);
+		FTimerHandle RespawnHandle; GetWorldTimerManager().SetTimer(RespawnHandle, Delegate, FMath::Max(0.1f, RespawnDelay), false);
+	}
+	
+	if (AMatchPlayerController* PC = Cast<AMatchPlayerController>(DeadController))
+	{
+		AMatchPlayerState* PS = PC->GetPlayerState<AMatchPlayerState>();
+		if (PS)
+		{
+			PS->Death += 1; PS->OnRep_Death();
+			PS->ForceNetUpdate();
+		}
+		const TWeakObjectPtr<AController> WeakController(DeadController);
+        FTimerDelegate Delegate = FTimerDelegate::CreateWeakLambda(this, [this, WeakController]()
+        {
+            if (WeakController.IsValid()) RespawnPlayer(WeakController.Get());
+        });
+		FTimerHandle RespawnHandle; GetWorldTimerManager().SetTimer(RespawnHandle, Delegate, FMath::Max(0.1f, RespawnDelay), false);
+	}
+	
+	if (AMatchPlayerController* PC = Cast<AMatchPlayerController>(AttackController))
+	{
+		AMatchPlayerState* PS = PC->GetPlayerState<AMatchPlayerState>();
+		if (PS && AttackController != DeadController) { ++PS->Kills; PS->OnRep_Kills(); PS->ForceNetUpdate(); }
+		if (PS && PS->Kills >= Killmit) HandleWin(PC);
+	}
+	return;
 }
-void ASurvivalGameMode::Tick(float DeltaSeconds)
+
+void ASurvivalGameMode::HandleWin(AMatchPlayerController* PlayerController)
 {
- Super::Tick(DeltaSeconds);
- if (!HasAuthority()) return;
- if (Result==EExtractionResult::Waiting)
- {
-  if (ACombatCharacter* Player=Cast<ACombatCharacter>(UGameplayStatics::GetPlayerPawn(this,0))) StartRun(Player);
- }
- AdvanceRun(DeltaSeconds);
+	if (!PlayerController) return;
+	FTimerDelegate Delegate = FTimerDelegate::CreateUObject(this,&ASurvivalGameMode::ResetLevel);
+	GetWorldTimerManager().SetTimer(WinTimerHandle, Delegate, 3.0f, false);
 }
-void ASurvivalGameMode::AdvanceRun(float DeltaSeconds)
+
+void ASurvivalGameMode::BeginPlay()
 {
- if (!IsRunning() || DeltaSeconds<=0.f) return;
- ACombatCharacter* Player=RunPlayer.Get();
- if (!Player || Player->Health<=0.f) { FinishRun(EExtractionResult::Dead); return; }
- Elapsed=FMath::Min(Elapsed+DeltaSeconds,FMath::Max(1.f,RoundDuration));
- Remaining=FMath::Max(0.f,RoundDuration-Elapsed);
- // Timeout always wins over extraction on the deadline.
- if (Remaining<=0.f) { FinishRun(EExtractionResult::TimedOut); return; }
- bExitOpen=Elapsed>=FMath::Max(0.f,ExitOpenTime);
- TideStage=Elapsed>=240.f ? 2 : (Elapsed>=120.f ? 1 : 0);
- bool bInsideExit=false;
- if (bExitOpen)
- {
-  for (TActorIterator<AExtractionZone> It(GetWorld()); It; ++It)
-   if (!It->IsA<AExtractionFogZone>() && It->ContainsPlayer(Player)) { bInsideExit=true; break; }
- }
- // Only the portion of this frame after opening counts.
- const float OpenDelta=FMath::Min(DeltaSeconds,FMath::Max(0.f,Elapsed-ExitOpenTime));
- ExitProgress=bInsideExit ? ExitProgress+OpenDelta : 0.f;
- if (bInsideExit && ExitProgress>=FMath::Max(0.1f,ExtractionDuration)) { FinishRun(EExtractionResult::Extracted); return; }
- SpawnCountdown-=DeltaSeconds;
- if (SpawnCountdown<=0.f) { SpawnWave(); SpawnCountdown=FMath::Max(1.f,SpawnInterval)/(TideStage+1); }
- OnUpdated.Broadcast();
+	Super::BeginPlay();
+	AIPoints.Empty();
+	UWorld* World = GetWorld();
+	if (!World) return;
+	for (TActorIterator<ATargetPoint> It(World); It; ++It)
+	{
+		if (It->ActorHasTag(TEXT("AIPoint")))
+		{
+			AIPoints.Add(*It);
+		}
+	}
 }
-bool ASurvivalGameMode::AddGold(int32 Amount)
+
+void ASurvivalGameMode::RespawnPlayer(AController* Controller)
 {
- if (!HasAuthority() || !IsRunning() || Amount<=0 || Gold>=FMath::Max(0,GoldLimit)) return false;
- Gold+=FMath::Min(Amount,FMath::Max(0,GoldLimit)-Gold); OnUpdated.Broadcast(); return true;
+	if (!IsValid(Controller)) return;
+	
+	if (APlayerController* PC = Cast<APlayerController>(Controller)) { PC->ChangeState(NAME_Playing); PC->ClientGotoState(NAME_Playing); }
+    RestartPlayer(Controller);
 }
-bool ASurvivalGameMode::BuyUpgrade(bool bSpeedUpgrade)
+
+void ASurvivalGameMode::RespawnAI()
 {
- ACombatCharacter* Player=RunPlayer.Get();
- if (!HasAuthority() || !IsRunning() || !Player || Gold<50 || (bSpeedUpgrade ? bSpeedPurchased : bHealthPurchased)) return false;
- // Purchases are only available beside an open extraction point.
- bool bAtShop=false;
- for (TActorIterator<AExtractionZone> It(GetWorld()); It; ++It) if (!It->IsA<AExtractionFogZone>() && bExitOpen && It->ContainsPlayer(Player)) { bAtShop=true; break; }
- if (!bAtShop) return false;
- Gold-=50;
- if (bSpeedUpgrade)
- {
-  bSpeedPurchased=true;
-  if (AMyCharacter* ThirdPerson=Cast<AMyCharacter>(Player)) { ThirdPerson->WalkSpeed*=1.2f; ThirdPerson->SprintSpeed*=1.2f; }
-  Player->GetCharacterMovement()->MaxWalkSpeed*=1.2f;
- }
- else { bHealthPurchased=true; Player->MaxHealth+=25.f; Player->Health=FMath::Min(Player->Health+25.f,Player->MaxHealth); Player->RefreshHUD(); }
- OnUpdated.Broadcast(); return true;
-}
-void ASurvivalGameMode::HandleDeath(AController* DeadController,AController* AttackController)
-{
- if (!IsRunning() || !DeadController) return;
- ACombatCharacter* Player=RunPlayer.Get();
- if (Player && DeadController==Player->GetController()) { FinishRun(EExtractionResult::Dead); return; }
- if (AEnemyCharacter* Enemy=Cast<AEnemyCharacter>(DeadController->GetPawn()))
- {
-  if (Player && AttackController && AttackController==Player->GetController()) { ++Kills; AddGold(Enemy->GoldReward); OnUpdated.Broadcast(); }
- }
-}
-void ASurvivalGameMode::FinishRun(EExtractionResult Outcome)
-{
- if (!IsRunning() || (Outcome!=EExtractionResult::Extracted && Outcome!=EExtractionResult::Dead && Outcome!=EExtractionResult::TimedOut)) return;
- Result=Outcome; CarriedValue=0;
- if (ACombatCharacter* Player=RunPlayer.Get())
- {
-  if (UInventoryComponent* Inventory=Player->FindComponentByClass<UInventoryComponent>())
-  {
-   CarriedValue=Inventory->GetRelicValue();
-   if (Outcome!=EExtractionResult::Extracted) Inventory->ClearInventory();
-  }
-  Player->GetCharacterMovement()->StopMovementImmediately();
-  if (IsValid(Player->CurrentWeapon)) Player->CurrentWeapon->StopFire();
-  Player->GetCharacterMovement()->DisableMovement();
-  if (APlayerController* PC=Cast<APlayerController>(Player->GetController())) Player->DisableInput(PC);
- }
- const bool bSuccess=Outcome==EExtractionResult::Extracted;
- ExtractedValue=bSuccess ? CarriedValue : 0;
- Score=bSuccess ? FMath::RoundToInt(Elapsed)+Gold+Kills*10+ExtractedValue : 0;
- if (!bSuccess) Gold=0;
- for (TActorIterator<AAIController> It(GetWorld()); It; ++It) { It->StopMovement(); if (It->GetBrainComponent()) It->GetBrainComponent()->StopLogic(TEXT("Run ended")); }
- OnUpdated.Broadcast();
-}
-bool ASurvivalGameMode::PlayerCanRestart_Implementation(APlayerController* Player) { return Result==EExtractionResult::Waiting && Super::PlayerCanRestart_Implementation(Player); }
-void ASurvivalGameMode::RestartRun()
-{
- if (HasAuthority() && Result!=EExtractionResult::Waiting && !IsRunning()) UGameplayStatics::OpenLevel(this,FName(*UGameplayStatics::GetCurrentLevelName(this,true)));
-}
-void ASurvivalGameMode::SpawnWave()
-{
- if (!AIPawnClass || !IsRunning()) return;
- int32 Alive=0;
- for (TActorIterator<AEnemyCharacter> It(GetWorld()); It; ++It) if (It->Health>0.f) ++Alive;
- if (Alive>=FMath::Max(0,MaxAliveEnemies)) return;
- TArray<ATargetPoint*> Points;
- for (TActorIterator<ATargetPoint> It(GetWorld()); It; ++It) if (It->ActorHasTag(TEXT("AIPoint"))) Points.Add(*It);
- if (Points.IsEmpty()) return;
- ATargetPoint* Point=Points[FMath::RandHelper(Points.Num())];
- FActorSpawnParameters Params; Params.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButDontSpawnIfColliding;
- if (AEnemyCharacter* Enemy=GetWorld()->SpawnActor<AEnemyCharacter>(AIPawnClass,Point->GetActorTransform(),Params))
- {
-  if (!Enemy->GetController()) Enemy->SpawnDefaultController();
-  Enemy->GetCharacterMovement()->MaxWalkSpeed*=1.f+0.15f*TideStage;
- }
+	if (!AIPawnClass) return;
+	if (!AIControllerClass) return;
+
+	FVector SpawnLoc = FVector::ZeroVector;
+	FRotator SpawnRot = FRotator::ZeroRotator;
+
+	if (AIPoints.Num() > 0)
+	{
+		int32 Index = FMath::RandRange(0, AIPoints.Num() - 1);
+		SpawnLoc = AIPoints[Index]->GetActorLocation();
+		SpawnRot = AIPoints[Index]->GetActorRotation();
+	}
+
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+
+	APawn* NewAI = GetWorld()->SpawnActor<APawn>(AIPawnClass, SpawnLoc, SpawnRot, SpawnParams);
+	if (!NewAI) return;
+
+	AEnemyAIController* NewController = GetWorld()->SpawnActor<AEnemyAIController>(AIControllerClass, SpawnLoc, SpawnRot, SpawnParams);
+	if (NewController)
+	{
+		NewController->Possess(NewAI);
+	}
 }
