@@ -10,12 +10,17 @@
 #include "InventoryComponent.generated.h"
 
 class UDataTable;
+class AItemPickup;
+class AActor;
 
 // 背包任何变化后广播，供 UI 刷新
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnInventoryChanged);
 
 // 某类物品的持有数量发生变化时广播；Delta 为正表示获得，为负表示失去
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnItemQuantityChanged, FName, ItemID, int32, Delta);
+
+// 消耗品成功扣除后广播；监听者据此应用治疗或补充弹药。
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnItemUsed, const FItemUseEffect&, Effect);
 
 UCLASS(ClassGroup = (Custom), meta = (BlueprintSpawnableComponent))
 class WANGYI_API UInventoryComponent : public UActorComponent
@@ -37,6 +42,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory|Data")
 	UDataTable* ItemTable = nullptr;
 
+	// 丢弃物品时生成的世界掉落物蓝图；为空时使用 AItemPickup。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory|Drop")
+	TSubclassOf<AItemPickup> DroppedItemClass;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory|Drop", meta = (ClampMin = "50.0"))
+	float DropDistance = 180.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory|Drop")
+	float DropHeight = 40.f;
+
 	// 专用槽位列表（默认：主武器 3x3 / 副武器 2x3 / 护甲 2x2 / 头盔 2x2）
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory|Slots")
 	TArray<FInventorySlot> Slots;
@@ -47,6 +62,9 @@ public:
 
 	UPROPERTY(BlueprintAssignable, Category = "Inventory")
 	FOnItemQuantityChanged OnItemQuantityChanged;
+
+	UPROPERTY(BlueprintAssignable, Category = "Inventory")
+	FOnItemUsed OnItemUsed;
 
 	// ==== 查询 ====
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
@@ -70,6 +88,10 @@ public:
 	// 统计主网格和专用槽位里所有同类物品的数量
 	UFUNCTION(BlueprintPure, Category = "Inventory")
 	int32 GetTotalItemQuantity(FName ItemID) const;
+
+	// 兼容撤离流程的只读查询：汇总所有遗物的定义价值。
+	UFUNCTION(BlueprintPure, Category = "Inventory")
+	int32 GetRelicValue() const;
 
 	// ==== 放置判定 ====
 	// 是否能把整批物品放入主网格；用于拾取/开箱前的原子预检
@@ -122,6 +144,21 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	FInventoryItem DropItem(int32 UID);
 
+	// 清空背包，供死亡或超时流程清理本局携带物。
+	UFUNCTION(BlueprintCallable, Category = "Inventory")
+	void ClearInventory();
+
+	// 从背包移除并生成可再次拾取的世界物品。生成失败时背包保持不变。
+	UFUNCTION(BlueprintCallable, Category = "Inventory")
+	AItemPickup* DropItemToWorld(int32 UID, AActor* User);
+
+	// 使用一件医疗或弹药类物品，并广播包含效果量的 OnItemUsed。
+	UFUNCTION(BlueprintCallable, Category = "Inventory")
+	bool UseItem(int32 UID, int32 Quantity = 1);
+
+	UFUNCTION(BlueprintPure, Category = "Inventory")
+	FItemUseEffect GetLastItemUsed() const { return LastItemUsed; }
+
 	// C++ 内部用：按 ItemID 找定义（不依赖 DataTable 行名）
 	const FItemDefinition* GetDefinition(FName ItemID) const;
 
@@ -131,6 +168,9 @@ protected:
 	TArray<FInventoryItem> GridItems;
 
 	int32 NextUID = 1;
+
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Inventory")
+	FItemUseEffect LastItemUsed;
 
 	// 计算物品实际占格（考虑旋转）
 	void GetEffectiveSize(const FInventoryItem& Item, int32& OutW, int32& OutH) const;

@@ -63,6 +63,29 @@ struct FItemDefinition : public FTableRowBase
 	// >1 表示可堆叠（如弹药）；1 表示每个物品独占一个实例
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item", meta = (ClampMin = "1"))
 	int32 MaxStackSize = 1;
+
+	// 消耗品每单位提供的效果量。医疗类表示回复生命，弹药类表示补充弹药。
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item", meta = (ClampMin = "0"))
+	int32 EffectValue = 0;
+};
+
+// 一次成功使用消耗品后广播的只读参数，供 HUD、生命和武器系统消费。
+USTRUCT(BlueprintType)
+struct FItemUseEffect
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Item")
+	FName ItemID = NAME_None;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Item")
+	EItemType ItemType = EItemType::Other;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Item")
+	int32 Quantity = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Item")
+	int32 EffectValue = 0;
 };
 
 // 批量赠予/拾取请求；用于开箱前的全量容量检查。

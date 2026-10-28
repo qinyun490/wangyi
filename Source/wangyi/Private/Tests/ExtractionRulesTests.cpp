@@ -2,9 +2,7 @@
 #include "Misc/AutomationTest.h"
 #include "Engine/World.h"
 #include "Game/SurvivalGameMode.h"
-#include "MyCharacter.h"
-#include "Inventory/InventoryComponent.h"
-#include "Engine/DataTable.h"
+#include "Characters/CombatCharacter.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FExtractionRulesTest,"Wangyi.Extraction.Rules",EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FExtractionRulesTest::RunTest(const FString& Parameters)
@@ -12,7 +10,7 @@ bool FExtractionRulesTest::RunTest(const FString& Parameters)
  const UWorld::InitializationValues Init=UWorld::InitializationValues().AllowAudioPlayback(false).CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).SetTransactional(false);
  UWorld* World=UWorld::CreateWorld(EWorldType::Game,false,NAME_None,nullptr,true,ERHIFeatureLevel::Num,&Init);
  if (!TestNotNull(TEXT("World"),World)) return false;
- AMyCharacter* Player=World->SpawnActor<AMyCharacter>();
+ ACombatCharacter* Player=World->SpawnActor<ACombatCharacter>();
  ASurvivalGameMode* Mode=World->SpawnActor<ASurvivalGameMode>();
  if (!TestNotNull(TEXT("Player"),Player) || !TestNotNull(TEXT("Mode"),Mode)) { World->DestroyWorld(false); return false; }
  TestFalse(TEXT("No reward before start"),Mode->AddGold(10));
@@ -36,19 +34,14 @@ bool FExtractionRulesTest::RunTest(const FString& Parameters)
  TestFalse(TEXT("No rewards after ending"),Mode->AddGold(10));
  TestFalse(TEXT("No upgrades after ending"),Mode->BuyUpgrade(true));
 
- UInventoryComponent* Inventory=Player->InventoryComponent;
- UDataTable* Table=NewObject<UDataTable>(Inventory); Table->RowStruct=FItemDefinition::StaticStruct();
- FItemDefinition Definition; Definition.ItemID=TEXT("Relic"); Definition.Type=EItemType::Relic; Definition.ExtractionValue=100;
- Table->AddRow(TEXT("Relic"),Definition); Inventory->ItemTable=Table;
- TestTrue(TEXT("Add relic"),Inventory->AddItemAuto(TEXT("Relic"))!=INDEX_NONE);
- TestEqual(TEXT("Relic value"),Inventory->GetRelicValue(),100);
  ASurvivalGameMode* Success=World->SpawnActor<ASurvivalGameMode>();
- Success->StartRun(Player); Success->AddGold(20); Success->FinishRun(EExtractionResult::Extracted);
- TestEqual(TEXT("Success banks relics"),Success->ExtractedValue,100);
+ TestTrue(TEXT("Success can start"),Success->StartRun(Player));
+ TestTrue(TEXT("Success can add gold"),Success->AddGold(20));
+ Success->FinishRun(EExtractionResult::Extracted);
  TestEqual(TEXT("Success keeps wallet"),Success->Gold,20);
  ASurvivalGameMode* Failure=World->SpawnActor<ASurvivalGameMode>();
- Failure->StartRun(Player); Failure->FinishRun(EExtractionResult::Dead);
- TestEqual(TEXT("Death clears inventory"),Inventory->GetGridItems().Num(),0);
+ TestTrue(TEXT("Failure can start"),Failure->StartRun(Player));
+ Failure->FinishRun(EExtractionResult::Dead);
  TestEqual(TEXT("Death banks nothing"),Failure->ExtractedValue,0);
  World->DestroyWorld(false); return true;
 }

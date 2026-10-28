@@ -110,8 +110,10 @@ bool UInventoryPanelWidget::NativeOnDrop(const FGeometry& InGeometry, const FDra
 	// 丢弃区
 	if (InDiscard(Local))
 	{
-		const FInventoryItem Dropped = InventoryComp->DropItem(Op->ItemUID);
-		if (!Dropped.IsEmpty())
+		FInventoryItem Dropped;
+		InventoryComp->FindItem(Op->ItemUID, Dropped);
+		if (!Dropped.IsEmpty() &&
+			InventoryComp->DropItemToWorld(Op->ItemUID, GetOwningPlayerPawn()))
 		{
 			OnItemDiscarded(Dropped);
 		}

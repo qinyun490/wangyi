@@ -12,6 +12,7 @@
 #include "Interaction/InteractableInterface.h"
 #include "Inventory/InventoryComponent.h"
 #include "Items/ChestData.h"
+#include "Items/ItemPickup.h"
 #include "Items/LootChest.h"
 #include "MyCharacter.h"
 #include "Tests/LootTestFixtures.h"
@@ -77,6 +78,115 @@ bool FInventoryBulkAddTest::RunTest(const FString& Parameters)
 	TestFalse(
 		TEXT("Combined grants share the same capacity preflight"),
 		OneCellInventory->CanAddItems(Grants));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FInventorySupplyUseTest,
+	"Wangyi.Inventory.SupplyUseEvents",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FInventorySupplyUseTest::RunTest(const FString& Parameters)
+{
+	UInventoryComponent* Inventory = NewObject<UInventoryComponent>();
+	Inventory->ItemTable = LootTestFixtures::MakeItemTable();
+
+	const int32 MedicalUID = Inventory->AddItemAuto(TEXT("Test_Med"), 2);
+	TestNotEqual(TEXT("Medical stack can be added"), MedicalUID, -1);
+	TestTrue(TEXT("One medical item can be used"), Inventory->UseItem(MedicalUID));
+	TestEqual(
+		TEXT("Using one medical item consumes exactly one"),
+		Inventory->GetTotalItemQuantity(TEXT("Test_Med")),
+		1);
+	TestEqual(
+		TEXT("Medical event carries item id"),
+		Inventory->GetLastItemUsed().ItemID.ToString(),
+		FString(TEXT("Test_Med")));
+	TestTrue(
+		TEXT("Medical event carries type"),
+		Inventory->GetLastItemUsed().ItemType == EItemType::Medical);
+	TestEqual(
+		TEXT("Medical event carries quantity"),
+		Inventory->GetLastItemUsed().Quantity,
+		1);
+	TestEqual(
+		TEXT("Medical event carries effect amount"),
+		Inventory->GetLastItemUsed().EffectValue,
+		25);
+	TestFalse(
+		TEXT("Cannot consume more than the remaining stack"),
+		Inventory->UseItem(MedicalUID, 2));
+
+	const int32 AmmoUID = Inventory->AddItemAuto(TEXT("Test_Ammo"), 2);
+	TestNotEqual(TEXT("Ammo stack can be added"), AmmoUID, -1);
+	TestTrue(TEXT("Ammo can be used"), Inventory->UseItem(AmmoUID, 1));
+	TestTrue(
+		TEXT("Ammo event carries item type"),
+		Inventory->GetLastItemUsed().ItemType == EItemType::Ammo);
+	TestEqual(
+		TEXT("Ammo event carries effect amount"),
+		Inventory->GetLastItemUsed().EffectValue,
+		30);
+
+	const int32 RelicUID = Inventory->AddItemAuto(TEXT("Test_Relic"), 1);
+	TestNotEqual(TEXT("Relic can be added"), RelicUID, -1);
+	TestFalse(TEXT("Relic is not consumable"), Inventory->UseItem(RelicUID));
+	TestEqual(
+		TEXT("Rejected use leaves relic untouched"),
+		Inventory->GetTotalItemQuantity(TEXT("Test_Relic")),
+		1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FInventoryDropWorldTest,
+	"Wangyi.Inventory.DropSpawnsPickup",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FInventoryDropWorldTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = LootTestFixtures::MakeTestWorld();
+	if (!TestNotNull(TEXT("Test world"), World))
+	{
+		return false;
+	}
+
+	AMyCharacter* Character = World->SpawnActor<AMyCharacter>();
+	if (!TestNotNull(TEXT("Player"), Character) ||
+		!TestNotNull(TEXT("Inventory"), Character->InventoryComponent))
+	{
+		World->DestroyWorld(false);
+		return false;
+	}
+
+	Character->InventoryComponent->ItemTable = LootTestFixtures::MakeItemTable();
+	const int32 UID = Character->InventoryComponent->AddItemAuto(TEXT("Test_Relic"), 1);
+	TestNotEqual(TEXT("Relic can be added before drop"), UID, -1);
+
+	AItemPickup* Pickup = Character->InventoryComponent->DropItemToWorld(UID, Character);
+	if (!TestNotNull(TEXT("Dropped pickup is spawned"), Pickup))
+	{
+		World->DestroyWorld(false);
+		return false;
+	}
+	TestEqual(
+		TEXT("Dropping removes the inventory item"),
+		Character->InventoryComponent->GetTotalItemQuantity(TEXT("Test_Relic")),
+		0);
+	TestEqual(
+		TEXT("Pickup keeps item id"),
+		Pickup->ItemID.ToString(),
+		FString(TEXT("Test_Relic")));
+	TestEqual(TEXT("Pickup keeps quantity"), Pickup->StackCount, 1);
+	TestFalse(TEXT("Dropped pickup requires manual interaction"), Pickup->bAutoPickupOnOverlap);
+
+	TestTrue(TEXT("Dropped pickup can be collected again"), Pickup->TryPickup(Character));
+	TestEqual(
+		TEXT("Re-pickup restores inventory quantity"),
+		Character->InventoryComponent->GetTotalItemQuantity(TEXT("Test_Relic")),
+		1);
+
+	World->DestroyWorld(false);
 	return true;
 }
 

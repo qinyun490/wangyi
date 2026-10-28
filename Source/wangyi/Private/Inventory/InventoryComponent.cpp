@@ -1,9 +1,13 @@
 #include "Inventory/InventoryComponent.h"
+
 #include "Engine/DataTable.h"
+#include "Engine/World.h"
+#include "Items/ItemPickup.h"
 
 UInventoryComponent::UInventoryComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
+	DroppedItemClass = AItemPickup::StaticClass();
 
 	// 默认专用槽位：主武器 3x3、副武器 2x3、护甲 2x2、头盔 2x2
 	FInventorySlot Primary;
@@ -129,6 +133,32 @@ int32 UInventoryComponent::GetTotalItemQuantity(FName ItemID) const
 		}
 	}
 	return Total;
+}
+
+int32 UInventoryComponent::GetRelicValue() const
+{
+	int32 TotalValue = 0;
+	auto AddValue = [this, &TotalValue](const FInventoryItem& Item)
+	{
+		if (Item.IsEmpty())
+		{
+			return;
+		}
+		const FItemDefinition* Definition = GetDefinition(Item.ItemID);
+		if (Definition && Definition->Type == EItemType::Relic)
+		{
+			TotalValue += Definition->Value * Item.StackCount;
+		}
+	};
+	for (const FInventoryItem& Item : GridItems)
+	{
+		AddValue(Item);
+	}
+	for (const FInventorySlot& Slot : Slots)
+	{
+		AddValue(Slot.Item);
+	}
+	return TotalValue;
 }
 
 bool UInventoryComponent::CanAddItemQuantity(FName ItemID, int32 Quantity) const
@@ -768,4 +798,138 @@ FInventoryItem UInventoryComponent::DropItem(int32 UID)
 		return Item;
 	}
 	return FInventoryItem();
+}
+
+void UInventoryComponent::ClearInventory()
+{
+	for (const FInventoryItem& Item : GridItems)
+	{
+		OnItemQuantityChanged.Broadcast(Item.ItemID, -Item.StackCount);
+	}
+	for (const FInventorySlot& Slot : Slots)
+	{
+		if (!Slot.Item.IsEmpty())
+		{
+			OnItemQuantityChanged.Broadcast(Slot.Item.ItemID, -Slot.Item.StackCount);
+		}
+	}
+
+	GridItems.Empty();
+	for (FInventorySlot& Slot : Slots)
+	{
+		Slot.Item = FInventoryItem();
+	}
+	OnInventoryChanged.Broadcast();
+}
+
+AItemPickup* UInventoryComponent::DropItemToWorld(int32 UID, AActor* User)
+{
+	FInventoryItem Item;
+	if (!IsValid(User) || !FindItem(UID, Item) || !DroppedItemClass)
+	{
+		return nullptr;
+	}
+
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return nullptr;
+	}
+
+	const FVector DropLocation =
+		User->GetActorLocation() +
+		User->GetActorForwardVector() * DropDistance +
+		FVector(0.f, 0.f, DropHeight);
+	const FTransform DropTransform(User->GetActorRotation(), DropLocation);
+	AItemPickup* Pickup = World->SpawnActorDeferred<AItemPickup>(
+		DroppedItemClass,
+		DropTransform,
+		User,
+		nullptr,
+		ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (!Pickup)
+	{
+		return nullptr;
+	}
+
+	// 丢弃物必须由玩家再次按 E 决定是否拾取，避免刚丢下就被自动吸回。
+	Pickup->ItemID = Item.ItemID;
+	Pickup->StackCount = Item.StackCount;
+	Pickup->bAutoPickupOnOverlap = false;
+	Pickup->bDestroyAfterPickup = true;
+	Pickup->PickupPrompt = FText::FromString(TEXT("按 E 拾取丢弃物"));
+	Pickup->InventoryFullPrompt = FText::FromString(TEXT("背包空间不足"));
+	Pickup->CollectedPrompt = FText::FromString(TEXT("物品已拾取"));
+	Pickup->FinishSpawning(DropTransform);
+
+	if (DropItem(UID).IsEmpty())
+	{
+		Pickup->Destroy();
+		return nullptr;
+	}
+	return Pickup;
+}
+
+bool UInventoryComponent::UseItem(int32 UID, int32 Quantity)
+{
+	FInventoryItem Item;
+	if (Quantity <= 0 || !FindItem(UID, Item) || Item.StackCount < Quantity)
+	{
+		return false;
+	}
+
+	const FItemDefinition* Definition = GetDefinition(Item.ItemID);
+	if (!Definition ||
+		(Definition->Type != EItemType::Medical && Definition->Type != EItemType::Ammo))
+	{
+		return false;
+	}
+
+	const int32 GridIdx = FindGridItemIndex(UID);
+	if (GridIdx != INDEX_NONE)
+	{
+		if (GridItems[GridIdx].StackCount == Quantity)
+		{
+			GridItems.RemoveAt(GridIdx);
+		}
+		else
+		{
+			GridItems[GridIdx].StackCount -= Quantity;
+		}
+	}
+	else
+	{
+		bool bConsumedFromSlot = false;
+		for (FInventorySlot& Slot : Slots)
+		{
+			if (Slot.Item.IsEmpty() || Slot.Item.UID != UID)
+			{
+				continue;
+			}
+
+			if (Slot.Item.StackCount == Quantity)
+			{
+				Slot.Item = FInventoryItem();
+			}
+			else
+			{
+				Slot.Item.StackCount -= Quantity;
+			}
+			bConsumedFromSlot = true;
+			break;
+		}
+		if (!bConsumedFromSlot)
+		{
+			return false;
+		}
+	}
+
+	LastItemUsed.ItemID = Item.ItemID;
+	LastItemUsed.ItemType = Definition->Type;
+	LastItemUsed.Quantity = Quantity;
+	LastItemUsed.EffectValue = Definition->EffectValue;
+	OnItemQuantityChanged.Broadcast(Item.ItemID, -Quantity);
+	OnItemUsed.Broadcast(LastItemUsed);
+	OnInventoryChanged.Broadcast();
+	return true;
 }

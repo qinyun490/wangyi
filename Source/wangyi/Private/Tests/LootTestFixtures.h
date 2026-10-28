@@ -26,6 +26,7 @@ inline UDataTable* MakeItemTable()
 	Ammo.SizeY = 1;
 	Ammo.Type = EItemType::Ammo;
 	Ammo.MaxStackSize = 2;
+	Ammo.EffectValue = 30;
 	Table->AddRow(FName(TEXT("Test_Ammo")), Ammo);
 
 	FItemDefinition Relic;
@@ -37,6 +38,17 @@ inline UDataTable* MakeItemTable()
 	Relic.Type = EItemType::Relic;
 	Relic.MaxStackSize = 1;
 	Table->AddRow(FName(TEXT("Test_Relic")), Relic);
+
+	FItemDefinition Medical;
+	Medical.ItemID = TEXT("Test_Med");
+	Medical.DisplayName = FText::FromString(TEXT("Test Med"));
+	Medical.Value = 20;
+	Medical.SizeX = 1;
+	Medical.SizeY = 1;
+	Medical.Type = EItemType::Medical;
+	Medical.MaxStackSize = 5;
+	Medical.EffectValue = 25;
+	Table->AddRow(FName(TEXT("Test_Med")), Medical);
 	return Table;
 }
 

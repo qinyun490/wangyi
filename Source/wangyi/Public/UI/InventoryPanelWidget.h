@@ -59,7 +59,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	void Refresh();
 
-	// 丢弃发生时的钩子（蓝图实现：生成 AItemPickup 到世界）
+	// 世界掉落物生成成功后的表现钩子（音效、提示等）。
 	UFUNCTION(BlueprintImplementableEvent, Category = "Inventory")
 	void OnItemDiscarded(const FInventoryItem& Item);
 
