@@ -47,3 +47,8 @@ CrashReportClient/
 *.uproject.Dir
 *.uplugin.Dir
 
+# 本地美术原稿、生成过程与验收中间文件；运行用资源在 Content 中提交
+/Art/
+**/__pycache__/
+*.pyc
+

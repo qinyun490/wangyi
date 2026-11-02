@@ -1,39 +1,38 @@
-# 网易
+# 《秘境迷踪》UE 游戏 Demo
 
-#### 介绍
-{**以下是 Gitee 平台说明，您可以替换此简介**
-Gitee 是 OSCHINA 推出的基于 Git 的代码托管平台（同时支持 SVN）。专为开发者提供稳定、高效、安全的云端软件开发协作平台
-无论是个人、团队、或是企业，都能够用 Gitee 实现代码托管、项目管理、协作开发。企业项目请看 [https://gitee.com/enterprises](https://gitee.com/enterprises)}
+基于 Unreal Engine 5.7 的遗迹探索 Demo，包含连通的地表与地下地图、门与钥匙、搜刮、背包及限时撤离流程。
 
-#### 软件架构
-软件架构说明
+## 获取与打开
 
+仓库使用 Git LFS 保存地图、模型、材质及贴图。请先安装 Git LFS，再执行：
 
-#### 安装教程
+```powershell
+git lfs install
+git clone https://github.com/qinyun490/wangyi.git
+cd wangyi
+git lfs pull
+```
 
-1.  xxxx
-2.  xxxx
-3.  xxxx
+使用 Unreal Engine 5.7 打开 `wangyi.uproject`。这是 C++ 项目，需要安装对应的 Visual Studio C++/Unreal 开发工具；首次打开按提示编译项目模块。编译产物与缓存不在仓库中。
 
-#### 使用说明
+默认总地图为 `/Game/Maps/L_Ruins_v009`。点击播放，使用默认玩家出生点。
 
-1.  xxxx
-2.  xxxx
-3.  xxxx
+## 主要目录
 
-#### 参与贡献
+- `Source`：角色、游戏规则、交互、界面及测试代码。
+- `Config`：项目配置及默认地图设置。
+- `Content/Maps`：总地图与地表、地下、连接通道子关卡。
+- `Content/Ruins`：地图需要的模型、材质和贴图，不要按文件夹名误删。
+- `Docs`：地图结构说明。
 
-1.  Fork 本仓库
-2.  新建 Feat_xxx 分支
-3.  提交代码
-4.  新建 Pull Request
+当前三个区域仍同时加载。已完成后续独立加载的结构准备，自动切换代码尚未接入，详见 [地图分区说明](Docs/地图分区说明.md)。
 
+## 基本操作
 
-#### 特技
+WASD 移动，鼠标转向，Shift 冲刺，空格跳跃，E 交互，Tab 背包。结算后 R 重新开始。
 
-1.  使用 Readme\_XXX.md 来支持不同的语言，例如 Readme\_en.md, Readme\_zh.md
-2.  Gitee 官方博客 [blog.gitee.com](https://blog.gitee.com)
-3.  你可以 [https://gitee.com/explore](https://gitee.com/explore) 这个地址来了解 Gitee 上的优秀开源项目
-4.  [GVP](https://gitee.com/gvp) 全称是 Gitee 最有价值开源项目，是综合评定出的优秀开源项目
-5.  Gitee 官方提供的使用手册 [https://gitee.com/help](https://gitee.com/help)
-6.  Gitee 封面人物是一档用来展示 Gitee 会员风采的栏目 [https://gitee.com/gitee-stars/](https://gitee.com/gitee-stars/)
+当前提供地图探索、门锁与钥匙、搜刮和撤离流程；角色使用占位模型，尚未配置完整敌人、武器及动画资源。
+
+## 本次上传范围
+
+上传代码、配置、UE 项目文件、运行地图资源与说明文档。美术原稿及生成过程目录 `Art`、编译输出、缓存、日志和备份保留在本地，不随本次上传。
