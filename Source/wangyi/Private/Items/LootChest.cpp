@@ -2,6 +2,7 @@
 
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "EngineUtils.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Inventory/InventoryComponent.h"
@@ -26,7 +27,7 @@ ALootChest::ALootChest()
 
 bool ALootChest::CanInteract_Implementation(AActor* Interactor) const
 {
-	if (bOpened || !ChestData || !IsValid(Interactor))
+	if (bOpened || bLocked || !ChestData || !IsValid(Interactor))
 	{
 		return false;
 	}
@@ -41,6 +42,10 @@ FText ALootChest::GetPrompt_Implementation(AActor* Interactor) const
 	if (bOpened)
 	{
 		return FText::FromString(TEXT("宝箱已开启"));
+	}
+	if (bLocked)
+	{
+		return FText::FromString(TEXT("宝箱已锁定，需先开启关联宝箱"));
 	}
 	if (!ChestData)
 	{
@@ -93,12 +98,54 @@ bool ALootChest::TryOpen(AActor* Interactor)
 
 	OnLootChestOpened.Broadcast(this, Interactor);
 	OnOpenedVisuals(Interactor);
+	UnlockGroupTargets();
 
 	if (ChestData->bDestroyAfterOpen)
 	{
 		Destroy();
 	}
 	return true;
+}
+
+void ALootChest::BeginPlay()
+{
+	Super::BeginPlay();
+	bLocked = bStartsLocked;
+}
+
+bool ALootChest::Unlock()
+{
+	if (!bLocked || bOpened)
+	{
+		return false;
+	}
+	bLocked = false;
+	OnUnlockedVisuals();
+	return true;
+}
+
+void ALootChest::ResetChest()
+{
+	bOpened = false;
+	bLocked = bStartsLocked;
+}
+
+void ALootChest::UnlockGroupTargets()
+{
+	UWorld* World = GetWorld();
+	if (UnlocksGroup.IsNone() || !World)
+	{
+		return;
+	}
+	// 只解锁不开启，且 Unlock 自带幂等判断，因此连锁不会递归或循环触发。
+	for (TActorIterator<ALootChest> It(World); It; ++It)
+	{
+		ALootChest* Other = *It;
+		if (Other != this && Other->GroupID == UnlocksGroup)
+		{
+			Other->Unlock();
+		}
+	}
 }
 
 bool ALootChest::HasRoomForAllLoot(AActor* Interactor) const

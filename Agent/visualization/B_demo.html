@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>《秘境迷踪》B 角色模块 · 可视化演示</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#14171c;--panel:#1d222a;--line:#2e3641;--tx:#e6e9ee;--mut:#8b95a3;--gold:#f2c14e;--ok:#5ec27a;--bad:#e5645b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.5 system-ui,"Microsoft YaHei",sans-serif}
+header{padding:10px 16px;border-bottom:1px solid var(--line);display:flex;gap:16px;align-items:baseline;flex-wrap:wrap}
+header h1{font-size:16px;margin:0}header span{color:var(--mut);font-size:12px}
+main{display:grid;grid-template-columns:minmax(520px,1fr) 340px;gap:12px;padding:12px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px}
+.panel h2{font-size:13px;margin:0 0 8px;color:var(--mut);font-weight:600;letter-spacing:.04em}
+canvas{width:100%;display:block;background:#10141a;border-radius:6px}
+#prompt{height:24px;color:var(--gold);margin-top:6px}
+.hud{display:flex;gap:16px;margin-bottom:6px;flex-wrap:wrap}.hud b{color:var(--gold)}
+#grid{display:grid;grid-template-columns:repeat(6,40px);grid-template-rows:repeat(6,40px);gap:2px;position:relative;background:var(--line);width:fit-content;padding:2px;border-radius:4px}
+.cell{background:#171b21}.it{position:absolute;border-radius:3px;font-size:11px;display:flex;align-items:center;justify-content:center;flex-direction:column;cursor:pointer;border:1px solid #0006;text-align:center;line-height:1.1;color:#fff}
+.it small{font-size:10px;opacity:.85}.it:hover{outline:2px solid #fff6}
+button{background:#2b3440;color:var(--tx);border:1px solid var(--line);border-radius:5px;padding:4px 10px;cursor:pointer;font:inherit}
+button:hover:not(:disabled){background:#38455a}button:disabled{opacity:.4;cursor:default}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.offer{display:flex;justify-content:space-between;align-items:center;padding:4px 0;border-bottom:1px dashed var(--line)}
+#log{height:170px;overflow:auto;font:12px/1.5 ui-monospace,Consolas,monospace;color:var(--mut)}
+#log .ok{color:var(--ok)}#log .bad{color:var(--bad)}#log .ev{color:#7fb2ff}
+#result{display:none;margin-top:8px;padding:8px;border-radius:6px;background:#12301f;border:1px solid var(--ok)}
+#result.fail{background:#341616;border-color:var(--bad)}
+#tests li{list-style:none}#tests{padding:0;margin:6px 0 0;font-size:12px}.pass{color:var(--ok)}.fail{color:var(--bad)}
+kbd{background:#2b3440;border-radius:3px;padding:0 5px;border:1px solid var(--line)}
+@media(max-width:900px){main{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header><h1>《秘境迷踪》B 角色 · 交互 / 搜集 / 背包 / 强化</h1>
+<span>规则与 C++ 实现一一对应（LootChest / InventoryComponent / RunLootComponent / ShopComponent）</span></header>
+<main>
+<section>
+ <div class="panel">
+  <div class="hud"><span>金币 <b id="gold">0</b></span><span>生命 <b id="hp">100</b>/<b id="mhp">100</b></span><span>弹药 <b id="ammo">12</b></span><span>移速 <b id="spd">+0%</b></span><span>状态 <b id="state">进行中</b></span></div>
+  <canvas id="cv" width="640" height="400"></canvas>
+  <div id="prompt"></div>
+  <div style="color:var(--mut);font-size:12px"><kbd>WASD</kbd> 移动 · <kbd>E</kbd> 交互 · 点击背包物品 = 使用 · 右键 = 丢弃 · 站进绿色撤离区后点“撤离”</div>
+ </div>
+ <div class="panel" style="margin-top:12px"><h2>事件日志（数据变化 / 使用效果事件）</h2><div id="log"></div></div>
+</section>
+<aside style="display:flex;flex-direction:column;gap:12px">
+ <div class="panel"><h2>背包 6×6（占格 / 堆叠 / 原子预检）</h2><div id="grid"></div><div id="bagInfo" style="margin-top:6px;color:var(--mut);font-size:12px"></div>
+  <div class="row"><button id="fill">灌满背包测试</button></div></div>
+ <div class="panel"><h2>商店（金币 → 本局强化）</h2><div id="shop"></div></div>
+ <div class="panel"><h2>对局</h2><div class="row"><button id="extract">撤离（成功结算）</button><button id="die">死亡 / 超时</button><button id="reset">重开</button></div>
+  <div id="result"></div></div>
+ <div class="panel"><h2>规则自测（对应 C++ Automation 用例）</h2><button id="runTests">运行</button><ul id="tests"></ul></div>
+</aside>
+</main>
+<script>
+// ====================== 核心规则（无 DOM，可在 Node 中自测） ======================
+const ITEMS = {
+  Gold_Relic: {name:'金色遗物', type:'Relic',  w:1,h:1,max:1, value:120, color:'#b8921f'},
+  Jade_Relic: {name:'玉璧',     type:'Relic',  w:1,h:2,max:1, value:200, color:'#2f9a78'},
+  Idol_Relic: {name:'石像',     type:'Relic',  w:2,h:2,max:1, value:350, color:'#8a5bc4'},
+  Medkit:     {name:'医疗包',   type:'Medical',w:1,h:1,max:3, value:15,  color:'#c9443f', use:40},
+  Ammo_Box:   {name:'弹药补给', type:'Ammo',   w:1,h:1,max:3, value:8,   color:'#5878a3', use:12},
+};
+const OFFERS = [
+  {id:'Speed', name:'移速强化 +10%', kind:'MoveSpeed', price:30, per:10, maxLevel:3},
+  {id:'Health',name:'生命强化 +20', kind:'MaxHealth', price:40, per:20, maxLevel:2},
+];
+
+class Inventory {
+  constructor(w=6,h=6){this.w=w;this.h=h;this.items=[];this.nextUID=1;this.listeners=[];}
+  emit(ev,...a){this.listeners.forEach(l=>l(ev,...a));}
+  _occ(){const g=Array.from({length:this.h},()=>Array(this.w).fill(0));
+    for(const it of this.items)for(let y=it.y;y<it.y+ITEMS[it.id].h;y++)for(let x=it.x;x<it.x+ITEMS[it.id].w;x++)g[y][x]=it.uid;return g;}
+  _firstFit(id,occ){const d=ITEMS[id];for(let y=0;y+d.h<=this.h;y++)for(let x=0;x+d.w<=this.w;x++){
+    let ok=true;for(let j=0;j<d.h&&ok;j++)for(let i=0;i<d.w;i++)if(occ[y+j][x+i]){ok=false;break;}
+    if(ok)return {x,y};}return null;}
+  // 与 C++ CanAddItems 一致：先合并未满堆叠，再拆新堆；全程在副本上模拟，整批要么全进要么全不进。
+  canAdd(grants){
+    const stacks=this.items.map(i=>({id:i.id,n:i.n}));const occ=this._occ();
+    for(const g of grants){let left=g.q;const d=ITEMS[g.id];if(!d||left<=0)return false;
+      for(const s of stacks){if(s.id===g.id&&s.n<d.max&&left>0){const t=Math.min(d.max-s.n,left);s.n+=t;left-=t;}}
+      while(left>0){const pos=this._firstFit(g.id,occ);if(!pos)return false;
+        const t=Math.min(d.max,left);left-=t;stacks.push({id:g.id,n:t});
+        for(let j=0;j<d.h;j++)for(let i=0;i<d.w;i++)occ[pos.y+j][pos.x+i]=-1;}}
+    return true;}
+  add(id,q=1){if(!this.canAdd([{id,q}]))return false;const d=ITEMS[id];let left=q;
+    for(const it of this.items)if(it.id===id&&it.n<d.max&&left>0){const t=Math.min(d.max-it.n,left);it.n+=t;left-=t;}
+    while(left>0){const pos=this._firstFit(id,this._occ());const t=Math.min(d.max,left);left-=t;
+      this.items.push({uid:this.nextUID++,id,n:t,x:pos.x,y:pos.y});}
+    this.emit('qty',id,q);this.emit('changed');return true;}
+  total(id){return this.items.filter(i=>i.id===id).reduce((a,b)=>a+b.n,0);}
+  find(uid){return this.items.find(i=>i.uid===uid);}
+  consume(uid,c=1){const it=this.find(uid);if(!it||c<=0||it.n<c)return false;
+    const id=it.id;it.n-=c;if(it.n===0)this.items.splice(this.items.indexOf(it),1);
+    this.emit('qty',id,-c);this.emit('changed');return true;}
+  drop(uid){const it=this.find(uid);if(!it)return null;this.items.splice(this.items.indexOf(it),1);
+    this.emit('qty',it.id,-it.n);this.emit('changed');return it;}
+  clear(){this.items=[];this.emit('changed');}
+}
+
+class RunLoot {
+  constructor(inv){this.inv=inv;this.gold=0;this.finalized=false;this.last=null;this.listeners=[];}
+  emit(ev,...a){this.listeners.forEach(l=>l(ev,...a));}
+  addGold(n){if(n<=0||this.finalized)return false;this.gold+=n;this.emit('gold',this.gold,n);return true;}
+  spend(n){if(n<=0||this.finalized||n>this.gold)return false;this.gold-=n;this.emit('gold',this.gold,-n);return true;}
+  snapshot(){const m={};let total=0;for(const it of this.inv.items)if(ITEMS[it.id].type==='Relic'){
+      m[it.id]=(m[it.id]||0)+it.n;total+=it.n*ITEMS[it.id].value;}
+    return {gold:this.gold,relics:Object.entries(m).map(([id,q])=>({id,q,value:q*ITEMS[id].value})),total};}
+  extract(){if(this.finalized)return false;return this._fin('Extracted',this.snapshot());}
+  fail(){if(this.finalized)return false;this.gold=0;return this._fin('Failed',{gold:0,relics:[],total:0});}
+  _fin(o,s){this.finalized=true;this.last={outcome:o,snapshot:s};this.emit('final',o,s);return true;}
+  reset(){this.gold=0;this.finalized=false;this.last=null;this.emit('reset');}
+}
+
+class Shop {
+  constructor(){this.levels={};}
+  level(id){return this.levels[id]||0;}
+  bonus(kind){return OFFERS.filter(o=>o.kind===kind).reduce((a,o)=>a+o.per*this.level(o.id),0);}
+  // 校验全部通过后才扣款；返回值与 C++ EShopPurchaseResult 一致
+  buy(id,run,onOk){const o=OFFERS.find(x=>x.id===id);
+    if(!o)return 'UnknownOffer';if(run.finalized)return 'RunFinished';
+    if(this.level(id)>=o.maxLevel)return 'MaxedOut';
+    if(!run.spend(o.price))return 'NotEnoughGold';
+    this.levels[id]=this.level(id)+1;onOk&&onOk(o,this.levels[id]);return 'Success';}
+  reset(){this.levels={};}
+}
+
+class Chest {
+  constructor(o){Object.assign(this,{opened:false,group:null,unlocks:null,loot:[]},o);this.locked=!!o.startsLocked;}
+}
+function openChest(chest,inv,world,log){
+  if(chest.opened||chest.locked)return false;
+  if(!inv.canAdd(chest.loot))return false;               // 整批预检，空间不足整箱不开
+  chest.opened=true;                                     // 先标记，防重入
+  for(const g of chest.loot)inv.add(g.id,g.q);
+  if(chest.gold)world.addGold(chest.gold);
+  // 只解锁不开启，且已解锁/已开启的不会再触发：连锁无法递归或循环
+  if(chest.unlocks)for(const c of world.chests)if(c!==chest&&c.group===chest.unlocks&&c.locked&&!c.opened){c.locked=false;log&&log('chain',c);}
+  return true;}
+
+if(typeof module!=='undefined')module.exports={ITEMS,OFFERS,Inventory,RunLoot,Shop,Chest,openChest};
+</script>
+<script>
+// ====================== 自测（与 C++ Wangyi.* 用例同构） ======================
+function runSelfTests(){
+  const out=[];const t=(n,c)=>out.push([n,!!c]);
+  {const inv=new Inventory(2,1);ITEMS.__a={name:'a',type:'Ammo',w:1,h:1,max:2,value:1};
+    t('5 发堆叠上限 2 放入 2 格被整体拒绝',!inv.add('__a',5)&&inv.items.length===0);
+    t('3 发拆为 2+1',inv.add('__a',3)&&inv.items.length===2);
+    t('再拾取 1 发合并到未满堆，不占新格',inv.add('__a',1)&&inv.items.length===2&&inv.total('__a')===4);delete ITEMS.__a;}
+  {const inv=new Inventory(),run=new RunLoot(inv);
+    t('零金币不可添加',!run.addGold(0));run.addGold(5);t('余额不足不扣款',!run.spend(6)&&run.gold===5);
+    t('可负担购买扣款一次',run.spend(3)&&run.gold===2);
+    inv.add('Gold_Relic');inv.add('Gold_Relic');inv.add('Jade_Relic');inv.add('Ammo_Box',1);
+    const s=run.snapshot();t('快照只含遗物并按 数量×单价 求和',s.total===2*120+200&&s.relics.length===2);
+    t('撤离只结算一次',run.extract()&&!run.extract());
+    t('结算后不可再加/花金币',!run.addGold(1)&&!run.spend(1));
+    run.reset();t('重开清空金币与终态',run.gold===0&&!run.finalized);
+    run.addGold(9);t('死亡失败收益为 0',run.fail()&&run.last.snapshot.total===0&&run.gold===0);}
+  {const inv=new Inventory(),run=new RunLoot(inv),w={chests:[],addGold:n=>run.addGold(n)};
+    const red=new Chest({group:'R',unlocks:'B',loot:[{id:'Medkit',q:1}]});
+    const blue=new Chest({group:'B',startsLocked:true,loot:[{id:'Idol_Relic',q:1}],gold:50});w.chests=[red,blue];
+    t('锁定宝箱不能开',!openChest(blue,inv,w));
+    t('红箱可开并解锁蓝箱',openChest(red,inv,w)&&!blue.locked);
+    t('红箱不可重复领奖',!openChest(red,inv,w)&&inv.total('Medkit')===1);
+    t('蓝箱解锁后只开启一次，奖励不重复',openChest(blue,inv,w)&&!openChest(blue,inv,w)&&inv.total('Idol_Relic')===1&&run.gold===50);
+    const full=new Inventory(1,1);full.add('Gold_Relic');
+    const c=new Chest({loot:[{id:'Medkit',q:1}]});
+    t('满包时整箱不开且不丢奖励',!openChest(c,full,w)&&!c.opened);}
+  {const inv=new Inventory(),run=new RunLoot(inv),shop=new Shop();run.addGold(12);
+    t('余额不足返回 NotEnoughGold 且不扣款',shop.buy('Health',run)==='NotEnoughGold'&&run.gold===12&&shop.level('Health')===0);
+    run.addGold(100);
+    t('购买成功扣款一次、加成生效',shop.buy('Speed',run)==='Success'&&run.gold===82&&shop.bonus('MoveSpeed')===10);
+    shop.buy('Speed',run);shop.buy('Speed',run);
+    t('满级拒绝且不扣款',shop.buy('Speed',run)==='MaxedOut'&&run.gold===22);
+    run.fail();t('对局结束后禁止购买',shop.buy('Health',run)==='RunFinished');
+    shop.reset();t('重开清空强化',shop.bonus('MoveSpeed')===0);}
+  {const inv=new Inventory();inv.add('Medkit',2);const uid=inv.items[0].uid;
+    t('使用消耗 1 个',inv.consume(uid,1)&&inv.total('Medkit')===1);
+    t('堆叠耗尽后整件移除',inv.consume(uid,1)&&inv.items.length===0);
+    t('已耗尽堆叠不可再使用',!inv.consume(uid,1));
+    inv.add('Gold_Relic');const d=inv.drop(inv.items[0].uid);inv.add(d.id,d.n);
+    t('丢弃后可再次拾取',inv.total('Gold_Relic')===1);}
+  return out;}
+if(typeof module!=='undefined')module.exports.runSelfTests=runSelfTests;
+</script>
+<script>
+// ====================== 可视化层 ======================
+if(typeof document!=='undefined'){
+const $=id=>document.getElementById(id);
+const inv=new Inventory(),run=new RunLoot(inv),shop=new Shop();
+const player={x:60,y:200,hp:100,mhp:100,ammo:12,speed:150};
+const world={chests:[],addGold:n=>run.addGold(n)};
+let gold=[],pickups=[],state='进行中';
+const EXTRACT={x:560,y:150,w:70,h:100};
+function logMsg(s,c=''){const d=document.createElement('div');d.className=c;d.textContent=s;$('log').prepend(d);}
+function layout(){
+  world.chests=[
+    new Chest({x:200,y:90,label:'普通箱',loot:[{id:'Ammo_Box',q:2},{id:'Medkit',q:1}],gold:20}),
+    new Chest({x:300,y:300,label:'红箱',group:'R',unlocks:'B',color:'#d9534f',loot:[{id:'Gold_Relic',q:1}],gold:15}),
+    new Chest({x:430,y:90,label:'蓝箱',group:'B',startsLocked:true,color:'#4a90e2',loot:[{id:'Idol_Relic',q:1}],gold:40}),
+    new Chest({x:430,y:320,label:'普通箱',loot:[{id:'Jade_Relic',q:1}]}),
+  ];
+  gold=[{x:140,y:300,amt:25,taken:false},{x:360,y:200,amt:30,taken:false}];
+  pickups=[{x:250,y:200,id:'Gold_Relic',n:1,taken:false}];
+}
+function resetRun(){
+  inv.clear();inv.nextUID=1;run.reset();shop.reset();
+  player.hp=player.mhp=100;player.ammo=12;player.speed=150;player.x=60;player.y=200;
+  state='进行中';layout();$('result').style.display='none';refreshAll();logMsg('—— 重开：金币/物品/宝箱/强化已全部重置 ——','ok');}
+inv.listeners.push((e,id,d)=>{if(e==='qty')logMsg(`OnItemQuantityChanged(${ITEMS[id].name}, ${d>0?'+':''}${d})`,'ev');refreshAll();});
+run.listeners.push((e,a,b)=>{if(e==='gold')logMsg(`RunGoldChanged(${a}, ${b>0?'+':''}${b})`,'ev');if(e==='final')logMsg(`RunLootFinalized(${a})`,'ev');refreshAll();});
+
+const keys={};addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.key.toLowerCase()==='e')interact();});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y);}
+function target(){
+  let best=null,bd=60;
+  for(const c of world.chests){const d=dist(player,c);if(d<bd){bd=d;best={t:'chest',o:c};}}
+  for(const g of gold){if(!g.taken){const d=dist(player,g);if(d<bd){bd=d;best={t:'gold',o:g};}}}
+  for(const p of pickups){if(!p.taken){const d=dist(player,p);if(d<bd){bd=d;best={t:'item',o:p};}}}
+  return best;}
+function promptOf(tg){
+  if(!tg)return '';
+  if(tg.t==='chest'){const c=tg.o;if(c.opened)return '宝箱已开启';if(c.locked)return '宝箱已锁定，需先开启关联宝箱';
+    if(!inv.canAdd(c.loot))return '背包空间不足';return `按 E 开启${c.label}`;}
+  if(tg.t==='gold')return `按 E 拾取金币 +${tg.o.amt}`;
+  return inv.canAdd([{id:tg.o.id,q:tg.o.n}])?`按 E 拾取${ITEMS[tg.o.id].name}`:'背包已满，无法拾取';}
+function interact(){
+  if(state!=='进行中')return;const tg=target();if(!tg)return;
+  if(tg.t==='chest'){const msg=promptOf(tg);const ok=openChest(tg.o,inv,world,(k,c)=>logMsg(`连锁：${c.label} 已解锁`,'ok'));
+    logMsg(ok?`开启${tg.o.label}`:`开箱失败：${msg}`,ok?'ok':'bad');}
+  else if(tg.t==='gold'){tg.o.taken=true;run.addGold(tg.o.amt);logMsg(`拾取金币 +${tg.o.amt}`,'ok');}
+  else{if(inv.add(tg.o.id,tg.o.n)){tg.o.taken=true;logMsg(`拾取${ITEMS[tg.o.id].name}`,'ok');}else logMsg('满包：物品保留在地上','bad');}
+}
+
+const CELL=42;
+function renderBag(){
+  const g=$('grid');g.innerHTML='';for(let i=0;i<36;i++){const c=document.createElement('div');c.className='cell';g.appendChild(c);}
+  for(const it of inv.items){const d=ITEMS[it.id],e=document.createElement('div');e.className='it';
+    e.style.cssText=`left:${2+it.x*CELL}px;top:${2+it.y*CELL}px;width:${d.w*CELL-2}px;height:${d.h*CELL-2}px;background:${d.color}`;
+    e.innerHTML=`${d.name}<small>${d.max>1?'×'+it.n:''}</small>`;e.title=`${d.name} 价值 ${d.value}\n点击使用 / 右键丢弃`;
+    e.onclick=()=>useItem(it);e.oncontextmenu=ev=>{ev.preventDefault();dropItem(it);};g.appendChild(e);}
+  const used=inv.items.reduce((a,i)=>a+ITEMS[i.id].w*ITEMS[i.id].h,0);
+  $('bagInfo').textContent=`占用 ${used}/36 格 · 遗物总价值 ${run.snapshot().total}`;}
+function useItem(it){const d=ITEMS[it.id];if(state!=='进行中'||!d.use)return logMsg(`${d.name} 不可使用`,'bad');
+  if(!inv.consume(it.uid,1))return;
+  if(d.type==='Medical'){player.hp=Math.min(player.mhp,player.hp+d.use);logMsg(`OnItemUsed(Medical, ${d.name}, ${d.use}) → 回血`,'ev');}
+  else{player.ammo+=d.use;logMsg(`OnItemUsed(Ammo, ${d.name}, ${d.use}) → 补弹`,'ev');}refreshAll();}
+function dropItem(it){if(state!=='进行中')return;const d=inv.drop(it.uid);
+  pickups.push({x:player.x+30,y:player.y+10,id:d.id,n:d.n,taken:false});logMsg(`丢弃${ITEMS[d.id].name}（按 E 可再次拾取）`,'ok');}
+function renderShop(){const s=$('shop');s.innerHTML='';
+  for(const o of OFFERS){const lv=shop.level(o.id),row=document.createElement('div');row.className='offer';
+    row.innerHTML=`<div>${o.name}<br><small style="color:var(--mut)">Lv ${lv}/${o.maxLevel} · ${o.price} 金币</small></div>`;
+    const b=document.createElement('button');b.textContent=lv>=o.maxLevel?'已满级':'购买';b.disabled=lv>=o.maxLevel;
+    b.onclick=()=>{const r=shop.buy(o.id,run,(of,lvl)=>{
+        if(of.kind==='MoveSpeed')player.speed=150*(1+shop.bonus('MoveSpeed')/100);
+        else{player.mhp=100+shop.bonus('MaxHealth');player.hp+=of.per;}
+        logMsg(`OnUpgradePurchased(${of.kind}, +${of.per}, Lv${lvl})`,'ev');});
+      if(r!=='Success')logMsg(`购买被拒绝：${r}`,'bad');refreshAll();};
+    row.appendChild(b);s.appendChild(row);}}
+function showResult(){const r=run.last;if(!r)return;const el=$('result');el.style.display='block';el.className=r.outcome==='Extracted'?'':'fail';
+  const s=r.snapshot;el.innerHTML=r.outcome==='Extracted'
+    ?`<b>撤离成功</b><br>带出遗物：${s.relics.map(x=>`${ITEMS[x.id].name}×${x.q}`).join('、')||'无'}<br>遗物总价值 <b style="color:var(--gold)">${s.total}</b> · 剩余金币 ${s.gold}`
+    :`<b>失败（死亡/超时）</b><br>本局收益全部丢失：遗物价值 0。`;}
+function refreshAll(){$('gold').textContent=run.gold;$('hp').textContent=Math.round(player.hp);$('mhp').textContent=player.mhp;
+  $('ammo').textContent=player.ammo;$('spd').textContent='+'+shop.bonus('MoveSpeed')+'%';$('state').textContent=state;
+  renderBag();renderShop();}
+$('extract').onclick=()=>{if(state!=='进行中')return logMsg('已结算，重复撤离无效（只结算一次）','bad');
+  const inZone=player.x>EXTRACT.x&&player.x<EXTRACT.x+EXTRACT.w&&player.y>EXTRACT.y&&player.y<EXTRACT.y+EXTRACT.h;
+  if(!inZone)return logMsg('不在撤离区内','bad');
+  if(run.extract()){state='撤离成功';showResult();refreshAll();}};
+$('die').onclick=()=>{if(run.fail()){state='死亡失败';showResult();refreshAll();}else logMsg('已结算，重复失败无效','bad');};
+$('reset').onclick=resetRun;
+$('fill').onclick=()=>{if(state!=='进行中')return;let n=0;while(inv.add('Gold_Relic',1))n++;logMsg(`灌入 ${n} 件遗物后背包已满`,'bad');
+  const r=inv.add('Gold_Relic',1);logMsg('满包再加入：'+(r?'成功':'被拒绝，背包不被修改'),r?'':'ok');};
+$('runTests').onclick=()=>{$('tests').innerHTML=runSelfTests().map(([n,ok])=>`<li class="${ok?'pass':'fail'}">${ok?'✔':'✘'} ${n}</li>`).join('');};
+
+const cv=$('cv'),ctx=cv.getContext('2d');let last=performance.now();
+function frame(now){const dt=Math.min(.05,(now-last)/1000);last=now;
+  if(state==='进行中'){const dx=(keys.d?1:0)-(keys.a?1:0),dy=(keys.s?1:0)-(keys.w?1:0);
+    if(dx||dy){const l=Math.hypot(dx,dy);player.x=Math.max(10,Math.min(630,player.x+dx/l*player.speed*dt));player.y=Math.max(10,Math.min(390,player.y+dy/l*player.speed*dt));}}
+  ctx.clearRect(0,0,640,400);ctx.fillStyle='#161b22';ctx.fillRect(0,0,640,400);
+  ctx.strokeStyle='#1f2631';for(let x=0;x<640;x+=40){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,400);ctx.stroke();}for(let y=0;y<400;y+=40){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(640,y);ctx.stroke();}
+  ctx.fillStyle='#16351f';ctx.fillRect(EXTRACT.x,EXTRACT.y,EXTRACT.w,EXTRACT.h);ctx.strokeStyle='#5ec27a';ctx.strokeRect(EXTRACT.x,EXTRACT.y,EXTRACT.w,EXTRACT.h);
+  ctx.fillStyle='#5ec27a';ctx.font='12px sans-serif';ctx.fillText('撤离区',EXTRACT.x+16,EXTRACT.y+54);
+  const tg=target();
+  for(const c of world.chests){ctx.fillStyle=c.opened?'#3a3f47':(c.color||'#a67c52');ctx.fillRect(c.x-16,c.y-12,32,24);
+    ctx.strokeStyle=tg&&tg.o===c?'#fff':'#000';ctx.strokeRect(c.x-16,c.y-12,32,24);
+    if(c.locked){ctx.fillStyle='#000a';ctx.fillRect(c.x-16,c.y-12,32,24);}
+    ctx.fillStyle='#cfd6df';ctx.font='11px sans-serif';ctx.fillText(c.opened?'已开':(c.locked?'[锁] ':'')+c.label,c.x-20,c.y-18);}
+  for(const g of gold)if(!g.taken){ctx.fillStyle='#f2c14e';ctx.beginPath();ctx.arc(g.x,g.y,8,0,7);ctx.fill();}
+  for(const p of pickups)if(!p.taken){ctx.fillStyle=ITEMS[p.id].color;ctx.fillRect(p.x-8,p.y-8,16,16);}
+  ctx.fillStyle=state==='进行中'?'#e6e9ee':'#555';ctx.beginPath();ctx.arc(player.x,player.y,10,0,7);ctx.fill();
+  ctx.fillStyle='#e5645b';ctx.fillRect(player.x-14,player.y-20,28*player.hp/player.mhp,3);
+  $('prompt').textContent=state==='进行中'?promptOf(tg):'';
+  requestAnimationFrame(frame);}
+resetRun();logMsg('演示就绪：走到宝箱旁按 E。先开红箱，蓝箱才会解锁。');requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>

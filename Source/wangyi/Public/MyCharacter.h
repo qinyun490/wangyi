@@ -15,6 +15,7 @@ class UCameraComponent;
 class UInventoryComponent;
 class UInteractionComponent;
 class URunLootComponent;
+class UShopComponent;
 class UInputAction;
 class UInputMappingContext;
 struct FInputActionValue;
@@ -44,6 +45,9 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Run Loot")
 	URunLootComponent* RunLootComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Shop")
+	UShopComponent* ShopComponent;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Inventory")
 	bool bInventoryOpen = false;

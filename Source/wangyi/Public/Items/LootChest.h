@@ -1,4 +1,5 @@
 // 普通宝箱：E 交互、整批奖励原子入包、一次性开启。
+// 连锁：红箱（UnlocksGroup）开启后解锁同组蓝箱（GroupID，初始锁定），解锁只发生一次。
 
 #pragma once
 
@@ -35,6 +36,29 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Chest")
 	bool TryOpen(AActor* Interactor);
 
+	// 本箱所属连锁组；为空表示不参与被解锁。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chest|Chain")
+	FName GroupID = NAME_None;
+
+	// 开启本箱时解锁的目标组；为空表示不触发连锁。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chest|Chain")
+	FName UnlocksGroup = NAME_None;
+
+	// 开局是否锁定（蓝箱设为 true）。锁定期间不能交互。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chest|Chain")
+	bool bStartsLocked = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Chest|Chain")
+	bool bLocked = false;
+
+	// 解除锁定；已解锁或已开启时返回 false，不重复触发。
+	UFUNCTION(BlueprintCallable, Category = "Chest|Chain")
+	bool Unlock();
+
+	// 重开用：恢复到开局锁定状态与未开启状态（需宝箱未被销毁，故连锁箱应关闭销毁）。
+	UFUNCTION(BlueprintCallable, Category = "Chest|Chain")
+	void ResetChest();
+
 	// IInteractableInterface
 	virtual bool CanInteract_Implementation(AActor* Interactor) const override;
 	virtual FText GetPrompt_Implementation(AActor* Interactor) const override;
@@ -51,5 +75,12 @@ protected:
 	UFUNCTION(BlueprintImplementableEvent, Category = "Chest")
 	void OnOpenedVisuals(AActor* Interactor);
 
+	virtual void BeginPlay() override;
+
+	// 蓝图在此播放解锁提示/特效。
+	UFUNCTION(BlueprintImplementableEvent, Category = "Chest|Chain")
+	void OnUnlockedVisuals();
+
 	bool HasRoomForAllLoot(AActor* Interactor) const;
+	void UnlockGroupTargets();
 };

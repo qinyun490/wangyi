@@ -18,6 +18,7 @@
 #include "InputActionValue.h"
 #include "Inventory/InventoryComponent.h"
 #include "Inventory/RunLootComponent.h"
+#include "Inventory/ShopComponent.h"
 #include "Interaction/InteractionComponent.h"
 
 AMyCharacter::AMyCharacter()
@@ -46,6 +47,7 @@ AMyCharacter::AMyCharacter()
 	InventoryComponent = CreateDefaultSubobject<UInventoryComponent>(TEXT("InventoryComponent"));
 	InteractionComponent = CreateDefaultSubobject<UInteractionComponent>(TEXT("InteractionComponent"));
 	RunLootComponent = CreateDefaultSubobject<URunLootComponent>(TEXT("RunLootComponent"));
+	ShopComponent = CreateDefaultSubobject<UShopComponent>(TEXT("ShopComponent"));
 }
 
 void AMyCharacter::BeginPlay()
