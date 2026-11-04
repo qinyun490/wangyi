@@ -1,6 +1,5 @@
-// 物品/背包相关的基础类型定义
-// 结构体只声明数据，不包含逻辑；逻辑在 UInventoryComponent。
-
+// 系统：背包 / 职责：物品与背包基础类型定义，EItemType、EContainerType、FItemDefinition、FInventoryItem、FInventorySlot，仅声明数据不含逻辑 / 信号：无 / 方法：FInventoryItem::IsEmpty / 依赖：UDataTable, UTexture2D
+// 挂载场景：被InventoryComponent和UI组件包含
 #pragma once
 
 #include "CoreMinimal.h"

@@ -1,5 +1,5 @@
-// Fill out your copyright notice in the Description page of Project Settings.
-
+// 系统：AI / 职责：行为树任务节点，执行AI在巡逻点间移动 / 信号：无 / 方法：ExecuteTask, TickTask / 依赖：UBTTaskNode
+// 挂载场景：AI行为树蓝图中
 #pragma once
 
 #include "CoreMinimal.h"

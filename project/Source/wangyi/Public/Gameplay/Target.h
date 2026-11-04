@@ -1,5 +1,5 @@
-// Fill out your copyright notice in the Description page of Project Settings.
-
+// 系统：游戏 / 职责：靶子，测试伤害判定，用于战斗闭环验证 / 信号：无 / 方法：BeginPlay, Tick, TakeDamage / 依赖：AActor
+// 挂载场景：测试场景
 #pragma once
 
 #include "CoreMinimal.h"

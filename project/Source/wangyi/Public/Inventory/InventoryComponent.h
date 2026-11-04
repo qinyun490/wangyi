@@ -1,7 +1,5 @@
-// 网格背包组件：主网格(可调尺寸) + 专用槽位(武器/装备)
-// 只负责"能不能放、怎么放"的数据与算法，不负责 UI 显示。
-// 移动/交换对"主网格 ↔ 专用槽位"任意方向通用，失败回滚。
-
+// 系统：背包 / 职责：网格背包组件，主网格+专用槽位，物品移动/交换/堆叠/丢弃算法，只负责数据与算法不负责UI / 信号：OnInventoryChanged / 方法：AddItemToGrid, AddItemToSlot, AddItemAuto, PlaceItem, PlaceItemInSlot, RotateItem, DropItem, CanPlaceInGrid, CanPlaceInSlot, DoesFitSlot, GetItemSize, GetItemType, GetItemMaxStack, GetGridItems, GetSlots, FindItem, GetDefinition / 依赖：UActorComponent, UDataTable, FItemDefinition, FInventoryItem, FInventorySlot
+// 挂载场景：角色蓝图中作为组件
 #pragma once
 
 #include "CoreMinimal.h"

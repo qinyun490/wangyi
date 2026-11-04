@@ -1,15 +1,11 @@
-// Fill out your copyright notice in the Description page of Project Settings.
-
+// 系统：武器 / 职责：枪械基类，加入弹药、换弹、扩散、连发等枪械专属状态 / 信号：无 / 方法：BeginPlay, Tick, Fire, StopFire, Reload, GetCurrentAmmo, GetMagazineSize, IsReloading, AimDownSights, GetLifetimeReplicatedProps, OnRep_Ammo / 依赖：AWeapon_Base
+// 挂载场景：枪械蓝图基类
 #pragma once
 
 #include "CoreMinimal.h"
 #include "Weapons/Weapon_Base.h"
 #include "Weapon_Shooting.generated.h"
 
-/**
- * 枪械基类:在 AWeapon_Base 基础上加入弹药、换弹、扩散、连发等枪械专属状态。
- * 单发射线(步枪/手枪/狙击)用本类的 Fire 默认实现,霰弹枪等再往下派生。
- */
 UCLASS()
 class WANGYI_API AWeapon_Shooting : public AWeapon_Base
 {

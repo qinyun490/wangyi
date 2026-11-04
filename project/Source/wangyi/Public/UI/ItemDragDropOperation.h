@@ -1,5 +1,5 @@
-// 背包拖拽的 payload：跨 widget 传递"拖的是哪个物品、从哪来"
-
+// 系统：UI / 职责：背包拖拽payload，跨widget传递"拖的是哪个物品、从哪来" / 信号：无 / 方法：无 / 依赖：UDragDropOperation
+// 挂载场景：背包拖拽操作
 #pragma once
 
 #include "CoreMinimal.h"

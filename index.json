@@ -14,7 +14,7 @@
       "checkType": "symbol",
       "checkTarget": "project/Source/wangyi/Public/Game/SurvivalGameMode.h",
       "symbol": "ASurvivalGameMode",
-      "status": "debt"
+      "status": "ok"
     },
     {
       "id": "B002",
@@ -315,7 +315,8 @@
       "name": "依赖方向单向",
       "pattern": "#include.*Components/.*\\.h.*\\n.*#include.*Game/.*\\.h",
       "description": "组件层不得引用游戏层（如 InventoryComponent 不得包含 SurvivalGameMode.h）",
-      "severity": "FAIL"
+      "severity": "FAIL",
+      "whitelist": []
     },
     {
       "id": "R002",
@@ -354,7 +355,7 @@
     "lineEnding": "LF",
     "maxLineLength": 100
   },
-    "debtFiles": [
+  "debtFiles": [
     {
       "path": "project/Source/wangyi/Public/MyCharacter.h",
       "rule": "§5.1 文件头契约块",

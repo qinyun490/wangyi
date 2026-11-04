@@ -1,5 +1,5 @@
-// Fill out your copyright notice in the Description page of Project Settings.
-
+// 系统：UI / 职责：大厅主菜单，管理首页/房间列表/创建/大堂多个页面，房间数据来自ALobbyGameState::Rooms / 信号：OnPreviewGameStarted / 方法：ShowHome, ShowRooms, ShowCreateRoom, CreateRoom, JoinRoom, LeaveRoom, ToggleReady, StartGame, ShowLobby, LoadDemoRooms, GoBack / 依赖：URoomPageWidget, ALobbyGameState, URoomSlotWidget
+// 挂载场景：大厅菜单UI
 #pragma once
 
 #include "CoreMinimal.h"
@@ -9,10 +9,6 @@
 
 class URoomSlotWidget;
 
-/**
- * 大厅主菜单:管理首页/房间列表/创建/大堂多个页面。
- * 房间数据来自服务器复制的 ALobbyGameState::Rooms,创建/加入走 PlayerController 的 RPC。
- */
 UCLASS(Blueprintable)
 class WANGYI_API URoomMenuWidget : public URoomPageWidget
 {

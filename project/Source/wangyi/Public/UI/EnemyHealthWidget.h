@@ -1,5 +1,5 @@
-// Fill out your copyright notice in the Description page of Project Settings.
-
+// 系统：UI / 职责：敌人血条UI，显示敌人当前生命值 / 信号：无 / 方法：UpdateHealth / 依赖：UUserWidget, UProgressBar
+// 挂载场景：敌人头顶血条
 #pragma once
 
 #include "CoreMinimal.h"
@@ -7,10 +7,6 @@
 #include "EnemyHealthWidget.generated.h"
 
 class UProgressBar;
-
-/**
- * 
- */
 
 UCLASS()
 class WANGYI_API UEnemyHealthWidget : public UUserWidget

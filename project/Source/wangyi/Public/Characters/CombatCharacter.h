@@ -1,5 +1,5 @@
-// Fill out your copyright notice in the Description page of Project Settings.
-
+// 系统：角色 / 职责：AI与玩家共有的角色基类，包含血量、受伤、死亡、武器、移动参数、感知刺激源 / 信号：无 / 方法：BeginPlay, Tick, Died, TakeDamage, RefreshHUD, GetLifetimeReplicatedProps, OnRep_Health, OnRep_CurrentWeapon / 依赖：ACharacter, AWeapon_Base, UAIPerceptionStimuliSourceComponent
+// 挂载场景：作为MJBaseCharacter的实际实现，被AMyCharacter和AEnemyCharacter继承
 #pragma once
 
 #include "CoreMinimal.h"
@@ -10,10 +10,6 @@ class AWeapon_Base;
 class UAIPerceptionStimuliSourceComponent;
 class AController;
 
-/**
- * AI 与玩家共有的角色基类:血量、受伤、死亡、武器、移动参数、感知刺激源。
- * 玩家独有部分见 ACombatPlayerCharacter,AI 独有部分见 AEnemyCharacter。
- */
 UCLASS()
 class WANGYI_API ACombatCharacter : public ACharacter
 {

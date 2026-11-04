@@ -1,3 +1,5 @@
+// 系统：UI / 职责：房间页面基类，布局由WidgetBlueprint提供，每个页面使用自己的子集 / 信号：无 / 方法：SetMenu, NativeOnInitialized, ViewRooms, OpenCreate, ConfirmCreate, Refresh, Back, Demo, Ready, Start, Leave / 依赖：UUserWidget, URoomMenuWidget, UButton, UTextBlock, UPanelWidget, UEditableTextBox, UComboBoxString
+// 挂载场景：大厅页面UI
 #pragma once
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
@@ -10,7 +12,6 @@ class UPanelWidget;
 class UEditableTextBox;
 class UComboBoxString;
 
-// Layout is supplied exclusively by a Widget Blueprint. Each page uses its own subset.
 UCLASS(Blueprintable)
 class WANGYI_API URoomPageWidget : public UUserWidget
 {

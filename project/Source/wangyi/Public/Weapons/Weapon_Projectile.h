@@ -1,5 +1,5 @@
-// Fill out your copyright notice in the Description page of Project Settings.
-
+// 系统：武器 / 职责：投掷物飞行体，抛物线运动，引信计时，引信结束爆炸造成范围伤害并销毁 / 信号：无 / 方法：Launch, Explode / 依赖：AActor, UProjectileMovementComponent, USphereComponent, AController
+// 挂载场景：投掷物生成后在世界中飞行
 #pragma once
 
 #include "CoreMinimal.h"
@@ -10,10 +10,6 @@ class UProjectileMovementComponent;
 class USphereComponent;
 class AController;
 
-/**
- * 投掷物飞行体:由 AWeapon_Throwable 生成,带抛物线运动和引信计时。
- * 引信结束后 Explode() 造成范围伤害并销毁。
- */
 UCLASS()
 class WANGYI_API AWeapon_Projectile : public AActor
 {

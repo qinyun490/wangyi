@@ -1,6 +1,5 @@
-// 玩家角色：第三人称相机 + Enhanced Input 操作定义 + 背包组件
-// 战斗/交互的具体玩法用蓝图事件钩子接入，这里只定义操作与状态。
-
+// 系统：角色 / 职责：玩家角色，第三人称相机+Enhanced Input操作定义+背包组件，战斗/交互玩法用蓝图事件钩子 / 信号：OnFire, OnAimStart, OnAimEnd, OnReload, OnInteract, OnInventoryOpened, OnInventoryClosed / 方法：Move, Look, StartSprint, StopSprint, FirePressed, FireReleased, AimPressed, AimReleased, ReloadPressed, InteractPressed, ToggleInventoryPressed / 依赖：ACombatCharacter, UInventoryComponent, UInputAction, UInputMappingContext, USpringArmComponent, UCameraComponent
+// 挂载场景：玩家Pawn蓝图
 #pragma once
 
 #include "CoreMinimal.h"

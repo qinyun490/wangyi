@@ -1,5 +1,5 @@
-// Fill out your copyright notice in the Description page of Project Settings.
-
+// 系统：AI / 职责：敌人角色基类，继承ACombatCharacter，增加感知、行为树、血条UI、战利品金币 / 信号：无 / 方法：BeginPlay, Tick, RefreshHUD, Died, OnPerceptionUpdated, UpdateCurrentEnemy / 依赖：ACombatCharacter, UAIDataAsset, UAIPerceptionComponent
+// 挂载场景：关卡中作为AI角色放置
 #pragma once
 
 #include "CoreMinimal.h"

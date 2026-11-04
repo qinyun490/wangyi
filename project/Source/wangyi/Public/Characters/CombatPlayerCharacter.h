@@ -1,5 +1,5 @@
-// Fill out your copyright notice in the Description page of Project Settings.
-
+// 系统：角色 / 职责：玩家专属角色，第一人称相机、手臂、输入绑定、HUD刷新 / 信号：无 / 方法：SetupPlayerInputComponent, RefreshHUD, Move, Look, FireStart, FireEnd, Reload, ServerFire, ServerStopFire, ServerReload / 依赖：ACombatCharacter, UInputAction, UCameraComponent, USkeletalMeshComponent
+// 挂载场景：玩家Pawn蓝图
 #pragma once
 
 #include "CoreMinimal.h"
@@ -11,10 +11,6 @@ class UCameraComponent;
 class USkeletalMeshComponent;
 class UInputAction;
 
-/**
- * 玩家专属角色:第一人称相机、手臂、输入、HUD 刷新。
- * AI 与玩家共有的部分(血量/武器/受伤/死亡)在基类 ACombatCharacter 里。
- */
 UCLASS()
 class WANGYI_API ACombatPlayerCharacter : public ACombatCharacter
 {

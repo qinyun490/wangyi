@@ -1,3 +1,5 @@
+// 系统：游戏 / 职责：门，双叶开合、锁定/解锁、交互半径、碰撞检测 / 信号：无 / 方法：Interact, SetOpen, Unlock, InitializeLeaves, GetInteractionLocation, InteractionDistance / 依赖：AActor, AStaticMeshActor, UBoxComponent, ARuinsMapCharacter
+// 挂载场景：关卡中放置门
 #pragma once
 
 #include "CoreMinimal.h"

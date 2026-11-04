@@ -1,3 +1,5 @@
+// 系统：角色 / 职责：秘境地图探索角色，自包含控制，无需外部输入资产 / 信号：无 / 方法：GrantKey, HasKey, GetKeyCount, ShowNotice, SetupPlayerInputComponent, BuySpeed, BuyHealth, 以及私有输入回调 / 依赖：AMyCharacter, UStaticMeshComponent
+// 挂载场景：秘境地图探索模式
 #pragma once
 
 #include "CoreMinimal.h"
@@ -6,7 +8,6 @@
 
 class UStaticMeshComponent;
 
-// Self-contained controls for the imported map; no external Input assets required.
 UCLASS()
 class WANGYI_API ARuinsMapCharacter : public AMyCharacter
 {

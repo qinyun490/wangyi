@@ -1,5 +1,5 @@
-// Fill out your copyright notice in the Description page of Project Settings.
-
+// 系统：武器 / 职责：武器基类，定义Fire/StopFire/Reload接口，弹药状态查询，开火间隔计时 / 信号：无 / 方法：Fire, StopFire, Reload, GetCurrentAmmo, GetMagazineSize, IsReloading, Tick, GetShooterController / 依赖：AActor, UWeapon_DataAsset, AController
+// 挂载场景：作为所有武器类的基类
 #pragma once
 
 #include "CoreMinimal.h"

@@ -1,16 +1,11 @@
-// Fill out your copyright notice in the Description page of Project Settings.
-
+// 系统：武器 / 职责：武器数据资产，定义伤害、射速、弹匣、换弹时间、扩散、射程、后坐力等静态属性 / 信号：无 / 方法：无（纯数据资产）/ 依赖：UDataAsset
+// 挂载场景：作为武器蓝图的数据资产引用
 #pragma once
 
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
 #include "Weapon_DataAsset.generated.h"
 
-/**
- * 武器数据资产:定义一把武器的所有静态属性(伤害、射速、弹匣……)。
- * 这些是"这把枪天生就定好"的数值,和运行时状态(当前弹药、扩散)分开。
- * 注意:武器"行为"(单发/霰弹/投掷)由 AWeapon_Base 的派生类决定,数据资产只存数值。
- */
 UCLASS()
 class WANGYI_API UWeapon_DataAsset : public UDataAsset
 {

@@ -1,5 +1,5 @@
-// Fill out your copyright notice in the Description page of Project Settings.
-
+// 系统：游戏 / 职责：团队竞技GameMode，回合阶段管理、分配队伍、回合开始结束 / 信号：无 / 方法：BeginPlay, OnPostLogin, AssignTeam, RestartPlayer, HandleDeath, RefreshRoundState, StartRound, EndRound, RoundTimeUp, CheckRoundEnd / 依赖：AMatchGameMode, AMatchPlayerController, AMatchPlayerState
+// 挂载场景：团队竞技地图（本Demo暂不参与默认模式）
 #pragma once
 
 #include "CoreMinimal.h"
@@ -9,15 +9,13 @@
 
 class AMatchPlayerController;
 
-
 UENUM(BlueprintType)
 enum class ERoundPhase : uint8
 {
-	Preparing,   
-	InProgress,  
-	RoundEnd     
+	Preparing,
+	InProgress,
+	RoundEnd
 };
-
 
 UCLASS()
 class WANGYI_API ATeamMatchGameMode : public AMatchGameMode

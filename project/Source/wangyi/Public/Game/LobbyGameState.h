@@ -1,5 +1,5 @@
-// Fill out your copyright notice in the Description page of Project Settings.
-
+// 系统：游戏 / 职责：大厅GameState，房间列表数据中枢，可复制给所有客户端 / 信号：OnRoomsChanged / 方法：AddRoom, OnRep_Rooms, GetLifetimeReplicatedProps, BeginPlay / 依赖：AGameStateBase, UInputMappingContext
+// 挂载场景：大厅地图（本Demo暂不参与默认模式）
 #pragma once
 
 #include "CoreMinimal.h"

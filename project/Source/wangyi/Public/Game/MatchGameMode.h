@@ -1,11 +1,10 @@
-// Fill out your copyright notice in the Description page of Project Settings.
-
+// 系统：游戏 / 职责：基础GameMode，定义玩家重启和死亡处理接口 / 信号：无 / 方法：PlayerCanRestart_Implementation, HandleDeath / 依赖：AGameModeBase
+// 挂载场景：作为SurvivalGameMode和TeamMatchGameMode的基类
 #pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
 #include "MatchGameMode.generated.h"
-
 
 UCLASS()
 class WANGYI_API AMatchGameMode : public AGameModeBase

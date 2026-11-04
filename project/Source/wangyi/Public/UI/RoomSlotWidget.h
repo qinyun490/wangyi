@@ -1,5 +1,5 @@
-// Fill out your copyright notice in the Description page of Project Settings.
-
+// 系统：UI / 职责：房间条目，显示房间名、人数，提供"加入"按钮，只负责显示+报告被点击 / 信号：OnJoinRequested / 方法：SetRoomInfo, NativeConstruct, HandleJoinClicked / 依赖：UUserWidget, ALobbyGameState（FRoomInfo）, UTextBlock, UButton
+// 挂载场景：房间列表中
 #pragma once
 
 #include "CoreMinimal.h"
@@ -11,10 +11,6 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FJoinRoomRequested, int32, RoomIndex
 class UTextBlock;
 class UButton;
 
-/**
- * 房间条目:大厅房间列表里的一行,显示房间名、人数,并提供"加入"按钮。
- * 它自己只负责"显示 + 报告被点了",真正的加入逻辑(RPC/跳转)由外层处理。
- */
 UCLASS(Blueprintable)
 class WANGYI_API URoomSlotWidget : public UUserWidget
 {

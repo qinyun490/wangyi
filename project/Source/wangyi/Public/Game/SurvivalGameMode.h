@@ -1,3 +1,5 @@
+// 系统：游戏 / 职责：单人搜打撤规则，对局状态机、胜负判定、刷怪/撤离/迷雾调度 / 信号：OnUpdated / 方法：StartRun, AddGold, BuyUpgrade, RestartRun, IsRunning, GetRunPlayer, AdvanceRun, FinishRun, SpawnWave / 依赖：AMatchGameMode, ACombatCharacter, AEnemyCharacter
+// 挂载场景：主地图的GameMode Override
 #pragma once
 #include "CoreMinimal.h"
 #include "Game/MatchGameMode.h"

@@ -1,5 +1,5 @@
-// Fill out your copyright notice in the Description page of Project Settings.
-
+// 系统：游戏 / 职责：团队竞技对局状态，队伍比分、回合数、回合状态、角色列表，可复制 / 信号：无 / 方法：GetTeamScore, GetTeamPlayerCount, SetTeamScore, AddTeamScore, GetLifetimeReplicatedProps, OnRep_TeamScores / 依赖：AGameStateBase, ACombatCharacter, ETeam
+// 挂载场景：团队竞技地图（本Demo暂不参与默认模式）
 #pragma once
 
 #include "CoreMinimal.h"

@@ -1,5 +1,5 @@
-// 背包里的单个物品块：显示图标 + 作为拖拽起点
-
+// 系统：UI / 职责：背包单个物品块，显示图标，作为拖拽起点 / 信号：OnDataUpdated / 方法：SetData, OnDataUpdated, NativeOnMouseButtonDown, NativeOnDragDetected / 依赖：UUserWidget, FInventoryItem, UTexture2D
+// 挂载场景：背包面板中
 #pragma once
 
 #include "CoreMinimal.h"

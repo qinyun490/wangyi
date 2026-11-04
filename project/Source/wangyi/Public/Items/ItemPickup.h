@@ -1,5 +1,5 @@
-// 世界中的物品掉落物：玩家走进范围即尝试拾取进背包
-
+// 系统：物品 / 职责：世界中的物品掉落物，玩家走进范围即尝试拾取进背包 / 信号：无 / 方法：OnOverlapBegin / 依赖：AActor, UStaticMeshComponent, USphereComponent, UPrimitiveComponent
+// 挂载场景：关卡中作为可拾取物品放置
 #pragma once
 
 #include "CoreMinimal.h"

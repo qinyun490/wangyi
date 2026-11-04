@@ -1,15 +1,11 @@
-// Fill out your copyright notice in the Description page of Project Settings.
-
+// 系统：武器 / 职责：近战武器，无弹药无换弹，靠冷却控制挥砍节奏，球体扫掠判定 / 信号：无 / 方法：Fire, SFire / 依赖：AWeapon_Base
+// 挂载场景：近战武器蓝图
 #pragma once
 
 #include "CoreMinimal.h"
 #include "Weapons/Weapon_Base.h"
 #include "Weapon_Melee.generated.h"
 
-/**
- * 近战武器:无弹药、无换弹,靠冷却(射速)控制挥砍节奏。
- * 用一次球体扫掠做判定,命中前方 MaxRange 内、MeleeRadius 范围内的目标。
- */
 UCLASS()
 class WANGYI_API AWeapon_Melee : public AWeapon_Base
 {

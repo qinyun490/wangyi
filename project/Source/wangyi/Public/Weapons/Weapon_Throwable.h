@@ -1,5 +1,5 @@
-// Fill out your copyright notice in the Description page of Project Settings.
-
+// 系统：武器 / 职责：投掷物武器，不发射射线，生成AWeapon_Projectile飞行体，记录剩余数量 / 信号：无 / 方法：BeginPlay, Fire, GetCurrentAmmo, GetMagazineSize / 依赖：AWeapon_Base, AWeapon_Projectile
+// 挂载场景：投掷物武器蓝图
 #pragma once
 
 #include "CoreMinimal.h"
@@ -8,10 +8,6 @@
 
 class AWeapon_Projectile;
 
-/**
- * 投掷物武器(手雷/闪光/烟):继承最小基类,不发射射线,生成 AWeapon_Projectile 飞行体。
- * 用自身 ThrowCount 记录剩余数量,复用 WeaponData->MagazineSize 当最大携带数。
- */
 UCLASS()
 class WANGYI_API AWeapon_Throwable : public AWeapon_Base
 {

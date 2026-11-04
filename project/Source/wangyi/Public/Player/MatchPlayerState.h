@@ -1,5 +1,5 @@
-// Fill out your copyright notice in the Description page of Project Settings.
-
+// 系统：玩家 / 职责：玩家状态，可复制：死亡数、击杀数、队伍、金币 / 信号：无 / 方法：GetLifetimeReplicatedProps, OnRep_Death, OnRep_Kills, OnRep_Team, OnRep_Money / 依赖：APlayerState, AMatchPlayerState（ETeam）, UPlayerHUDWidget
+// 挂载场景：玩家状态蓝图
 #pragma once
 
 #include "CoreMinimal.h"

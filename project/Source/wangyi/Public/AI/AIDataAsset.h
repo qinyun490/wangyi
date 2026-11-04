@@ -1,14 +1,11 @@
-// Fill out your copyright notice in the Description page of Project Settings.
-
+// 系统：AI / 职责：敌人AI数据资产，定义瞄准误差、反应时间、点射参数等AI数值 / 信号：无 / 方法：无（纯数据资产）/ 依赖：UDataAsset
+// 挂载场景：无（作为资产实例被引用）
 #pragma once
 
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
 #include "AIDataAsset.generated.h"
 
-/**
- * 
- */
 UCLASS()
 class WANGYI_API UAIDataAsset : public UDataAsset
 {

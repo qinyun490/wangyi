@@ -1,4 +1,4 @@
-# 规范闸门检查脚本（§1.5 硬闸门）
+﻿# 规范闸门检查脚本（§1.5 硬闸门）
 # 用法: powershell -ExecutionPolicy Bypass -File tools/gate_check.ps1 [--strict]
 # 返回: exit 0 表示全部通过，exit 1 表示有 FAIL 项
 
@@ -75,7 +75,7 @@ if (!(Test-Path $script:IndexPath)) {
     exit 1
 }
 
-$index = Get-Content -Path $script:IndexPath -Raw | ConvertFrom-Json
+$index = Get-Content -Path $script:IndexPath -Raw -Encoding UTF8 | ConvertFrom-Json
 Write-Host "=== 规范闸门检查 ==="
 Write-Host "仓库根: $script:RepoRoot"
 Write-Host ""
@@ -96,7 +96,6 @@ foreach ($rl in $redlines) {
     $items = Get-ChildItem -Path $sourcePath -Recurse -File -Include *.h,*.cpp -ErrorAction SilentlyContinue
     foreach ($f in $items) {
         $relPath = $f.FullName.Substring($script:RepoRoot.Length + 1)
-        # 检查白名单
         $inWhitelist = $false
         foreach ($wl in $whitelist) {
             if ($relPath -like $wl) { $inWhitelist = $true; break }
@@ -137,7 +136,6 @@ foreach ($b in $bindings) {
     $passed = $false
     switch ($checkType) {
         "symbol" {
-            # 支持多个符号用 / 分隔
             $symbols = $symbol.Split("/")
             if (Test-SymbolsExist -symbols $symbols -searchPath $fullTarget) {
                 $passed = $true
@@ -182,11 +180,10 @@ $publicPath = Join-Path $script:RepoRoot "project/Source/wangyi/Public"
 $contractFail = 0
 foreach ($f in (Get-ChildItem -Path $publicPath -Recurse -File -Include *.h -ErrorAction SilentlyContinue)) {
     $relPath = $f.FullName.Substring($script:RepoRoot.Length + 1)
-    # 跳过欠账清单中的文件（欠账只 WARN 不 FAIL）
     $isDebt = $false
-    $relPathNorm = $relPath -replace "\\", "/"
     foreach ($d in $index.debtFiles) {
-        if ($relPathNorm -eq $d.path) { $isDebt = $true; break }
+        $dPath = Join-Path $script:RepoRoot $d.path
+        if ($f.FullName -eq $dPath) { $isDebt = $true; break }
     }
     if (-not (Test-HeaderContract -filePath $f.FullName)) {
         if ($isDebt) {
@@ -263,7 +260,6 @@ $dataTableFiles = Get-ChildItem -Path $script:RepoRoot/project/Content -Recurse 
 $dtCount = $dataTableFiles.Count
 Write-Host "  发现数据表资产: $dtCount 个"
 
-# 检查代码中是否读取了 DataTable 相关
 $dtRefsInCode = 0
 foreach ($f in (Get-ChildItem -Path $script:RepoRoot/project/Source -Recurse -File -Include *.h,*.cpp -ErrorAction SilentlyContinue)) {
     $content = Get-Content -Path $f.FullName -Raw -ErrorAction SilentlyContinue
@@ -277,7 +273,6 @@ if ($dtRefsInCode -gt 0) {
     Write-Warn "  代码中未发现 DataTable 引用（可能未启用数据驱动）"
 }
 
-# 检查 FItemDefinition 等结构体是否被使用
 $structUsage = 0
 foreach ($f in (Get-ChildItem -Path $script:RepoRoot/project/Source -Recurse -File -Include *.h,*.cpp -ErrorAction SilentlyContinue)) {
     $content = Get-Content -Path $f.FullName -Raw -ErrorAction SilentlyContinue
@@ -300,7 +295,6 @@ $docFiles = Get-ChildItem -Path $script:RepoRoot/docs -Recurse -File -Include *.
 $docCount = $docFiles.Count
 Write-Host "  文档文件数: $docCount"
 
-# 检查 AGENTS.md 索引中引用的路径是否真实存在
 $indexDocPaths = @(
     "docs/Agent/00_项目总览.md",
     "docs/Agent/01_创新点评估与增补.md",
@@ -325,7 +319,6 @@ if ($docDrift -eq 0) {
     Write-Pass "  文档索引路径: 全部存在"
 }
 
-# 检查是否有未登记的根目录文件
 $allowedRootFiles = @(".gitattributes", ".gitignore", "AGENTS.md", "CLAUDE.md", "index.json")
 $allowedRootDirs = @(".git", "assets", "docs", "logs", "project", "temp", "tools", "user-temp")
 $unregistered = @()

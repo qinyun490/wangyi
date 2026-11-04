@@ -1,5 +1,5 @@
-// Fill out your copyright notice in the Description page of Project Settings.
-
+// 系统：玩家 / 职责：玩家控制器，输入与相机，HUD创建刷新，房间创建/加入RPC / 信号：无 / 方法：GetHUDWidget, ServerCreateRoom, ServerJoinRoom, BeginPlay, OnPossess / 依赖：APlayerController, UInputMappingContext, UPlayerHUDWidget, URoomMenuWidget, ALobbyGameState
+// 挂载场景：玩家控制器蓝图
 #pragma once
 
 #include "CoreMinimal.h"
@@ -11,9 +11,6 @@ class UInputMappingContext;
 class UPlayerHUDWidget;
 class URoomMenuWidget;
 
-/**
- * 
- */
 UCLASS()
 class WANGYI_API AMatchPlayerController : public APlayerController
 {

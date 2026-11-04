@@ -1,5 +1,5 @@
-// Fill out your copyright notice in the Description page of Project Settings.
-
+// 系统：游戏 / 职责：搜打撤对局状态，可复制给所有客户端：倒计时、迷雾阶段、刷怪难度、存活状态 / 信号：无 / 方法：GetLifetimeReplicatedProps, BeginPlay / 依赖：AGameStateBase, ACombatCharacter
+// 挂载场景：主地图，与ASurvivalGameMode配对
 #pragma once
 
 #include "CoreMinimal.h"
@@ -8,10 +8,6 @@
 #include "SurvivalGameState.generated.h"
 
 class UInputMappingContext;
-
-/**
- * 
- */
 
 UCLASS()
 class WANGYI_API ASurvivalGameState : public AGameStateBase

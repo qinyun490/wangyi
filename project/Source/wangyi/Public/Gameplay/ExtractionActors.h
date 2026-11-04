@@ -1,3 +1,5 @@
+// 系统：游戏 / 职责：搜打撤演员，撤离区判定、宝箱、金币、迷雾区域 / 信号：OnOpened, OnUnlocked, OnFogChanged / 方法：ContainsPlayer, Open, Collect, Tick / 依赖：AActor, UBoxComponent, ACombatCharacter
+// 挂载场景：关卡中放置撤离点、宝箱、金币、迷雾区
 #pragma once
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"

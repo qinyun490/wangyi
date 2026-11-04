@@ -1,5 +1,5 @@
-// Fill out your copyright notice in the Description page of Project Settings.
-
+// 系统：游戏 / 职责：大厅GameMode，数据中枢+进程管理者，分配端口并启动对战服务器进程 / 信号：无 / 方法：SpawnRoomServer / 依赖：AMatchGameMode, FProcHandle
+// 挂载场景：大厅地图（本Demo暂不参与默认模式）
 #pragma once
 
 #include "CoreMinimal.h"
@@ -7,11 +7,6 @@
 #include "HAL/PlatformProcess.h"
 #include "LoadGameModeBase.generated.h"
 
-
-/**
- * 大厅 GameMode(数据中枢 + 进程管理者)。
- * 玩家连进来只看房间列表;创建房间时,由它启动一个独立对战服务器进程。
- */
 UCLASS()
 class WANGYI_API ALoadGameModeBase : public AMatchGameMode
 {
