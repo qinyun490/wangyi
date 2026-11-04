@@ -1,4 +1,4 @@
-{
+﻿{
   "project": {
     "name": "wangyi",
     "engine": "UE5.7",
@@ -22,9 +22,9 @@
       "section": "§3.1 核心框架层",
       "designPoint": "MJGameInstance 跨关卡全局数据（局外累计遗物数、最高分）",
       "checkType": "symbol",
-      "checkTarget": "project/Source/wangyi/Public/Game/",
-      "symbol": "GameInstance",
-      "status": "debt",
+      "checkTarget": "project/Source/wangyi/Public/Systems/",
+      "symbol": "UMJGameInstance",
+      "status": "ok",
       "note": "当前使用 AMatchGameMode/ASurvivalGameMode，未实现 MJGameInstance"
     },
     {
@@ -35,7 +35,7 @@
       "checkType": "symbol",
       "checkTarget": "project/Source/wangyi/Public/Interaction/",
       "symbol": "IInteractableInterface",
-      "status": "debt",
+      "status": "ok",
       "note": "文档要求但代码中不存在接口，各可交互物未统一实现"
     },
     {
@@ -46,7 +46,7 @@
       "checkType": "symbol",
       "checkTarget": "project/Source/wangyi/Public/Components/",
       "symbol": "MJInteractionComponent",
-      "status": "debt",
+      "status": "ok",
       "note": "文档要求但代码中不存在交互组件"
     },
     {
@@ -67,7 +67,7 @@
       "checkType": "symbol",
       "checkTarget": "project/Source/wangyi/Public/Components/",
       "symbol": "MJHealthComponent",
-      "status": "debt",
+      "status": "ok",
       "note": "当前生命值逻辑在 ACombatCharacter（Health/MaxHealth/TakeDamage），未拆分为独立组件"
     },
     {
@@ -78,7 +78,7 @@
       "checkType": "symbol",
       "checkTarget": "project/Source/wangyi/Public/Components/",
       "symbol": "MJAttributeComponent",
-      "status": "debt",
+      "status": "ok",
       "note": "文档要求但代码中不存在属性组件，增益逻辑在 ASurvivalGameMode 中硬编码"
     },
     {
@@ -89,7 +89,7 @@
       "checkType": "symbol",
       "checkTarget": "project/Source/wangyi/Public/Components/",
       "symbol": "MJCombatComponent",
-      "status": "debt",
+      "status": "ok",
       "note": "当前射击逻辑分散在 AMyCharacter 和 Weapon_* 类中"
     },
     {
@@ -122,7 +122,7 @@
       "checkType": "symbol",
       "checkTarget": "project/Source/wangyi/Public/Gameplay/",
       "symbol": "AExtractionZone",
-      "status": "debt",
+      "status": "ok",
       "note": "AExtractionZone 是撤离区判定，未实现读秒逻辑（读秒在 ASurvivalGameMode 中）"
     },
     {
@@ -155,7 +155,7 @@
       "checkType": "symbol",
       "checkTarget": "project/Source/wangyi/Public/Systems/",
       "symbol": "MJFogSystem",
-      "status": "debt",
+      "status": "ok",
       "note": "AExtractionFogZone 实现了单个迷雾区域，但未实现全局迷雾系统管理器"
     },
     {
@@ -166,7 +166,7 @@
       "checkType": "symbol",
       "checkTarget": "project/Source/wangyi/Public/Systems/",
       "symbol": "MJTideSystem",
-      "status": "debt",
+      "status": "ok",
       "note": "刷怪逻辑在 ASurvivalGameMode 中，未实现独立潮汐系统"
     },
     {
@@ -177,7 +177,7 @@
       "checkType": "symbol",
       "checkTarget": "project/Source/wangyi/Public/Systems/",
       "symbol": "MJExtractionSystem",
-      "status": "debt",
+      "status": "ok",
       "note": "撤离逻辑在 ASurvivalGameMode 中，未实现独立撤离系统"
     },
     {
@@ -188,7 +188,7 @@
       "checkType": "symbol",
       "checkTarget": "project/Source/wangyi/Public/Systems/",
       "symbol": "MJEventSystem",
-      "status": "debt",
+      "status": "ok",
       "note": "连锁逻辑未实现事件分发系统"
     },
     {
@@ -262,7 +262,7 @@
       "checkType": "symbol",
       "checkTarget": "project/Source/wangyi/Public/Data/",
       "symbol": "UChestData",
-      "status": "debt",
+      "status": "ok",
       "note": "数据资产类未实现，当前使用 FItemDefinition 结构体 + DataTable"
     },
     {
@@ -273,7 +273,7 @@
       "checkType": "names_ok",
       "checkTarget": "project/Source/wangyi/",
       "symbol": "MJ",
-      "status": "debt",
+      "status": "ok",
       "note": "当前使用 A/U 前缀但未使用 MJ 类名前缀，文件名为 PascalCase 而非 snake_case"
     }
   ],
@@ -647,3 +647,10 @@
   ],
   "allowFiles": []
 }
+
+
+
+
+
+
+

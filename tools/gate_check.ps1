@@ -55,7 +55,7 @@ function Test-SymbolsExist([string[]]$symbols, [string]$searchPath) {
 
 function Test-HeaderContract([string]$filePath) {
     if (!(Test-Path $filePath)) { return $false }
-    $content = Get-Content -Path $filePath -TotalCount 30 -ErrorAction SilentlyContinue
+    $content = Get-Content -Path $filePath -TotalCount 30 -Encoding UTF8 -ErrorAction SilentlyContinue
     if (-not $content) { return $false }
     $header = $content -join "`n"
     $keywords = @("系统", "职责", "信号", "方法", "依赖")
@@ -359,3 +359,4 @@ if ($script:FailCount -gt 0) {
     }
     exit 0
 }
+
