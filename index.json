@@ -1,0 +1,648 @@
+{
+  "project": {
+    "name": "wangyi",
+    "engine": "UE5.7",
+    "language": "C++",
+    "root": "project/"
+  },
+  "designBindings": [
+    {
+      "id": "B001",
+      "doc": "docs/03_文件框架设计.md",
+      "section": "§3.1 核心框架层",
+      "designPoint": "GameMode 管规则，GameState 管整局状态，PlayerState 管单个玩家数据，PlayerController 管输入与相机，Pawn 是身体",
+      "checkType": "symbol",
+      "checkTarget": "project/Source/wangyi/Public/Game/SurvivalGameMode.h",
+      "symbol": "ASurvivalGameMode",
+      "status": "debt"
+    },
+    {
+      "id": "B002",
+      "doc": "docs/03_文件框架设计.md",
+      "section": "§3.1 核心框架层",
+      "designPoint": "MJGameInstance 跨关卡全局数据（局外累计遗物数、最高分）",
+      "checkType": "symbol",
+      "checkTarget": "project/Source/wangyi/Public/Game/",
+      "symbol": "GameInstance",
+      "status": "debt",
+      "note": "当前使用 AMatchGameMode/ASurvivalGameMode，未实现 MJGameInstance"
+    },
+    {
+      "id": "B003",
+      "doc": "docs/03_文件框架设计.md",
+      "section": "§3.4 交互层",
+      "designPoint": "IInteractableInterface：CanInteract/GetPrompt/Interact 三个方法",
+      "checkType": "symbol",
+      "checkTarget": "project/Source/wangyi/Public/Interaction/",
+      "symbol": "IInteractableInterface",
+      "status": "debt",
+      "note": "文档要求但代码中不存在接口，各可交互物未统一实现"
+    },
+    {
+      "id": "B004",
+      "doc": "docs/03_文件框架设计.md",
+      "section": "§3.3 组件层",
+      "designPoint": "MJInteractionComponent：TraceForInteractable/GetCurrentPrompt",
+      "checkType": "symbol",
+      "checkTarget": "project/Source/wangyi/Public/Components/",
+      "symbol": "MJInteractionComponent",
+      "status": "debt",
+      "note": "文档要求但代码中不存在交互组件"
+    },
+    {
+      "id": "B005",
+      "doc": "docs/03_文件框架设计.md",
+      "section": "§3.3 组件层",
+      "designPoint": "MJInventoryComponent：6 格背包、金币/遗物计数、容量限制、丢弃",
+      "checkType": "symbol",
+      "checkTarget": "project/Source/wangyi/Public/Inventory/InventoryComponent.h",
+      "symbol": "UInventoryComponent",
+      "status": "ok"
+    },
+    {
+      "id": "B006",
+      "doc": "docs/03_文件框架设计.md",
+      "section": "§3.3 组件层",
+      "designPoint": "MJHealthComponent：生命值、受伤、死亡、OnDeath 委托",
+      "checkType": "symbol",
+      "checkTarget": "project/Source/wangyi/Public/Components/",
+      "symbol": "MJHealthComponent",
+      "status": "debt",
+      "note": "当前生命值逻辑在 ACombatCharacter（Health/MaxHealth/TakeDamage），未拆分为独立组件"
+    },
+    {
+      "id": "B007",
+      "doc": "docs/03_文件框架设计.md",
+      "section": "§3.3 组件层",
+      "designPoint": "MJAttributeComponent：基础属性 + 临时增益（移速/生命/拾取范围），轻量替代 GAS",
+      "checkType": "symbol",
+      "checkTarget": "project/Source/wangyi/Public/Components/",
+      "symbol": "MJAttributeComponent",
+      "status": "debt",
+      "note": "文档要求但代码中不存在属性组件，增益逻辑在 ASurvivalGameMode 中硬编码"
+    },
+    {
+      "id": "B008",
+      "doc": "docs/03_文件框架设计.md",
+      "section": "§3.3 组件层",
+      "designPoint": "MJCombatComponent：射击/伤害计算/射击间隔/换弹",
+      "checkType": "symbol",
+      "checkTarget": "project/Source/wangyi/Public/Components/",
+      "symbol": "MJCombatComponent",
+      "status": "debt",
+      "note": "当前射击逻辑分散在 AMyCharacter 和 Weapon_* 类中"
+    },
+    {
+      "id": "B009",
+      "doc": "docs/03_文件框架设计.md",
+      "section": "§3.5 物品层",
+      "designPoint": "MJChest：普通宝箱，UChestData 数据驱动",
+      "checkType": "symbol",
+      "checkTarget": "project/Source/wangyi/Public/Items/",
+      "symbol": "MJChest",
+      "status": "debt",
+      "note": "当前使用 AExtractionChest，未重命名为 MJChest，无 UChestData"
+    },
+    {
+      "id": "B010",
+      "doc": "docs/03_文件框架设计.md",
+      "section": "§3.5 物品层",
+      "designPoint": "MJChainChest：连锁宝箱，ChainGroupID + 事件分发",
+      "checkType": "symbol",
+      "checkTarget": "project/Source/wangyi/Public/Items/",
+      "symbol": "MJChainChest",
+      "status": "debt",
+      "note": "AExtractionChest 已有 ChainGroup/bTriggersChain 字段，但未实现连锁事件分发系统"
+    },
+    {
+      "id": "B011",
+      "doc": "docs/03_文件框架设计.md",
+      "section": "§3.5 物品层",
+      "designPoint": "MJExitDoor：撤离门，开放时机、停留读秒、离开清零",
+      "checkType": "symbol",
+      "checkTarget": "project/Source/wangyi/Public/Gameplay/",
+      "symbol": "AExtractionZone",
+      "status": "debt",
+      "note": "AExtractionZone 是撤离区判定，未实现读秒逻辑（读秒在 ASurvivalGameMode 中）"
+    },
+    {
+      "id": "B012",
+      "doc": "docs/03_文件框架设计.md",
+      "section": "§3.5 物品层",
+      "designPoint": "MJBoonShop：商店，UBoonData 列表，金币换临时增益",
+      "checkType": "symbol",
+      "checkTarget": "project/Source/wangyi/Public/Items/",
+      "symbol": "MJBoonShop",
+      "status": "debt",
+      "note": "商店逻辑在 ASurvivalGameMode::BuyUpgrade 中硬编码，未实现独立商店类"
+    },
+    {
+      "id": "B013",
+      "doc": "docs/03_文件框架设计.md",
+      "section": "§3.5 物品层",
+      "designPoint": "MJEnemySpawner：生成点，按潮汐调度刷怪",
+      "checkType": "symbol",
+      "checkTarget": "project/Source/wangyi/Public/AI/",
+      "symbol": "MJEnemySpawner",
+      "status": "debt",
+      "note": "刷怪逻辑在 ASurvivalGameMode::SpawnWave 中，未实现独立生成器类"
+    },
+    {
+      "id": "B014",
+      "doc": "docs/03_文件框架设计.md",
+      "section": "§3.7 系统管理层",
+      "designPoint": "MJFogSystem：分区动态迷雾，读阶段数据驱动迷雾体积/粒子+雾中伤害",
+      "checkType": "symbol",
+      "checkTarget": "project/Source/wangyi/Public/Systems/",
+      "symbol": "MJFogSystem",
+      "status": "debt",
+      "note": "AExtractionFogZone 实现了单个迷雾区域，但未实现全局迷雾系统管理器"
+    },
+    {
+      "id": "B015",
+      "doc": "docs/03_文件框架设计.md",
+      "section": "§3.7 系统管理层",
+      "designPoint": "MJTideSystem：分阶段刷怪，按时间调度生成器、控制存活上限、狂暴化",
+      "checkType": "symbol",
+      "checkTarget": "project/Source/wangyi/Public/Systems/",
+      "symbol": "MJTideSystem",
+      "status": "debt",
+      "note": "刷怪逻辑在 ASurvivalGameMode 中，未实现独立潮汐系统"
+    },
+    {
+      "id": "B016",
+      "doc": "docs/03_文件框架设计.md",
+      "section": "§3.7 系统管理层",
+      "designPoint": "MJExtractionSystem：撤离点条件化，撤离门开放时机+读秒结算",
+      "checkType": "symbol",
+      "checkTarget": "project/Source/wangyi/Public/Systems/",
+      "symbol": "MJExtractionSystem",
+      "status": "debt",
+      "note": "撤离逻辑在 ASurvivalGameMode 中，未实现独立撤离系统"
+    },
+    {
+      "id": "B017",
+      "doc": "docs/03_文件框架设计.md",
+      "section": "§3.7 系统管理层",
+      "designPoint": "MJEventSystem：宝箱连锁事件分发，开箱→广播→同组响应，防循环触发",
+      "checkType": "symbol",
+      "checkTarget": "project/Source/wangyi/Public/Systems/",
+      "symbol": "MJEventSystem",
+      "status": "debt",
+      "note": "连锁逻辑未实现事件分发系统"
+    },
+    {
+      "id": "B018",
+      "doc": "docs/03_文件框架设计.md",
+      "section": "§3.2 角色层",
+      "designPoint": "MJBaseCharacter：玩家与敌人公共基类，持有生命/属性/交互组件",
+      "checkType": "symbol",
+      "checkTarget": "project/Source/wangyi/Public/Characters/CombatCharacter.h",
+      "symbol": "ACombatCharacter",
+      "status": "ok",
+      "note": "ACombatCharacter 已是玩家与敌人公共基类，但命名未使用 MJ 前缀"
+    },
+    {
+      "id": "B019",
+      "doc": "docs/03_文件框架设计.md",
+      "section": "§3.2 角色层",
+      "designPoint": "MJPlayerCharacter：玩家，移动/射击/换弹/拾取/交互调用",
+      "checkType": "symbol",
+      "checkTarget": "project/Source/wangyi/Public/MyCharacter.h",
+      "symbol": "AMyCharacter",
+      "status": "ok",
+      "note": "AMyCharacter 继承 ACombatCharacter，命名未使用 MJ 前缀"
+    },
+    {
+      "id": "B020",
+      "doc": "docs/03_文件框架设计.md",
+      "section": "§3.2 角色层",
+      "designPoint": "MJEnemyCharacter：敌人，感知/行为树关联/掉落",
+      "checkType": "symbol",
+      "checkTarget": "project/Source/wangyi/Public/AI/EnemyCharacter.h",
+      "symbol": "AEnemyCharacter",
+      "status": "ok",
+      "note": "AEnemyCharacter 继承 ACombatCharacter，命名未使用 MJ 前缀"
+    },
+    {
+      "id": "B021",
+      "doc": "docs/05_角色操作定义.md",
+      "section": "§8 输入系统组织",
+      "designPoint": "Enhanced Input：9 个 InputAction + IMC_Default，IA_Move/IA_Look/IA_Jump/IA_Sprint/IA_Fire/IA_Aim/IA_Reload/IA_Interact/IA_ToggleInventory",
+      "checkType": "symbol",
+      "checkTarget": "project/Source/wangyi/Public/MyCharacter.h",
+      "symbol": "MoveAction",
+      "status": "ok"
+    },
+    {
+      "id": "B022",
+      "doc": "docs/02_两个月进度路线图.md",
+      "section": "§6 对局节奏配置",
+      "designPoint": "6 分钟一局，第 120 秒开放撤离，停留 8 秒成功，超时判失败",
+      "checkType": "symbol",
+      "checkTarget": "project/Source/wangyi/Public/Game/SurvivalGameMode.h",
+      "symbol": "RoundDuration/ExitOpenTime/ExtractionDuration",
+      "status": "ok"
+    },
+    {
+      "id": "B023",
+      "doc": "docs/04_里程碑验收标准.md",
+      "section": "M1 验收",
+      "designPoint": "完整闭环：出生→搜→打→撤→结算→重开",
+      "checkType": "count",
+      "checkTarget": "project/Source/wangyi/Private/Tests/",
+      "symbol": "ExtractionRulesTests",
+      "status": "ok"
+    },
+    {
+      "id": "B024",
+      "doc": "docs/03_文件框架设计.md",
+      "section": "§5 数据驱动清单",
+      "designPoint": "UChestData / UEnemyData / UBoonData / URelicData / FItemData / FMatchPhaseData",
+      "checkType": "symbol",
+      "checkTarget": "project/Source/wangyi/Public/Data/",
+      "symbol": "UChestData",
+      "status": "debt",
+      "note": "数据资产类未实现，当前使用 FItemDefinition 结构体 + DataTable"
+    },
+    {
+      "id": "B025",
+      "doc": "docs/03_文件框架设计.md",
+      "section": "§6 命名规范",
+      "designPoint": "Actor 类前缀 A、UObject/组件前缀 U、接口前缀 I、结构体前缀 F、枚举前缀 E；类名 MJ 前缀",
+      "checkType": "names_ok",
+      "checkTarget": "project/Source/wangyi/",
+      "symbol": "MJ",
+      "status": "debt",
+      "note": "当前使用 A/U 前缀但未使用 MJ 类名前缀，文件名为 PascalCase 而非 snake_case"
+    }
+  ],
+  "openQuestions": [
+    {
+      "id": "Q001",
+      "question": "IInteractableInterface 是否应该实现？各可交互物（宝箱/金币/门/商店）是否都应改为实现该接口？",
+      "doc": "docs/03_文件框架设计.md §3.4",
+      "status": "open"
+    },
+    {
+      "id": "Q002",
+      "question": "是否应将 ACombatCharacter 中的 Health/MaxHealth/TakeDamage 拆分为独立的 MJHealthComponent？",
+      "doc": "docs/03_文件框架设计.md §3.3",
+      "status": "open"
+    },
+    {
+      "id": "Q003",
+      "question": "是否应引入 MJAttributeComponent 轻量替代 GAS 来管理临时增益？当前 BuyUpgrade 硬编码在 ASurvivalGameMode。",
+      "doc": "docs/03_文件框架设计.md §3.3",
+      "status": "open"
+    },
+    {
+      "id": "Q004",
+      "question": "文件命名是否应从 PascalCase 改为 snake_case（§3.1 要求）？这将影响大量现有文件。",
+      "doc": "docs/通用游戏开发技术规范.md §3.1",
+      "status": "open"
+    },
+    {
+      "id": "Q005",
+      "question": "是否应建立 MJGameInstance 用于跨关卡全局数据（局外累计遗物数、最高分）？",
+      "doc": "docs/03_文件框架设计.md §3.1",
+      "status": "open"
+    }
+  ],
+  "redlines": [
+    {
+      "id": "R001",
+      "name": "依赖方向单向",
+      "pattern": "#include.*Components/.*\\.h.*\\n.*#include.*Game/.*\\.h",
+      "description": "组件层不得引用游戏层（如 InventoryComponent 不得包含 SurvivalGameMode.h）",
+      "severity": "FAIL"
+    },
+    {
+      "id": "R002",
+      "name": "全局时间倍率唯一出口",
+      "pattern": "TimeSeconds|time_scale|SetTimeDilation",
+      "description": "全局时间倍率只能由一个系统修改，禁止分散修改",
+      "severity": "FAIL",
+      "whitelist": []
+    },
+    {
+      "id": "R003",
+      "name": "持久化路径唯一出口",
+      "pattern": "user://|FPaths::ProjectSavedDir|SaveGame",
+      "description": "持久化读写只能由存档系统进行，模块只收路径参数",
+      "severity": "FAIL",
+      "whitelist": []
+    },
+    {
+      "id": "R004",
+      "name": "禁止裸调参",
+      "pattern": "= 600\\.f|950\\.f|360\\.f|120\\.f|8\\.f|999|50",
+      "description": "魔法数字应迁入数据表，禁止在代码中出现裸调参",
+      "severity": "WARN",
+      "whitelist": [
+        "project/Source/wangyi/Public/Game/SurvivalGameMode.h",
+        "project/Source/wangyi/Public/MyCharacter.h"
+      ]
+    }
+  ],
+  "codeRules": {
+    "maxFileLines": 400,
+    "headerContractKeywords": ["系统", "职责", "信号", "方法", "依赖"],
+    "headerContractLines": 30,
+    "fileNaming": "snake_case",
+    "encoding": "UTF-8 no BOM",
+    "lineEnding": "LF",
+    "maxLineLength": 100
+  },
+    "debtFiles": [
+    {
+      "path": "project/Source/wangyi/Public/MyCharacter.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无 30 行内含「系统/职责/信号/方法/依赖」的契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/Game/SurvivalGameMode.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/Inventory/InventoryComponent.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头有注释但未包含所有五个契约关键词（缺「系统」「信号」「依赖」）",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/Characters/CombatCharacter.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头注释未包含所有五个契约关键词",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/Gameplay/ExtractionActors.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/Items/ItemPickup.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头注释未包含所有五个契约关键词",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/AI/EnemyAIController.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/Gameplay/RuinsMapDoor.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/Inventory/ItemTypes.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头注释未包含所有五个契约关键词",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/Weapons/Weapon_Base.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/AI/AIDataAsset.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/AI/BTDecorator_HasEnemy.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/AI/BTDecorator_HasLastLocation.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/AI/BTTaskNode_Fire.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/AI/BTTaskNode_Look.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/AI/BTTaskNode_Move.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/AI/BTTaskNode_MoveToLast.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/AI/BTTaskNode_Patrol.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/AI/EnemyCharacter.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/Characters/CombatPlayerCharacter.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/Characters/MatchSpectatorPawn.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/Characters/RuinsMapCharacter.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/Game/LoadGameModeBase.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/Game/LobbyGameState.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/Game/MatchGameMode.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/Game/RuinsMapGameMode.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/Game/SurvivalGameState.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/Game/TeamMatchGameMode.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/Game/TeamMatchGameState.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/Gameplay/Target.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/Player/MatchPlayerController.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/Player/MatchPlayerState.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/UI/EnemyHealthWidget.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/UI/InventoryItemWidget.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/UI/InventoryPanelWidget.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/UI/ItemDragDropOperation.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/UI/PlayerHUDWidget.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/UI/RoomMenuWidget.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/UI/RoomPageWidget.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/UI/RoomSlotWidget.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/UI/RuinsMapHUD.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/Weapons/Weapon_DataAsset.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/Weapons/Weapon_Melee.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/Weapons/Weapon_Projectile.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/Weapons/Weapon_Shooting.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/Weapons/Weapon_Shotgun.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/Weapons/Weapon_Throwable.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Private/Inventory/InventoryComponent.cpp",
+      "rule": "§4.10 体量与拆分",
+      "reason": "单文件 601 行，超过 400 行限制，需拆分",
+      "priority": "高"
+    }
+  ],
+  "allowFiles": []
+}
