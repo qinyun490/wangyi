@@ -111,6 +111,10 @@ public:
 	// C++ 内部用：按 ItemID 找定义（不依赖 DataTable 行名）
 	const FItemDefinition* GetDefinition(FName ItemID) const;
 
+	// 如果 ItemTable 为空，自动创建并填充默认数据表（9 行基础物品）
+	UFUNCTION(BlueprintCallable, Category = "Inventory")
+	void EnsureDefaultItemTable();
+
 protected:
 	// 当前在主网格里的物品
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory")

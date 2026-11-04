@@ -39,7 +39,11 @@ const FItemDefinition* UInventoryComponent::GetDefinition(FName ItemID) const
 {
 	if (!ItemTable)
 	{
-		return nullptr;
+		EnsureDefaultItemTable();
+		if (!ItemTable)
+		{
+			return nullptr;
+		}
 	}
 	// 遍历 DataTable，按 ItemID 字段匹配（比按行名 FindRow 更不容易出错）
 	for (const auto& Pair : ItemTable->GetRowMap())
@@ -51,6 +55,45 @@ const FItemDefinition* UInventoryComponent::GetDefinition(FName ItemID) const
 		}
 	}
 	return nullptr;
+}
+
+void UInventoryComponent::EnsureDefaultItemTable()
+{
+	if (ItemTable)
+	{
+		return;
+	}
+
+	ItemTable = NewObject<UDataTable>(this, TEXT("DefaultItemTable"));
+	if (!ItemTable)
+	{
+		return;
+	}
+
+	ItemTable->RowStruct = FItemDefinition::StaticStruct();
+
+	auto AddRow = [&](FName InItemID, FText InDisplayName, int32 InSizeX, int32 InSizeY, EItemType InType, int32 InMaxStack, int32 InExtractionValue)
+	{
+		FItemDefinition Row;
+		Row.ItemID = InItemID;
+		Row.DisplayName = InDisplayName;
+		Row.SizeX = InSizeX;
+		Row.SizeY = InSizeY;
+		Row.Type = InType;
+		Row.MaxStackSize = InMaxStack;
+		Row.ExtractionValue = InExtractionValue;
+		ItemTable->AddRow(InItemID, Row);
+	};
+
+	AddRow(TEXT("Rifle_AK"), NSLOCTEXT("Items", "Rifle_AK", "AK步枪"), 3, 3, EItemType::Weapon, 1, 0);
+	AddRow(TEXT("SMG"), NSLOCTEXT("Items", "SMG", "冲锋枪"), 2, 3, EItemType::Weapon, 1, 0);
+	AddRow(TEXT("Relic_Small"), NSLOCTEXT("Items", "Relic_Small", "小型遗物"), 1, 1, EItemType::Relic, 1, 50);
+	AddRow(TEXT("Relic_Big"), NSLOCTEXT("Items", "Relic_Big", "大型遗物"), 2, 2, EItemType::Relic, 1, 200);
+	AddRow(TEXT("Ammo_556"), NSLOCTEXT("Items", "Ammo_556", "5.56mm弹药"), 1, 1, EItemType::Ammo, 60, 0);
+	AddRow(TEXT("Ammo_9mm"), NSLOCTEXT("Items", "Ammo_9mm", "9mm弹药"), 1, 2, EItemType::Ammo, 60, 0);
+	AddRow(TEXT("Med_Bandage"), NSLOCTEXT("Items", "Med_Bandage", "绷带"), 1, 1, EItemType::Medical, 5, 0);
+	AddRow(TEXT("Med_Kit"), NSLOCTEXT("Items", "Med_Kit", "医疗包"), 2, 2, EItemType::Medical, 1, 0);
+	AddRow(TEXT("Armor"), NSLOCTEXT("Items", "Armor", "护甲"), 2, 2, EItemType::Equipment, 1, 0);
 }
 
 void UInventoryComponent::GetItemSize(FName ItemID, int32& OutSizeX, int32& OutSizeY) const

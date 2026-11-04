@@ -47,7 +47,41 @@ void AMyCharacter::BeginPlay()
 
 	GetCharacterMovement()->MaxWalkSpeed = WalkSpeed;
 
-	// 注册映射上下文（首次进入时）
+	// 如果没有配置 InputMappingContext，自动创建并绑定默认按键
+	if (!InventoryMappingContext)
+	{
+		InventoryMappingContext = NewObject<UInputMappingContext>(this, TEXT("DefaultInputMappingContext"));
+		if (InventoryMappingContext)
+		{
+			// 确保所有 InputAction 都已创建
+			if (!MoveAction) MoveAction = NewObject<UInputAction>(this, TEXT("IA_Move"));
+			if (!LookAction) LookAction = NewObject<UInputAction>(this, TEXT("IA_Look"));
+			if (!JumpAction) JumpAction = NewObject<UInputAction>(this, TEXT("IA_Jump"));
+			if (!SprintAction) SprintAction = NewObject<UInputAction>(this, TEXT("IA_Sprint"));
+			if (!FireAction) FireAction = NewObject<UInputAction>(this, TEXT("IA_Fire"));
+			if (!AimAction) AimAction = NewObject<UInputAction>(this, TEXT("IA_Aim"));
+			if (!ReloadAction) ReloadAction = NewObject<UInputAction>(this, TEXT("IA_Reload"));
+			if (!InteractAction) InteractAction = NewObject<UInputAction>(this, TEXT("IA_Interact"));
+			if (!ToggleInventoryAction) ToggleInventoryAction = NewObject<UInputAction>(this, TEXT("IA_ToggleInventory"));
+
+			// 绑定默认按键
+			InventoryMappingContext->MapAction(MoveAction, ETriggerEvent::Triggered, EKeys::W);
+			InventoryMappingContext->MapAction(MoveAction, ETriggerEvent::Triggered, EKeys::S);
+			InventoryMappingContext->MapAction(MoveAction, ETriggerEvent::Triggered, EKeys::A);
+			InventoryMappingContext->MapAction(MoveAction, ETriggerEvent::Triggered, EKeys::D);
+			InventoryMappingContext->MapAction(LookAction, ETriggerEvent::Triggered, EKeys::MouseX);
+			InventoryMappingContext->MapAction(LookAction, ETriggerEvent::Triggered, EKeys::MouseY);
+			InventoryMappingContext->MapAction(JumpAction, ETriggerEvent::Triggered, EKeys::SpaceBar);
+			InventoryMappingContext->MapAction(SprintAction, ETriggerEvent::Triggered, EKeys::LeftShift);
+			InventoryMappingContext->MapAction(FireAction, ETriggerEvent::Triggered, EKeys::LeftMouseButton);
+			InventoryMappingContext->MapAction(AimAction, ETriggerEvent::Triggered, EKeys::RightMouseButton);
+			InventoryMappingContext->MapAction(ReloadAction, ETriggerEvent::Triggered, EKeys::R);
+			InventoryMappingContext->MapAction(InteractAction, ETriggerEvent::Triggered, EKeys::E);
+			InventoryMappingContext->MapAction(ToggleInventoryAction, ETriggerEvent::Triggered, EKeys::Tab);
+		}
+	}
+
+	// 注册映射上下文
 	if (APlayerController* PC = Cast<APlayerController>(Controller))
 	{
 		if (ULocalPlayer* LocalPlayer = PC->GetLocalPlayer())

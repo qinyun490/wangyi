@@ -1,6 +1,4 @@
-// 系统：游戏 / 职责：跨关卡全局数据，存储局外累计遗物数、最高分、设置等 / 信号：无 / 方法：无（数据容器）/ 依赖：UGameInstance
-// 挂载场景：项目设置中的 GameInstance 类
-// 系统：游戏 / 职责：跨关卡全局数据，存储局外累计遗物数、最高分、设置 / 信号：无 / 方法：无（数据容器）/ 依赖：UGameInstance
+// 系统：游戏 / 职责：跨关卡全局数据（局外累计遗物数、最高分、设置），持有存档系统 / 信号：无 / 方法：GetSaveSystem, GetTotalExtractedValue, SetTotalExtractedValue, GetHighestScore, SetHighestScore, RequestSave / 依赖：UGameInstance, UMJSaveSystem, UMJSaveGame
 // 挂载场景：项目设置中的 GameInstance 类
 #pragma once
 
@@ -8,10 +6,9 @@
 #include "Engine/GameInstance.h"
 #include "MJGameInstance.generated.h"
 
-/**
- * 跨关卡全局数据实例。只有 GameInstance 能跨关卡存活，
- * 用于存储"局外养成"数据（累计带出遗物数、最高分等）。
- */
+class UMJSaveSystem;
+class UMJSaveGame;
+
 UCLASS()
 class WANGYI_API UMJGameInstance : public UGameInstance
 {
@@ -20,18 +17,39 @@ class WANGYI_API UMJGameInstance : public UGameInstance
 public:
 	UMJGameInstance();
 
-	// 局外累计带出遗物总价值（由存档系统读写，此处仅声明）
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Progression")
-	int64 TotalExtractedValue = 0;
+	// 获取存档系统
+	UFUNCTION(BlueprintCallable, Category = "Save")
+	UMJSaveSystem* GetSaveSystem() const { return SaveSystem; }
 
-	// 历史最高得分（由存档系统读写，此处仅声明）
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Progression")
-	int64 HighestScore = 0;
+	// 局外累计带出遗物总价值（跨关卡持久化）
+	UFUNCTION(BlueprintCallable, Category = "Progression")
+	int64 GetTotalExtractedValue() const;
 
-	// 游戏设置（音量、灵敏度等，策划/运行期可调）
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
-	float MasterVolume = 1.0f;
+	// 设置局外累计带出遗物总价值并触发存档
+	UFUNCTION(BlueprintCallable, Category = "Progression")
+	void SetTotalExtractedValue(int64 Value);
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
-	float MouseSensitivity = 1.0f;
+	// 历史最高得分（跨关卡持久化）
+	UFUNCTION(BlueprintCallable, Category = "Progression")
+	int64 GetHighestScore() const;
+
+	// 设置历史最高得分并触发存档
+	UFUNCTION(BlueprintCallable, Category = "Progression")
+	void SetHighestScore(int64 Value);
+
+	// 请求立即写入磁盘
+	UFUNCTION(BlueprintCallable, Category = "Save")
+	void RequestSave();
+
+protected:
+	// 开始游戏时初始化存档系统并加载存档
+	virtual void Init() override;
+
+	// 存档系统（子对象，随 GameInstance 生命周期独立存在）
+	UPROPERTY()
+	UMJSaveSystem* SaveSystem;
+
+	// 存档数据快照（供快速读取，写入后同步到磁盘）
+	int64 CachedTotalExtractedValue = 0;
+	int64 CachedHighestScore = 0;
 };
