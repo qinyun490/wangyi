@@ -399,6 +399,12 @@
       "rule": "§5.1 文件头契约块",
       "reason": "文件头无契约注释",
       "priority": "中"
+    },
+    {
+      "path": "project/Source/wangyi/Public/Systems/MJGameConfigData.h",
+      "rule": "§5.1 文件头契约块",
+      "reason": "文件头无契约注释",
+      "priority": "中"
     }
   ],
   "allowFiles": []
