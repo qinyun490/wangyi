@@ -21,6 +21,8 @@ bool ASurvivalGameMode::StartRun(ACombatCharacter* Player)
 {
 	if (!HasAuthority() || Result != EExtractionResult::Waiting || !IsValid(Player) || Player->Health <= 0.f) return false;
 	RunPlayer = Player; Result = EExtractionResult::Playing;
+	if (!ConfigData) ConfigData = GameConfigData.LoadSynchronous();
+	if (!ConfigData) return false;
 	Remaining = FMath::Max(1.f, GetRoundDuration()); Elapsed = 0.f; Gold = Kills = ExtractedValue = Score = 0;
 	ExitProgress = 0.f; bExitOpen = false; TideStage = 0; SpawnCountdown = 0.f;
 	OnUpdated.Broadcast(); return true;
@@ -47,7 +49,7 @@ void ASurvivalGameMode::AdvanceRun(float DeltaSeconds)
 	// Timeout always wins over extraction on the deadline.
 	if (Remaining <= 0.f) { FinishRun(EExtractionResult::TimedOut); return; }
 	bExitOpen = Elapsed >= FMath::Max(0.f, GetExitOpenTime());
-	TideStage = Elapsed >= 240.f ? 2 : (Elapsed >= 120.f ? 1 : 0);
+	TideStage = Elapsed >= ConfigData->TideStage2Time ? 2 : (Elapsed >= ConfigData->TideStage1Time ? 1 : 0);
 	bool bInsideExit = false;
 	if (bExitOpen)
 	{
@@ -72,7 +74,7 @@ bool ASurvivalGameMode::AddGold(int32 Amount)
 bool ASurvivalGameMode::BuyUpgrade(bool bSpeedUpgrade)
 {
 	ACombatCharacter* Player = RunPlayer.Get();
-	if (!HasAuthority() || !IsRunning() || !Player || Gold < 50 || (bSpeedUpgrade ? bSpeedPurchased : bHealthPurchased)) return false;
+	if (!HasAuthority() || !IsRunning() || !Player || Gold < ConfigData->SpeedUpgradePrice || (bSpeedUpgrade ? bSpeedPurchased : bHealthPurchased)) return false;
 	// Purchases are only available beside an open extraction point.
 	bool bAtShop = false;
 	for (TActorIterator<AExtractionZone> It(GetWorld()); It; ++It) if (!It->IsA<AExtractionFogZone>() && bExitOpen && It->ContainsPlayer(Player)) { bAtShop = true; break; }

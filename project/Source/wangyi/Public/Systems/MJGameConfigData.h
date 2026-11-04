@@ -1,4 +1,4 @@
-// 系统：数据 / 职责：游戏全局配置资产，定义对局时长、撤离开放时间、背包大小、金币上限、刷怪参数等全局数值 / 信号：无 / 方法：无（纯数据资产）/ 依赖：UDataAsset
+// 系统：数据 / 职责：游戏全局配置数据资产，定义对局时长、撤离开放时间、背包大小、金币上限、刷怪参数、商店强化价格等全局数值 / 信号：无 / 方法：无（纯数据资产）/ 依赖：UDataAsset
 // 挂载场景：作为 DataAsset 实例被游戏模式、角色组件等引用
 #pragma once
 
@@ -50,6 +50,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tide")
 	float SpawnInterval = 15.f;            // 基础刷怪间隔（秒）
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tide")
+	float TideStage1Time = 120.f;          // 第1阶段开始时间（秒）
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tide")
+	float TideStage2Time = 240.f;          // 第2阶段开始时间（秒）
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tide")
+	float StrongMonsterSpeedMultiplier = 1.15f; // 强化怪移速倍数
+
 	// ==== 商店强化 ====
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Shop")
 	int32 SpeedUpgradePrice = 50;          // 移速强化价格（金币）
@@ -62,4 +71,50 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Shop")
 	float HealthUpgradePercent = 0.25f;    // 生命强化百分比（最大生命 + 当前生命）
+
+	// ==== 武器配置 ====
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weapon")
+	float WeaponDamage = 25.0f;            // 基础伤害
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weapon")
+	float WeaponRateOfFire = 10.0f;        // 射速（每秒发射数）
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weapon")
+	int32 WeaponMagazineSize = 30;         // 弹匣容量
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weapon")
+	float WeaponReloadTime = 2.5f;         // 换弹时间（秒）
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weapon")
+	float WeaponBaseSpread = 3.0f;         // 基础扩散（度）
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weapon")
+	float WeaponSpreadRecoverySpeed = 10.0f; // 扩散恢复速度（度/秒）
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weapon")
+	float WeaponMaxRange = 10000.0f;       // 有效射程（厘米）
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weapon")
+	float WeaponRecoil = 1.5f;             // 后坐力
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weapon")
+	int32 WeaponPelletCount = 8;           // 霰弹枪每枪弹丸数
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weapon")
+	float WeaponExplosionRadius = 300.0f;  // 投掷物爆炸半径（厘米）
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weapon")
+	float WeaponFuseTime = 3.0f;           // 投掷物引信时间（秒）
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weapon")
+	float WeaponThrowSpeed = 2000.0f;      // 投掷物出手初速度（厘米/秒）
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weapon")
+	float WeaponMeleeRadius = 40.0f;       // 近战挥砍判定宽度（厘米）
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weapon")
+	int32 WeaponPrice = 0;                 // 购买价格
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weapon")
+	int32 WeaponKillReward = 0;            // 击杀奖励
 };
