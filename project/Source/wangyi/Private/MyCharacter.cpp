@@ -14,6 +14,7 @@
 #include "Gameplay/ExtractionActors.h"
 #include "EngineUtils.h"
 #include "Weapons/Weapon_Base.h"
+#include "Systems/MJGameConfigData.h"
 
 AMyCharacter::AMyCharacter()
 {
@@ -27,7 +28,16 @@ AMyCharacter::AMyCharacter()
 	UCharacterMovementComponent* Movement = GetCharacterMovement();
 	Movement->bOrientRotationToMovement = true;
 	Movement->RotationRate = FRotator(0.f, 540.f, 0.f);
-	Movement->MaxWalkSpeed = WalkSpeed;
+	if (GameConfigData)
+	{
+		Movement->MaxWalkSpeed = GameConfigData->WalkSpeed;
+		WalkSpeed = GameConfigData->WalkSpeed;
+		SprintSpeed = GameConfigData->SprintSpeed;
+	}
+	else
+	{
+		Movement->MaxWalkSpeed = 600.f;
+	}
 
 	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
 	CameraBoom->SetupAttachment(RootComponent);

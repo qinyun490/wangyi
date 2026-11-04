@@ -42,6 +42,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Movement")
 	float SprintSpeed = 950.f;
 
+	// ==== 配置数据 ====
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory|Config")
+	TSoftObjectPtr<UMJGameConfigData> GameConfigData;
+
 	// ==== Enhanced Input 资产（在角色蓝图/编辑器里赋值） ====
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
 	UInputAction* MoveAction = nullptr;
@@ -112,3 +116,4 @@ protected:
 	UFUNCTION(BlueprintImplementableEvent, Category = "Inventory")
 	void OnInventoryClosed();
 };
+

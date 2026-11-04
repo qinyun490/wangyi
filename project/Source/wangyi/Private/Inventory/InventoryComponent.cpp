@@ -1,5 +1,6 @@
 #include "Inventory/InventoryComponent.h"
 #include "Engine/DataTable.h"
+#include "Systems/MJGameConfigData.h"
 
 UInventoryComponent::UInventoryComponent()
 {
@@ -31,6 +32,13 @@ UInventoryComponent::UInventoryComponent()
 	Helmet.SizeY = 2;
 
 	Slots = { Primary, Secondary, Armor, Helmet };
+
+	// 加载配置数据
+	if (GameConfigData)
+	{
+		GridWidth = GameConfigData->GridWidth;
+		GridHeight = GameConfigData->GridHeight;
+	}
 }
 
 // ==== 查询 ====

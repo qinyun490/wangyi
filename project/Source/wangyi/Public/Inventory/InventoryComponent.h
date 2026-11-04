@@ -34,6 +34,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory|Grid")
 	int32 GridHeight = 6;
 
+	// 配置数据（由 MJGameConfigData 提供）
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory|Config")
+	TSoftObjectPtr<UMJGameConfigData> GameConfigData;
+
 	// 物品定义表（在编辑器里创建 DataTable 后赋值）
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory|Data")
 	UDataTable* ItemTable = nullptr;
