@@ -1,8 +1,9 @@
-// 系统：游戏 / 职责：单人搜打撤规则，对局状态机、胜负判定、刷怪/撤离/迷雾调度 / 信号：OnUpdated / 方法：StartRun, AddGold, BuyUpgrade, RestartRun, IsRunning, GetRunPlayer, AdvanceRun, FinishRun, SpawnWave / 依赖：AMatchGameMode, ACombatCharacter, AEnemyCharacter
+// 系统：游戏 / 职责：单人搜打撤规则，对局状态机、胜负判定、刷怪/撤离/迷雾调度 / 信号：OnUpdated / 方法：StartRun, AddGold, BuyUpgrade, RestartRun, IsRunning, GetRunPlayer, AdvanceRun, FinishRun, SpawnWave / 依赖：AMatchGameMode, ACombatCharacter, AEnemyCharacter, UMJGameConfigData
 // 挂载场景：主地图的GameMode Override
 #pragma once
 #include "CoreMinimal.h"
 #include "Game/MatchGameMode.h"
+#include "Systems/MJGameConfigData.h"
 #include "SurvivalGameMode.generated.h"
 
 class ACombatCharacter;
@@ -22,16 +23,12 @@ public:
  virtual void Tick(float DeltaSeconds) override;
  virtual void HandleDeath(AController* DeadController, AController* AttackController) override;
  virtual bool PlayerCanRestart_Implementation(APlayerController* Player) override;
- UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Extraction") float RoundDuration=360.f;
- UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Extraction") float ExitOpenTime=120.f;
- UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Extraction") float ExtractionDuration=8.f;
- UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Extraction") int32 GoldLimit=999;
+ UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Config")
+ TSoftObjectPtr<UMJGameConfigData> GameConfigData;
  UPROPERTY(EditAnywhere, Category="Tide") TSubclassOf<AEnemyCharacter> AIPawnClass;
- UPROPERTY(EditAnywhere, Category="Tide") int32 MaxAliveEnemies=12;
- UPROPERTY(EditAnywhere, Category="Tide") float SpawnInterval=15.f;
  UPROPERTY(BlueprintReadOnly, Category="Extraction") EExtractionResult Result=EExtractionResult::Waiting;
  UPROPERTY(BlueprintReadOnly, Category="Extraction") float Elapsed=0.f;
- UPROPERTY(BlueprintReadOnly, Category="Extraction") float Remaining=360.f;
+ UPROPERTY(BlueprintReadOnly, Category="Extraction") float Remaining=0.f;
  UPROPERTY(BlueprintReadOnly, Category="Extraction") float ExitProgress=0.f;
  UPROPERTY(BlueprintReadOnly, Category="Extraction") bool bExitOpen=false;
  UPROPERTY(BlueprintReadOnly, Category="Extraction") int32 Gold=0;
@@ -47,6 +44,7 @@ public:
  UFUNCTION(BlueprintCallable, Category="Extraction") void RestartRun();
  UFUNCTION(BlueprintPure, Category="Extraction") bool IsRunning() const { return Result==EExtractionResult::Playing; }
  UFUNCTION(BlueprintPure, Category="Extraction") ACombatCharacter* GetRunPlayer() const { return RunPlayer.Get(); }
+ UFUNCTION(BlueprintCallable, Category="Config") UMJGameConfigData* GetConfigData() const { return ConfigData.LoadSynchronous(); }
  void AdvanceRun(float DeltaSeconds);
  void FinishRun(EExtractionResult Outcome);
 private:
@@ -54,5 +52,12 @@ private:
  float SpawnCountdown=0.f;
  bool bSpeedPurchased=false;
  bool bHealthPurchased=false;
+ UMJGameConfigData* ConfigData=nullptr;
+ float GetRoundDuration() const { return ConfigData ? ConfigData->RoundDuration : 360.f; }
+ float GetExitOpenTime() const { return ConfigData ? ConfigData->ExitOpenTime : 120.f; }
+ float GetExtractionDuration() const { return ConfigData ? ConfigData->ExtractionDuration : 8.f; }
+ int32 GetGoldLimit() const { return ConfigData ? ConfigData->GoldLimit : 999; }
+ int32 GetMaxAliveEnemies() const { return ConfigData ? ConfigData->MaxAliveEnemies : 12; }
+ float GetSpawnInterval() const { return ConfigData ? ConfigData->SpawnInterval : 15.f; }
  void SpawnWave();
 };

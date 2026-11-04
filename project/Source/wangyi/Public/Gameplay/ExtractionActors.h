@@ -1,8 +1,9 @@
-// 系统：游戏 / 职责：搜打撤演员，撤离区判定、宝箱、金币、迷雾区域 / 信号：OnOpened, OnUnlocked, OnFogChanged / 方法：ContainsPlayer, Open, Collect, Tick / 依赖：AActor, UBoxComponent, ACombatCharacter
+// 系统：游戏 / 职责：搜打撤演员，撤离区判定、宝箱、金币、迷雾区域 / 信号：OnOpened, OnUnlocked, OnFogChanged / 方法：ContainsPlayer, Open, Collect, Tick / 依赖：AActor, UBoxComponent, ACombatCharacter, IInteractableInterface
 // 挂载场景：关卡中放置撤离点、宝箱、金币、迷雾区
 #pragma once
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Interaction/IInteractableInterface.h"
 #include "ExtractionActors.generated.h"
 class UBoxComponent;
 class ACombatCharacter;
@@ -18,7 +19,7 @@ public:
 };
 
 UCLASS()
-class WANGYI_API AExtractionChest : public AActor
+class WANGYI_API AExtractionChest : public AActor, public IInteractableInterface
 {
  GENERATED_BODY()
 public:
@@ -32,16 +33,24 @@ public:
  UFUNCTION(BlueprintCallable, Category="Chest") bool Open(ACombatCharacter* Player);
  UFUNCTION(BlueprintImplementableEvent, Category="Chest") void OnOpened();
  UFUNCTION(BlueprintImplementableEvent, Category="Chest") void OnUnlocked();
+ // IInteractableInterface
+ virtual bool CanInteract(AActor* Interactor) const override;
+ virtual FText GetPrompt() const override;
+ virtual void Interact(AActor* Interactor) override;
 };
 
 UCLASS()
-class WANGYI_API AExtractionGold : public AActor
+class WANGYI_API AExtractionGold : public AActor, public IInteractableInterface
 {
  GENERATED_BODY()
 public:
  AExtractionGold();
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Loot") int32 Amount=10;
  UFUNCTION(BlueprintCallable, Category="Loot") bool Collect(ACombatCharacter* Player);
+ // IInteractableInterface
+ virtual bool CanInteract(AActor* Interactor) const override;
+ virtual FText GetPrompt() const override;
+ virtual void Interact(AActor* Interactor) override;
 private:
  bool bCollected=false;
 };

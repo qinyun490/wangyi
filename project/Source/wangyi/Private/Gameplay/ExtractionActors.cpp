@@ -4,6 +4,7 @@
 #include "Characters/CombatCharacter.h"
 #include "Game/SurvivalGameMode.h"
 #include "Inventory/InventoryComponent.h"
+#include "Interaction/IInteractableInterface.h"
 #include "Kismet/GameplayStatics.h"
 #include "EngineUtils.h"
 
@@ -19,6 +20,29 @@ bool AExtractionZone::ContainsPlayer(const AActor* Player) const
  return FBox(-Bounds->GetUnscaledBoxExtent(),Bounds->GetUnscaledBoxExtent()).IsInsideOrOn(Local);
 }
 AExtractionChest::AExtractionChest() { RootComponent=CreateDefaultSubobject<USceneComponent>(TEXT("Root")); }
+bool AExtractionChest::CanInteract(AActor* Interactor) const
+{
+ if (!Interactor) return false;
+ if (bOpened || bLocked) return false;
+ ACombatCharacter* Player=Cast<ACombatCharacter>(Interactor);
+ if (!Player || Player->Health<=0.f) return false;
+ return GetDistanceTo(Player) <= 200.f;
+}
+
+FText AExtractionChest::GetPrompt() const
+{
+ if (bLocked) return FText::FromString(TEXT("箱子已锁定"));
+ if (bOpened) return FText::FromString(TEXT("已开启"));
+ return FText::FromString(TEXT("开启宝箱"));
+}
+
+void AExtractionChest::Interact(AActor* Interactor)
+{
+ ACombatCharacter* Player=Cast<ACombatCharacter>(Interactor);
+ if (!Player) return;
+ Open(Player);
+}
+
 bool AExtractionChest::Open(ACombatCharacter* Player)
 {
  ASurvivalGameMode* Mode=GetWorld()->GetAuthGameMode<ASurvivalGameMode>();
@@ -39,6 +63,25 @@ bool AExtractionChest::Open(ACombatCharacter* Player)
  OnOpened(); return true;
 }
 AExtractionGold::AExtractionGold() { RootComponent=CreateDefaultSubobject<USceneComponent>(TEXT("Root")); }
+bool AExtractionGold::CanInteract(AActor* Interactor) const
+{
+ if (!Interactor) return false;
+ if (bCollected) return false;
+ ACombatCharacter* Player=Cast<ACombatCharacter>(Interactor);
+ if (!Player || Player->Health<=0.f) return false;
+ return GetDistanceTo(Player) <= 200.f;
+}
+FText AExtractionGold::GetPrompt() const
+{
+ if (bCollected) return FText::FromString(TEXT("已拾取"));
+ return FText::FromString(TEXT("拾取金币"));
+}
+void AExtractionGold::Interact(AActor* Interactor)
+{
+ ACombatCharacter* Player=Cast<ACombatCharacter>(Interactor);
+ if (!Player) return;
+ Collect(Player);
+}
 bool AExtractionGold::Collect(ACombatCharacter* Player)
 {
  ASurvivalGameMode* Mode=GetWorld()->GetAuthGameMode<ASurvivalGameMode>();
