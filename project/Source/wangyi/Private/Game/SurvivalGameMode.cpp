@@ -79,7 +79,9 @@ bool ASurvivalGameMode::BuyUpgrade(bool bSpeedUpgrade)
 	bool bAtShop = false;
 	for (TActorIterator<AExtractionZone> It(GetWorld()); It; ++It) if (!It->IsA<AExtractionFogZone>() && bExitOpen && It->ContainsPlayer(Player)) { bAtShop = true; break; }
 	if (!bAtShop) return false;
-	Gold -= 50;
+	int32 Cost = bSpeedUpgrade ? ConfigData->SpeedUpgradePrice : ConfigData->HealthUpgradePrice;
+	if (Gold < Cost) return false;
+	Gold -= Cost;
 	if (bSpeedUpgrade)
 	{
 		bSpeedPurchased = true;
@@ -144,6 +146,6 @@ void ASurvivalGameMode::SpawnWave()
 	if (AEnemyCharacter* Enemy = GetWorld()->SpawnActor<AEnemyCharacter>(AIPawnClass, Point->GetActorTransform(), Params))
 	{
 		if (!Enemy->GetController()) Enemy->SpawnDefaultController();
-		Enemy->GetCharacterMovement()->MaxWalkSpeed *= 1.f + 0.15f * TideStage;
+		Enemy->GetCharacterMovement()->MaxWalkSpeed *= ConfigData->StrongMonsterSpeedMultiplier;
 	}
 }

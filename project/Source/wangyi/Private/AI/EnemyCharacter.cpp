@@ -10,6 +10,8 @@
 #include "GameFramework/Controller.h"
 #include "AI/EnemyAIController.h"
 #include "BrainComponent.h"
+#include "Systems/MJGameConfigData.h"
+#include "Systems/MJGameConfigData.h"
 
 AEnemyCharacter::AEnemyCharacter()
 {
@@ -18,9 +20,21 @@ AEnemyCharacter::AEnemyCharacter()
 	AIPerceptionComponent = CreateDefaultSubobject<UAIPerceptionComponent>(FName("AIPerceptionComponent"));
 	SightConfig = CreateDefaultSubobject<UAISenseConfig_Sight>(FName("SightConfig"));
 
-	SightConfig->SightRadius = 800.0f;                    // 视距:能看多远
-	SightConfig->LoseSightRadius = 1500.0f;                // 丢失视距:多远才"跟丢"
-	SightConfig->PeripheralVisionAngleDegrees = 45.0f;     // 视野角:扇形总角度
+		// 感知参数从配置数据读取，使用默认值作为后备
+	if (ASurvivalGameMode* Mode=GetWorld()->GetAuthGameMode<ASurvivalGameMode>())
+	{
+		if (UMJGameConfigData* Config=Mode->GetConfigData())
+		{
+			SightConfig->SightRadius = Config->SightRadius;
+			SightConfig->LoseSightRadius = Config->LoseSightRadius;
+			SightConfig->PeripheralVisionAngleDegrees = Config->PeripheralVisionAngleDegrees;
+		}
+		else
+		{
+			SightConfig->SightRadius = 800.0f;
+			SightConfig->LoseSightRadius = 1500.0f;
+			SightConfig->PeripheralVisionAngleDegrees = 45.0f;
+		}
 	SightConfig->DetectionByAffiliation.bDetectEnemies = true;   // 检测敌人
 	SightConfig->DetectionByAffiliation.bDetectNeutrals = true;  // 检测中立
 	SightConfig->DetectionByAffiliation.bDetectFriendlies = true;// 检测友军

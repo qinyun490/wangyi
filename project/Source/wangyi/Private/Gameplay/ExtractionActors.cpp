@@ -1,4 +1,4 @@
-#include "Gameplay/ExtractionActors.h"
+﻿#include "Gameplay/ExtractionActors.h"
 #include "Components/BoxComponent.h"
 #include "Components/SceneComponent.h"
 #include "Characters/CombatCharacter.h"
@@ -7,6 +7,7 @@
 #include "Interaction/IInteractableInterface.h"
 #include "Kismet/GameplayStatics.h"
 #include "EngineUtils.h"
+#include "Systems/MJGameConfigData.h"
 
 AExtractionZone::AExtractionZone()
 {

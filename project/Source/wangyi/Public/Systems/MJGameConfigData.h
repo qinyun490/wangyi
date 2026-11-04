@@ -59,6 +59,23 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tide")
 	float StrongMonsterSpeedMultiplier = 1.15f; // 强化怪移速倍数
 
+	// ==== AI 感知参数 ====
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AI")
+	float SightRadius = 800.0f;            // 视距（厘米）
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AI")
+	float LoseSightRadius = 1500.0f;       // 丢失视距（厘米）
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AI")
+	float PeripheralVisionAngleDegrees = 45.0f; // 视野角度
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat")
+	int32 KillReward = 10;                 // 击杀奖励金币
+
+	// ==== 交互与拾取 ====
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction")
+	float InteractionDistance = 200.f;     // 交互距离（厘米）
+
 	// ==== 商店强化 ====
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Shop")
 	int32 SpeedUpgradePrice = 50;          // 移速强化价格（金币）
@@ -71,6 +88,10 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Shop")
 	float HealthUpgradePercent = 0.25f;    // 生命强化百分比（最大生命 + 当前生命）
+
+	// ==== 交互与拾取 ====
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction")
+	float InteractionDistance = 200.f;     // 交互距离（厘米）
 
 	// ==== 武器配置 ====
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weapon")

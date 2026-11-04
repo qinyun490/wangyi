@@ -33,16 +33,15 @@ AMyCharacter::AMyCharacter()
 		Movement->MaxWalkSpeed = GameConfigData->WalkSpeed;
 		WalkSpeed = GameConfigData->WalkSpeed;
 		SprintSpeed = GameConfigData->SprintSpeed;
+		CameraBoom->TargetArmLength = GameConfigData->WalkSpeed * 0.5f;
 	}
 	else
 	{
 		Movement->MaxWalkSpeed = 600.f;
+		WalkSpeed = 600.f;
+		SprintSpeed = 950.f;
+		CameraBoom->TargetArmLength = 300.f;
 	}
-
-	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
-	CameraBoom->SetupAttachment(RootComponent);
-	CameraBoom->TargetArmLength = 300.f;
-	CameraBoom->bUsePawnControlRotation = true;
 
 	FollowCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("FollowCamera"));
 	FollowCamera->SetupAttachment(CameraBoom, USpringArmComponent::SocketName);
