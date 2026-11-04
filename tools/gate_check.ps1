@@ -55,7 +55,7 @@ function Test-SymbolsExist([string[]]$symbols, [string]$searchPath) {
 
 function Test-HeaderContract([string]$filePath) {
     if (!(Test-Path $filePath)) { return $false }
-    $content = Get-Content -Path $filePath -TotalCount 30 -Encoding UTF8 -ErrorAction SilentlyContinue
+    $content = Get-Content -Path $filePath -TotalCount 30 -ErrorAction SilentlyContinue
     if (-not $content) { return $false }
     $header = $content -join "`n"
     $keywords = @("系统", "职责", "信号", "方法", "依赖")
@@ -181,9 +181,9 @@ $contractFail = 0
 foreach ($f in (Get-ChildItem -Path $publicPath -Recurse -File -Include *.h -ErrorAction SilentlyContinue)) {
     $relPath = $f.FullName.Substring($script:RepoRoot.Length + 1)
     $isDebt = $false
+    $relPathNorm = $relPath -replace "\\", "/"
     foreach ($d in $index.debtFiles) {
-        $dPath = Join-Path $script:RepoRoot $d.path
-        if ($f.FullName -eq $dPath) { $isDebt = $true; break }
+        if ($relPathNorm -eq $d.path) { $isDebt = $true; break }
     }
     if (-not (Test-HeaderContract -filePath $f.FullName)) {
         if ($isDebt) {
@@ -359,4 +359,3 @@ if ($script:FailCount -gt 0) {
     }
     exit 0
 }
-
