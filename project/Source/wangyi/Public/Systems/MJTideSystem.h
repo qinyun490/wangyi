@@ -8,6 +8,12 @@
 #include "GameFramework/Actor.h"
 #include "MJTideSystem.generated.h"
 
+// 事件：新波怪刷新
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnWaveSpawned);
+
+// 事件：阶段切换
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnStageChanged);
+
 USTRUCT(BlueprintType)
 struct FTideStageConfig
 {
@@ -63,9 +69,9 @@ public:
 
 	// 事件：新波怪刷新
 	UPROPERTY(BlueprintAssignable, Category = "Tide")
-	FDelegateProperty OnWaveSpawned;
+	FOnWaveSpawned OnWaveSpawned;
 
 	// 事件：阶段切换
 	UPROPERTY(BlueprintAssignable, Category = "Tide")
-	FDelegateProperty OnStageChanged;
+	FOnStageChanged OnStageChanged;
 };

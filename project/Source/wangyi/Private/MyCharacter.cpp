@@ -9,6 +9,7 @@
 #include "Math/RotationMatrix.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
+#include "InputMappingContext.h"
 #include "InputActionValue.h"
 #include "Inventory/InventoryComponent.h"
 #include "Gameplay/ExtractionActors.h"
@@ -28,20 +29,17 @@ AMyCharacter::AMyCharacter()
 	UCharacterMovementComponent* Movement = GetCharacterMovement();
 	Movement->bOrientRotationToMovement = true;
 	Movement->RotationRate = FRotator(0.f, 540.f, 0.f);
-	if (GameConfigData)
-	{
-		Movement->MaxWalkSpeed = GameConfigData->WalkSpeed;
-		WalkSpeed = GameConfigData->WalkSpeed;
-		SprintSpeed = GameConfigData->SprintSpeed;
-		CameraBoom->TargetArmLength = GameConfigData->WalkSpeed * 0.5f;
-	}
-	else
-	{
-		Movement->MaxWalkSpeed = 600.f;
-		WalkSpeed = 600.f;
-		SprintSpeed = 950.f;
-		CameraBoom->TargetArmLength = 300.f;
-	}
+	Movement->MaxWalkSpeed = WalkSpeed;
+
+	// 弹簧臂必须在这里创建：AMyCharacter 及其子类（ARuinsMapCharacter）都会直接用它，
+	// 之前漏了 CreateDefaultSubobject，导致 CameraBoom 是空指针、构造即崩溃。
+	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
+	CameraBoom->SetupAttachment(RootComponent);
+	CameraBoom->TargetArmLength = 300.f;
+	CameraBoom->bUsePawnControlRotation = true;
+	CameraBoom->bDoCollisionTest = true;
+
+	// 配置资产是软指针，构造函数阶段还没加载，数值统一放到 BeginPlay 里覆盖。
 
 	FollowCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("FollowCamera"));
 	FollowCamera->SetupAttachment(CameraBoom, USpringArmComponent::SocketName);
@@ -53,6 +51,17 @@ AMyCharacter::AMyCharacter()
 void AMyCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// 配置资产在这里才安全加载：构造函数里 LoadSynchronous 拿不到、直接解引用会崩。
+	if (UMJGameConfigData* Config = GameConfigData.LoadSynchronous())
+	{
+		WalkSpeed = Config->WalkSpeed;
+		SprintSpeed = Config->SprintSpeed;
+		if (CameraBoom)
+		{
+			CameraBoom->TargetArmLength = Config->WalkSpeed * 0.5f;
+		}
+	}
 
 	GetCharacterMovement()->MaxWalkSpeed = WalkSpeed;
 
@@ -74,19 +83,19 @@ void AMyCharacter::BeginPlay()
 			if (!ToggleInventoryAction) ToggleInventoryAction = NewObject<UInputAction>(this, TEXT("IA_ToggleInventory"));
 
 			// 绑定默认按键
-			InventoryMappingContext->MapAction(MoveAction, ETriggerEvent::Triggered, EKeys::W);
-			InventoryMappingContext->MapAction(MoveAction, ETriggerEvent::Triggered, EKeys::S);
-			InventoryMappingContext->MapAction(MoveAction, ETriggerEvent::Triggered, EKeys::A);
-			InventoryMappingContext->MapAction(MoveAction, ETriggerEvent::Triggered, EKeys::D);
-			InventoryMappingContext->MapAction(LookAction, ETriggerEvent::Triggered, EKeys::MouseX);
-			InventoryMappingContext->MapAction(LookAction, ETriggerEvent::Triggered, EKeys::MouseY);
-			InventoryMappingContext->MapAction(JumpAction, ETriggerEvent::Triggered, EKeys::SpaceBar);
-			InventoryMappingContext->MapAction(SprintAction, ETriggerEvent::Triggered, EKeys::LeftShift);
-			InventoryMappingContext->MapAction(FireAction, ETriggerEvent::Triggered, EKeys::LeftMouseButton);
-			InventoryMappingContext->MapAction(AimAction, ETriggerEvent::Triggered, EKeys::RightMouseButton);
-			InventoryMappingContext->MapAction(ReloadAction, ETriggerEvent::Triggered, EKeys::R);
-			InventoryMappingContext->MapAction(InteractAction, ETriggerEvent::Triggered, EKeys::E);
-			InventoryMappingContext->MapAction(ToggleInventoryAction, ETriggerEvent::Triggered, EKeys::Tab);
+			InventoryMappingContext->MapKey(MoveAction, EKeys::W);
+			InventoryMappingContext->MapKey(MoveAction, EKeys::S);
+			InventoryMappingContext->MapKey(MoveAction, EKeys::A);
+			InventoryMappingContext->MapKey(MoveAction, EKeys::D);
+			InventoryMappingContext->MapKey(LookAction, EKeys::MouseX);
+			InventoryMappingContext->MapKey(LookAction, EKeys::MouseY);
+			InventoryMappingContext->MapKey(JumpAction, EKeys::SpaceBar);
+			InventoryMappingContext->MapKey(SprintAction, EKeys::LeftShift);
+			InventoryMappingContext->MapKey(FireAction, EKeys::LeftMouseButton);
+			InventoryMappingContext->MapKey(AimAction, EKeys::RightMouseButton);
+			InventoryMappingContext->MapKey(ReloadAction, EKeys::R);
+			InventoryMappingContext->MapKey(InteractAction, EKeys::E);
+			InventoryMappingContext->MapKey(ToggleInventoryAction, EKeys::Tab);
 		}
 	}
 

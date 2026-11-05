@@ -15,20 +15,20 @@ void UMJSaveSystem::LoadSave()
 {
 	if (UGameplayStatics::DoesSaveGameExist(SaveSlotName, UserIndex))
 	{
-		SaveGame = Cast<UMJSaveGame>(UGameplayStatics::LoadGameFromSlot(SaveSlotName, UserIndex));
+		SaveGameData = Cast<UMJSaveGame>(UGameplayStatics::LoadGameFromSlot(SaveSlotName, UserIndex));
 	}
-	if (!SaveGame)
+	if (!SaveGameData)
 	{
-		SaveGame = Cast<UMJSaveGame>(UGameplayStatics::CreateSaveGameObject(UMJSaveGame::StaticClass()));
+		SaveGameData = Cast<UMJSaveGame>(UGameplayStatics::CreateSaveGameObject(UMJSaveGame::StaticClass()));
 	}
 	OnSaveLoaded.Broadcast();
 }
 
 void UMJSaveSystem::SaveGame()
 {
-	if (SaveGame)
+	if (SaveGameData)
 	{
-		UGameplayStatics::SaveGameToSlot(SaveGame, SaveSlotName, UserIndex);
+		UGameplayStatics::SaveGameToSlot(SaveGameData, SaveSlotName, UserIndex);
 		OnSaveSaved.Broadcast();
 	}
 }

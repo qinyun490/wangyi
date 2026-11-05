@@ -13,7 +13,6 @@ float UMJHealthComponent::TakeDamage(float DamageAmount)
 	}
 
 	const float ActualDamage = FMath::Clamp(DamageAmount, 0.f, CurrentHealth);
-	CurrentHealth -= ActualHealth;
 	CurrentHealth -= ActualDamage;
 
 	OnDamageTaken.Broadcast(ActualDamage, CurrentHealth);

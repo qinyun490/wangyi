@@ -8,6 +8,12 @@
 #include "GameFramework/Actor.h"
 #include "MJExtractionSystem.generated.h"
 
+// 事件：撤离门开放
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnExitOpened);
+
+// 事件：读秒进度变化
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnExtractionProgress);
+
 UCLASS()
 class WANGYI_API AMJExtractionSystem : public AActor
 {
@@ -54,9 +60,9 @@ public:
 
 	// 事件：撤离门开放
 	UPROPERTY(BlueprintAssignable, Category = "Extraction")
-	FDelegateProperty OnExitOpened;
+	FOnExitOpened OnExitOpened;
 
 	// 事件：读秒进度变化
 	UPROPERTY(BlueprintAssignable, Category = "Extraction")
-	FDelegateProperty OnExtractionProgress;
+	FOnExtractionProgress OnExtractionProgress;
 };

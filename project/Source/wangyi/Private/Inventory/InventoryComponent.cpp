@@ -65,14 +65,14 @@ const FItemDefinition* UInventoryComponent::GetDefinition(FName ItemID) const
 	return nullptr;
 }
 
-void UInventoryComponent::EnsureDefaultItemTable()
+void UInventoryComponent::EnsureDefaultItemTable() const
 {
 	if (ItemTable)
 	{
 		return;
 	}
 
-	ItemTable = NewObject<UDataTable>(this, TEXT("DefaultItemTable"));
+	ItemTable = NewObject<UDataTable>(const_cast<UInventoryComponent*>(this), TEXT("DefaultItemTable"));
 	if (!ItemTable)
 	{
 		return;

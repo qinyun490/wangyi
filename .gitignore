@@ -52,3 +52,6 @@ CrashReportClient/
 **/__pycache__/
 *.pyc
 
+# 开发临时文件与用户中转区（AGENTS.md §2.5：temp/ 可清空、不提交内容；user-temp/ 禁止触碰）
+/temp/
+/user-temp/

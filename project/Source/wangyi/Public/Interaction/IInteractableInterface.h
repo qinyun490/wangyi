@@ -25,7 +25,7 @@ struct FInteractContext
 };
 
 UINTERFACE(MinimalAPI)
-class WANGYI_API UInteractableInterface : public UInterface
+class UInteractableInterface : public UInterface
 {
 	GENERATED_BODY()
 };

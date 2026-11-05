@@ -8,6 +8,7 @@
 #include "InventoryComponent.generated.h"
 
 class UDataTable;
+class UMJGameConfigData;
 
 // 背包任何变化后广播，供 UI 刷新
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnInventoryChanged);
@@ -40,7 +41,7 @@ public:
 
 	// 物品定义表（在编辑器里创建 DataTable 后赋值）
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory|Data")
-	UDataTable* ItemTable = nullptr;
+	mutable UDataTable* ItemTable = nullptr;
 
 	// 专用槽位列表（默认：主武器 3x3 / 副武器 2x3 / 护甲 2x2 / 头盔 2x2）
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory|Slots")
@@ -117,7 +118,7 @@ public:
 
 	// 如果 ItemTable 为空，自动创建并填充默认数据表（9 行基础物品）
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
-	void EnsureDefaultItemTable();
+	void EnsureDefaultItemTable() const;
 
 protected:
 	// 当前在主网格里的物品

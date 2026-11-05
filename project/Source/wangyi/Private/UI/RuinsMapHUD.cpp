@@ -30,8 +30,8 @@ void ARuinsMapHUD::DrawHUD()
             Player ? Player->Health : 0.f, Player ? Player->MaxHealth : 100.f, Mode->Gold, Seconds / 60, Seconds % 60,
             Player ? Player->GetKeyCount() : 0), White, 30.f, 80.f, Font, 1.05f);
         FString Exit = Mode->bExitOpen ? TEXT("Extraction OPEN - hold position inside the northeast portal for 8s")
-            : FString::Printf(TEXT("Extraction opens in %ds - explore and search chests"), FMath::Max(0, FMath::CeilToInt(Mode->ExitOpenTime - Mode->Elapsed)));
-        if (Mode->ExitProgress > 0.f) Exit = FString::Printf(TEXT("EXTRACTING  %.1f / %.1fs   |   1 Speed / 2 Health upgrade: 50 gold"), Mode->ExitProgress, Mode->ExtractionDuration);
+            : FString::Printf(TEXT("Extraction opens in %ds - explore and search chests"), FMath::Max(0, FMath::CeilToInt(Mode->GetExitOpenTime() - Mode->Elapsed)));
+        if (Mode->ExitProgress > 0.f) Exit = FString::Printf(TEXT("EXTRACTING  %.1f / %.1fs   |   1 Speed / 2 Health upgrade: 50 gold"), Mode->ExitProgress, Mode->GetExtractionDuration());
         DrawRect(FLinearColor(0.f, 0.f, 0.f, .6f), 16.f, Height - 70.f, FMath::Min(Width - 32.f, 800.f), 44.f);
         DrawText(Exit, Aqua, 30.f, Height - 60.f, Font, 1.05f);
 

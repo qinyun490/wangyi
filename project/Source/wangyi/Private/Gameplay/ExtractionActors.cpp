@@ -21,7 +21,7 @@ bool AExtractionZone::ContainsPlayer(const AActor* Player) const
  return FBox(-Bounds->GetUnscaledBoxExtent(),Bounds->GetUnscaledBoxExtent()).IsInsideOrOn(Local);
 }
 AExtractionChest::AExtractionChest() { RootComponent=CreateDefaultSubobject<USceneComponent>(TEXT("Root")); }
-bool AExtractionChest::CanInteract(AActor* Interactor) const
+bool AExtractionChest::CanInteract_Implementation(AActor* Interactor) const
 {
  if (!Interactor) return false;
  if (bOpened || bLocked) return false;
@@ -30,14 +30,14 @@ bool AExtractionChest::CanInteract(AActor* Interactor) const
  return GetDistanceTo(Player) <= 200.f;
 }
 
-FText AExtractionChest::GetPrompt() const
+FText AExtractionChest::GetPrompt_Implementation() const
 {
  if (bLocked) return FText::FromString(TEXT("箱子已锁定"));
  if (bOpened) return FText::FromString(TEXT("已开启"));
  return FText::FromString(TEXT("开启宝箱"));
 }
 
-void AExtractionChest::Interact(AActor* Interactor)
+void AExtractionChest::Interact_Implementation(AActor* Interactor)
 {
  ACombatCharacter* Player=Cast<ACombatCharacter>(Interactor);
  if (!Player) return;
@@ -64,7 +64,7 @@ bool AExtractionChest::Open(ACombatCharacter* Player)
  OnOpened(); return true;
 }
 AExtractionGold::AExtractionGold() { RootComponent=CreateDefaultSubobject<USceneComponent>(TEXT("Root")); }
-bool AExtractionGold::CanInteract(AActor* Interactor) const
+bool AExtractionGold::CanInteract_Implementation(AActor* Interactor) const
 {
  if (!Interactor) return false;
  if (bCollected) return false;
@@ -72,12 +72,12 @@ bool AExtractionGold::CanInteract(AActor* Interactor) const
  if (!Player || Player->Health<=0.f) return false;
  return GetDistanceTo(Player) <= 200.f;
 }
-FText AExtractionGold::GetPrompt() const
+FText AExtractionGold::GetPrompt_Implementation() const
 {
  if (bCollected) return FText::FromString(TEXT("已拾取"));
  return FText::FromString(TEXT("拾取金币"));
 }
-void AExtractionGold::Interact(AActor* Interactor)
+void AExtractionGold::Interact_Implementation(AActor* Interactor)
 {
  ACombatCharacter* Player=Cast<ACombatCharacter>(Interactor);
  if (!Player) return;

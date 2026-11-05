@@ -3,9 +3,15 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Engine/SaveGame.h"
+#include "GameFramework/SaveGame.h"
 #include "Kismet/GameplayStatics.h"
 #include "MJSaveSystem.generated.h"
+
+// 事件：存档加载完成
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnSaveLoaded);
+
+// 事件：存档保存完成
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnSaveSaved);
 
 class UMJSaveGame;
 class UMJGameInstance;
@@ -28,7 +34,7 @@ public:
 	void SaveGame();
 
 	// 获取存档数据指针（供外部读取/修改）
-	UMJSaveGame* GetSaveGame() const { return SaveGame; }
+	UMJSaveGame* GetSaveGame() const { return SaveGameData; }
 
 	// 存档插槽名称
 	UPROPERTY(EditDefaultsOnly, Category = "Save")
@@ -40,13 +46,13 @@ public:
 
 	// 事件：存档加载完成
 	UPROPERTY(BlueprintAssignable, Category = "Save")
-	FDelegateProperty OnSaveLoaded;
+	FOnSaveLoaded OnSaveLoaded;
 
 	// 事件：存档保存完成
 	UPROPERTY(BlueprintAssignable, Category = "Save")
-	FDelegateProperty OnSaveSaved;
+	FOnSaveSaved OnSaveSaved;
 
 private:
 	UMJGameInstance* GameInstance = nullptr;
-	UMJSaveGame* SaveGame = nullptr;
+	UMJSaveGame* SaveGameData = nullptr;
 };

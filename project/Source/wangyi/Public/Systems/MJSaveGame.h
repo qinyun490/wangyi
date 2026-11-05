@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Engine/SaveGame.h"
+#include "GameFramework/SaveGame.h"
 #include "MJSaveGame.generated.h"
 
 /**

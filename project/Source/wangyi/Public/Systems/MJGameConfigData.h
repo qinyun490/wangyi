@@ -16,6 +16,8 @@ class WANGYI_API UMJGameConfigData : public UDataAsset
 	GENERATED_BODY()
 
 public:
+	UMJGameConfigData();
+
 	// ==== 对局节奏 ====
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Match")
 	float RoundDuration = 360.f;           // 对局总时长（秒）
@@ -88,10 +90,6 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Shop")
 	float HealthUpgradePercent = 0.25f;    // 生命强化百分比（最大生命 + 当前生命）
-
-	// ==== 交互与拾取 ====
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction")
-	float InteractionDistance = 200.f;     // 交互距离（厘米）
 
 	// ==== 武器配置 ====
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weapon")

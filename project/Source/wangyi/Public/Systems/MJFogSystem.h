@@ -8,6 +8,9 @@
 #include "GameFramework/Actor.h"
 #include "MJFogSystem.generated.h"
 
+// 事件：迷雾阶段变化
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnFogZoneChanged);
+
 UENUM(BlueprintType)
 enum class EFogStage : uint8
 {
@@ -54,13 +57,17 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "Fog")
 	EFogStage CurrentStage = EFogStage::Safe;
 
+	// 最近一次 UpdateFog 传入的对局时间，供 GetActiveZones 判断哪些区域已激活
+	UPROPERTY(BlueprintReadOnly, Category = "Fog")
+	float LastElapsedTime = 0.f;
+
 	// 全局迷雾伤害（每秒，雾中区域额外叠加）
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Fog")
 	float GlobalDamagePerSecond = 0.f;
 
 	// 预警广播
 	UPROPERTY(BlueprintAssignable, Category = "Fog")
-	FDelegateProperty OnFogZoneChanged;
+	FOnFogZoneChanged OnFogZoneChanged;
 
 public:
 	// 按时间推进迷雾阶段（由对局状态机每帧调用）

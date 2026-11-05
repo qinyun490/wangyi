@@ -51,3 +51,10 @@ void UMJGameInstance::SetHighestScore(int64 Value)
 		SaveSystem->SaveGame();
 	}
 }
+void UMJGameInstance::RequestSave()
+{
+	if (SaveSystem)
+	{
+		SaveSystem->SaveGame();
+	}
+}

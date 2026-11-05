@@ -11,7 +11,7 @@
 #include "AI/EnemyAIController.h"
 #include "BrainComponent.h"
 #include "Systems/MJGameConfigData.h"
-#include "Systems/MJGameConfigData.h"
+#include "Game/SurvivalGameMode.h"
 
 AEnemyCharacter::AEnemyCharacter()
 {
@@ -20,24 +20,14 @@ AEnemyCharacter::AEnemyCharacter()
 	AIPerceptionComponent = CreateDefaultSubobject<UAIPerceptionComponent>(FName("AIPerceptionComponent"));
 	SightConfig = CreateDefaultSubobject<UAISenseConfig_Sight>(FName("SightConfig"));
 
-		// 感知参数从配置数据读取，使用默认值作为后备
-	if (ASurvivalGameMode* Mode=GetWorld()->GetAuthGameMode<ASurvivalGameMode>())
-	{
-		if (UMJGameConfigData* Config=Mode->GetConfigData())
-		{
-			SightConfig->SightRadius = Config->SightRadius;
-			SightConfig->LoseSightRadius = Config->LoseSightRadius;
-			SightConfig->PeripheralVisionAngleDegrees = Config->PeripheralVisionAngleDegrees;
-		}
-		else
-		{
-			SightConfig->SightRadius = 800.0f;
-			SightConfig->LoseSightRadius = 1500.0f;
-			SightConfig->PeripheralVisionAngleDegrees = 45.0f;
-		}
-	SightConfig->DetectionByAffiliation.bDetectEnemies = true;   // 检测敌人
-	SightConfig->DetectionByAffiliation.bDetectNeutrals = true;  // 检测中立
-	SightConfig->DetectionByAffiliation.bDetectFriendlies = true;// 检测友军
+	// 构造函数阶段 GetWorld() 还拿不到有效世界，查不到 GameMode，
+	// 所以这里只落一份安全默认值，真正的数值在 BeginPlay 里从配置资产覆盖。
+	SightConfig->SightRadius = 800.0f;
+	SightConfig->LoseSightRadius = 1500.0f;
+	SightConfig->PeripheralVisionAngleDegrees = 45.0f;
+	SightConfig->DetectionByAffiliation.bDetectEnemies = true;    // 检测敌人
+	SightConfig->DetectionByAffiliation.bDetectNeutrals = true;   // 检测中立
+	SightConfig->DetectionByAffiliation.bDetectFriendlies = true; // 检测友军
 
 	AIPerceptionComponent->ConfigureSense(*SightConfig);
 	AIPerceptionComponent->SetDominantSense(UAISenseConfig_Sight::StaticClass());
@@ -53,11 +43,26 @@ void AEnemyCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 
+	// 感知参数从配置数据读取；取不到配置就保留构造函数里的默认值
+	if (UWorld* World = GetWorld())
+	{
+		if (const ASurvivalGameMode* Mode = World->GetAuthGameMode<ASurvivalGameMode>())
+		{
+			if (const UMJGameConfigData* Config = Mode->GetConfigData())
+			{
+				SightConfig->SightRadius = Config->SightRadius;
+				SightConfig->LoseSightRadius = Config->LoseSightRadius;
+				SightConfig->PeripheralVisionAngleDegrees = Config->PeripheralVisionAngleDegrees;
+				AIPerceptionComponent->ConfigureSense(*SightConfig);
+			}
+		}
+	}
+
 	if (AIPerceptionComponent)
 	{
 		AIPerceptionComponent->OnTargetPerceptionUpdated.AddDynamic(this, &AEnemyCharacter::OnPerceptionUpdated);
 	}
-	
+
 	if (WidgetComponent && HealthBarWidgetClass)
 	{
 		WidgetComponent->SetWidgetClass(HealthBarWidgetClass);
@@ -144,4 +149,3 @@ void AEnemyCharacter::UpdateCurrentEnemy()
 		}
 	}
 }
-

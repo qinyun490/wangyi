@@ -9,6 +9,7 @@
 class USpringArmComponent;
 class UCameraComponent;
 class UInventoryComponent;
+class UMJGameConfigData;
 class UInputAction;
 class UInputMappingContext;
 struct FInputActionValue;

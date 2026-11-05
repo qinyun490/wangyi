@@ -24,7 +24,7 @@ public:
 	UDataTable* BuildDefaultItemTable();
 
 	// 从默认表中查找物品定义
-	UFUNCTION(BlueprintCallable, Category = "DataTable")
+	// 返回指向 USTRUCT 的裸指针，无法暴露给蓝图，故不加 UFUNCTION
 	const FItemDefinition* GetDefaultItemDefinition(FName ItemID) const;
 
 private:

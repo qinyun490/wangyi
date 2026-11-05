@@ -44,7 +44,10 @@ public:
  UFUNCTION(BlueprintCallable, Category="Extraction") void RestartRun();
  UFUNCTION(BlueprintPure, Category="Extraction") bool IsRunning() const { return Result==EExtractionResult::Playing; }
  UFUNCTION(BlueprintPure, Category="Extraction") ACombatCharacter* GetRunPlayer() const { return RunPlayer.Get(); }
- UFUNCTION(BlueprintCallable, Category="Config") UMJGameConfigData* GetConfigData() const { return ConfigData.LoadSynchronous(); }
+ UFUNCTION(BlueprintCallable, Category="Config") UMJGameConfigData* GetConfigData() const;
+ UFUNCTION(BlueprintPure, Category="Config") float GetRoundDuration() const { return ConfigData ? ConfigData->RoundDuration : 360.f; }
+ UFUNCTION(BlueprintPure, Category="Config") float GetExitOpenTime() const { return ConfigData ? ConfigData->ExitOpenTime : 120.f; }
+ UFUNCTION(BlueprintPure, Category="Config") float GetExtractionDuration() const { return ConfigData ? ConfigData->ExtractionDuration : 8.f; }
  void AdvanceRun(float DeltaSeconds);
  void FinishRun(EExtractionResult Outcome);
 private:
@@ -52,10 +55,7 @@ private:
  float SpawnCountdown=0.f;
  bool bSpeedPurchased=false;
  bool bHealthPurchased=false;
- UMJGameConfigData* ConfigData=nullptr;
- float GetRoundDuration() const { return ConfigData ? ConfigData->RoundDuration : 360.f; }
- float GetExitOpenTime() const { return ConfigData ? ConfigData->ExitOpenTime : 120.f; }
- float GetExtractionDuration() const { return ConfigData ? ConfigData->ExtractionDuration : 8.f; }
+ mutable UMJGameConfigData* ConfigData=nullptr;
  int32 GetGoldLimit() const { return ConfigData ? ConfigData->GoldLimit : 999; }
  int32 GetMaxAliveEnemies() const { return ConfigData ? ConfigData->MaxAliveEnemies : 12; }
  float GetSpawnInterval() const { return ConfigData ? ConfigData->SpawnInterval : 15.f; }

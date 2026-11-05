@@ -21,8 +21,7 @@ bool ASurvivalGameMode::StartRun(ACombatCharacter* Player)
 {
 	if (!HasAuthority() || Result != EExtractionResult::Waiting || !IsValid(Player) || Player->Health <= 0.f) return false;
 	RunPlayer = Player; Result = EExtractionResult::Playing;
-	if (!ConfigData) ConfigData = GameConfigData.LoadSynchronous();
-	if (!ConfigData) return false;
+	if (!GetConfigData()) return false;
 	Remaining = FMath::Max(1.f, GetRoundDuration()); Elapsed = 0.f; Gold = Kills = ExtractedValue = Score = 0;
 	ExitProgress = 0.f; bExitOpen = false; TideStage = 0; SpawnCountdown = 0.f;
 	OnUpdated.Broadcast(); return true;
@@ -148,4 +147,18 @@ void ASurvivalGameMode::SpawnWave()
 		if (!Enemy->GetController()) Enemy->SpawnDefaultController();
 		Enemy->GetCharacterMovement()->MaxWalkSpeed *= ConfigData->StrongMonsterSpeedMultiplier;
 	}
+}
+UMJGameConfigData* ASurvivalGameMode::GetConfigData() const
+{
+	if (!ConfigData)
+	{
+		ConfigData = GameConfigData.LoadSynchronous();
+	}
+	if (!ConfigData)
+	{
+		// 没有配置资产时用一份默认实例兜底：
+		// 后续所有 ConfigData-> 读取（TideStage 时间、商店价格、强化倍率等）就不会空指针解引用。
+		ConfigData = NewObject<UMJGameConfigData>(const_cast<ASurvivalGameMode*>(this));
+	}
+	return ConfigData;
 }

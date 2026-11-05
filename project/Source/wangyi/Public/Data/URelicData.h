@@ -6,9 +6,8 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
-#include "URelicData.generated.h"
-
 #include "Engine/Texture2D.h"
+#include "URelicData.generated.h"
 
 /**
  * 遗物数据资产。定义可带出结算的高价值战利品属性。

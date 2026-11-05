@@ -11,96 +11,33 @@ UDefaultDataTableBuilder::UDefaultDataTableBuilder()
 
 void UDefaultDataTableBuilder::InitializeDefaultItems()
 {
+	// FItemDefinition 带 GENERATED_BODY，不是聚合类型，不能用花括号初始化列表，
+	// 因此逐字段赋值后再入表。
+	auto AddDefault = [this](FName InItemID, const FString& InDisplayName, int32 InSizeX, int32 InSizeY,
+		EItemType InType, int32 InMaxStack, int32 InExtractionValue)
+	{
+		FItemDefinition Row;
+		Row.ItemID = InItemID;
+		Row.DisplayName = FText::FromString(InDisplayName);
+		Row.Icon = nullptr;
+		Row.SizeX = InSizeX;
+		Row.SizeY = InSizeY;
+		Row.Type = InType;
+		Row.MaxStackSize = InMaxStack;
+		Row.ExtractionValue = InExtractionValue;
+		DefaultItemMap.Emplace(InItemID, Row);
+	};
+
 	// 9 行物品数据，对应 07 编辑器接线清单 DT_Items
-	DefaultItemMap.Emplace(TEXT("Rifle_AK"), FItemDefinition{
-		TEXT("Rifle_AK"),
-		FText::FromString(TEXT("AK步枪")),
-		nullptr,
-		3, 3,
-		EItemType::Weapon,
-		1,
-		0
-	});
-
-	DefaultItemMap.Emplace(TEXT("SMG"), FItemDefinition{
-		TEXT("SMG"),
-		FText::FromString(TEXT("冲锋枪")),
-		nullptr,
-		2, 3,
-		EItemType::Weapon,
-		1,
-		0
-	});
-
-	DefaultItemMap.Emplace(TEXT("Relic_Small"), FItemDefinition{
-		TEXT("Relic_Small"),
-		FText::FromString(TEXT("小型遗物")),
-		nullptr,
-		1, 1,
-		EItemType::Relic,
-		1,
-		50
-	});
-
-	DefaultItemMap.Emplace(TEXT("Relic_Big"), FItemDefinition{
-		TEXT("Relic_Big"),
-		FText::FromString(TEXT("大型遗物")),
-		nullptr,
-		2, 2,
-		EItemType::Relic,
-		1,
-		200
-	});
-
-	DefaultItemMap.Emplace(TEXT("Ammo_556"), FItemDefinition{
-		TEXT("Ammo_556"),
-		FText::FromString(TEXT("5.56mm弹药")),
-		nullptr,
-		1, 1,
-		EItemType::Ammo,
-		60,
-		0
-	});
-
-	DefaultItemMap.Emplace(TEXT("Ammo_9mm"), FItemDefinition{
-		TEXT("Ammo_9mm"),
-		FText::FromString(TEXT("9mm弹药")),
-		nullptr,
-		1, 2,
-		EItemType::Ammo,
-		60,
-		0
-	});
-
-	DefaultItemMap.Emplace(TEXT("Med_Bandage"), FItemDefinition{
-		TEXT("Med_Bandage"),
-		FText::FromString(TEXT("绷带")),
-		nullptr,
-		1, 1,
-		EItemType::Medical,
-		5,
-		0
-	});
-
-	DefaultItemMap.Emplace(TEXT("Med_Kit"), FItemDefinition{
-		TEXT("Med_Kit"),
-		FText::FromString(TEXT("急救包")),
-		nullptr,
-		2, 2,
-		EItemType::Medical,
-		1,
-		0
-	});
-
-	DefaultItemMap.Emplace(TEXT("Armor"), FItemDefinition{
-		TEXT("Armor"),
-		FText::FromString(TEXT("护甲")),
-		nullptr,
-		2, 2,
-		EItemType::Equipment,
-		1,
-		0
-	});
+	AddDefault(TEXT("Rifle_AK"),    TEXT("AK步枪"),     3, 3, EItemType::Weapon,    1,  0);
+	AddDefault(TEXT("SMG"),         TEXT("冲锋枪"),     2, 3, EItemType::Weapon,    1,  0);
+	AddDefault(TEXT("Relic_Small"), TEXT("小型遗物"),   1, 1, EItemType::Relic,     1,  50);
+	AddDefault(TEXT("Relic_Big"),   TEXT("大型遗物"),   2, 2, EItemType::Relic,     1,  200);
+	AddDefault(TEXT("Ammo_556"),    TEXT("5.56mm弹药"), 1, 1, EItemType::Ammo,      60, 0);
+	AddDefault(TEXT("Ammo_9mm"),    TEXT("9mm弹药"),    1, 2, EItemType::Ammo,      60, 0);
+	AddDefault(TEXT("Med_Bandage"), TEXT("绷带"),       1, 1, EItemType::Medical,   5,  0);
+	AddDefault(TEXT("Med_Kit"),     TEXT("急救包"),     2, 2, EItemType::Medical,   1,  0);
+	AddDefault(TEXT("Armor"),       TEXT("护甲"),       2, 2, EItemType::Equipment, 1,  0);
 }
 
 UDataTable* UDefaultDataTableBuilder::BuildDefaultItemTable()
@@ -110,16 +47,11 @@ UDataTable* UDefaultDataTableBuilder::BuildDefaultItemTable()
 		DefaultItemTable = NewObject<UDataTable>(this, TEXT("DefaultItemTable"));
 		DefaultItemTable->RowStruct = FItemDefinition::StaticStruct();
 
-		// 将 TMap 数据写入 DataTable 行
-		for (auto& Pair : DefaultItemMap)
+		// UDataTable::AddRow 只有 (FName, const FTableRowBase&) 这个非模板重载，
+		// 直接整行写入即可，不需要先 FindRow 建空行。
+		for (const TPair<FName, FItemDefinition>& Pair : DefaultItemMap)
 		{
-			FName RowName = Pair.Key;
-			FItemDefinition* Row = DefaultItemTable->FindRow<FItemDefinition>(RowName, TEXT(""));
-			if (!Row)
-			{
-				Row = DefaultItemTable->AddRow<FItemDefinition>(RowName);
-			}
-			*Row = Pair.Value;
+			DefaultItemTable->AddRow(Pair.Key, Pair.Value);
 		}
 	}
 	return DefaultItemTable;
@@ -127,9 +59,9 @@ UDataTable* UDefaultDataTableBuilder::BuildDefaultItemTable()
 
 const FItemDefinition* UDefaultDataTableBuilder::GetDefaultItemDefinition(FName ItemID) const
 {
-	if (DefaultItemMap.Contains(ItemID))
+	if (const FItemDefinition* Found = DefaultItemMap.Find(ItemID))
 	{
-		return &DefaultItemMap[ItemID];
+		return Found;
 	}
 	return nullptr;
 }

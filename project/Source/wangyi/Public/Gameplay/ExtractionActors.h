@@ -34,9 +34,9 @@ public:
  UFUNCTION(BlueprintImplementableEvent, Category="Chest") void OnOpened();
  UFUNCTION(BlueprintImplementableEvent, Category="Chest") void OnUnlocked();
  // IInteractableInterface
- virtual bool CanInteract(AActor* Interactor) const override;
- virtual FText GetPrompt() const override;
- virtual void Interact(AActor* Interactor) override;
+ virtual bool CanInteract_Implementation(AActor* Interactor) const override;
+ virtual FText GetPrompt_Implementation() const override;
+ virtual void Interact_Implementation(AActor* Interactor) override;
 };
 
 UCLASS()
@@ -48,9 +48,9 @@ public:
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Loot") int32 Amount=10;
  UFUNCTION(BlueprintCallable, Category="Loot") bool Collect(ACombatCharacter* Player);
  // IInteractableInterface
- virtual bool CanInteract(AActor* Interactor) const override;
- virtual FText GetPrompt() const override;
- virtual void Interact(AActor* Interactor) override;
+ virtual bool CanInteract_Implementation(AActor* Interactor) const override;
+ virtual FText GetPrompt_Implementation() const override;
+ virtual void Interact_Implementation(AActor* Interactor) override;
 private:
  bool bCollected=false;
 };

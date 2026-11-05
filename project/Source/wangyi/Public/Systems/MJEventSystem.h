@@ -8,6 +8,12 @@
 #include "UObject/Object.h"
 #include "MJEventSystem.generated.h"
 
+// 事件：宝箱被开启
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnChestOpened);
+
+// 事件：连锁触发
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnChainTriggered);
+
 USTRUCT(BlueprintType)
 struct FChainGroupInfo
 {
@@ -50,9 +56,9 @@ public:
 
 	// 事件：宝箱被开启
 	UPROPERTY(BlueprintAssignable, Category = "Chain")
-	FDelegateProperty OnChestOpened;
+	FOnChestOpened OnChestOpened;
 
 	// 事件：连锁触发
 	UPROPERTY(BlueprintAssignable, Category = "Chain")
-	FDelegateProperty OnChainTriggered;
+	FOnChainTriggered OnChainTriggered;
 };

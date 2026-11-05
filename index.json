@@ -1,4 +1,4 @@
-﻿{
+{
   "project": {
     "name": "wangyi",
     "engine": "UE5.7",
@@ -390,12 +390,6 @@
     },
     {
       "path": "project/Source/wangyi/Public/Player/MatchPlayerState.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/GameConfig.h",
       "rule": "§5.1 文件头契约块",
       "reason": "文件头无契约注释",
       "priority": "中"
