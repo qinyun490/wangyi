@@ -4,6 +4,7 @@
 #include "Systems/MJPatrolSquadSpawner.h"
 
 #include "AI/EnemyCharacter.h"
+#include "Characters/MJEnemy_Support.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Game/SurvivalGameMode.h"
@@ -178,6 +179,28 @@ bool AMJPatrolSquadSpawner::SpawnSquad()
 		Squad.Members.Add(Enemy);
 	}
 
+	// 支援型：固定刷在队尾（其他队员后方）。它跟着队伍走，但不参与攻击，
+	// 价值在于"队伍减员或发现玩家时吹号"，把玩家位置共享出去。
+	if (SupportClass)
+	{
+		const FVector Forward = FRotationMatrix(EntryRotation).GetUnitAxis(EAxis::X);
+		const FVector TailLocation = Entry - Forward * SupportTailOffset;
+
+		FActorSpawnParameters SupportParams;
+		SupportParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButDontSpawnIfColliding;
+
+		AMJEnemy_Support* Support = World->SpawnActor<AMJEnemy_Support>(SupportClass, TailLocation, EntryRotation, SupportParams);
+		if (Support)
+		{
+			Support->AssignPatrolRoute(Route);
+			if (!Support->GetController())
+			{
+				Support->SpawnDefaultController();
+			}
+			Squad.Members.Add(Support);
+		}
+	}
+
 	if (Squad.Members.Num() == 0)
 	{
 		return false;
@@ -203,6 +226,12 @@ void AMJPatrolSquadSpawner::UpdateSquads()
 			// 死了或已经被销毁：直接出列
 			if (!Enemy || Enemy->Health <= 0.f)
 			{
+				// 需求："巡逻队出现减员…吹响号角" —— 队伍一减员就通知队尾的支援型。
+				// 支援型自己死掉不算减员触发（它已经没法吹号了）。
+				if (Enemy && Enemy->Health <= 0.f && !Cast<AMJEnemy_Support>(Enemy))
+				{
+					NotifySquadCasualty(Squad);
+				}
 				Squad.Members.RemoveAt(MemberIndex);
 				continue;
 			}
@@ -219,6 +248,19 @@ void AMJPatrolSquadSpawner::UpdateSquads()
 		{
 			OnSquadExited(Squad.Index);
 			Squads.RemoveAt(SquadIndex);
+		}
+	}
+}
+
+void AMJPatrolSquadSpawner::NotifySquadCasualty(FMJPatrolSquad& Squad)
+{
+	// 找队尾的支援型让它吹号。RequestHorn 自带冷却，所以同一队反复减员也不会刷屏。
+	for (const TWeakObjectPtr<AEnemyCharacter>& Member : Squad.Members)
+	{
+		if (AMJEnemy_Support* Support = Cast<AMJEnemy_Support>(Member.Get()))
+		{
+			Support->RequestHorn();
+			return;
 		}
 	}
 }

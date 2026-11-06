@@ -73,6 +73,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Squad", meta = (ClampMin = "0"))
 	float SquadSpread = 200.f;
 
+	// 支援型：每队固定刷 1 只，位置固定在队尾（其他队员后方）。留空则不刷。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Squad")
+	TSubclassOf<class AMJEnemy_Support> SupportClass;
+
+	// 队尾相对队首的后撤距离（厘米）
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Squad", meta = (ClampMin = "0"))
+	float SupportTailOffset = 400.f;
+
 	// 入口离玩家至少这么远才允许刷（厘米）
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Squad", meta = (ClampMin = "0"))
 	float MinSpawnDistanceFromPlayer = 3000.f;
@@ -123,4 +131,7 @@ protected:
 
 	// 收集关卡里的路线（Routes 为空时才动手）
 	void CollectRoutes();
+
+	// 队伍减员：通知队尾的支援型吹号（需求："巡逻队出现减员…吹响号角"）
+	void NotifySquadCasualty(struct FMJPatrolSquad& Squad);
 };
