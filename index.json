@@ -115,6 +115,15 @@
                                "status":  "ok"
                            },
                            {
+                               "id":  "INPUT-03",
+                               "doc":  "docs/Agent/05_角色操作定义.md §8",
+                               "designPoint":  "一个角色只走一套输入路径：RuinsMapCharacter 关闭 Enhanced Input，避免与原生按键双驱动",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/Characters/RuinsMapCharacter.cpp",
+                               "symbol":  "bUseEnhancedInput = false;",
+                               "status":  "ok"
+                           },
+                           {
                                "id":  "INPUT-02",
                                "doc":  "docs/Agent/07_编辑器接线清单.md 第1步",
                                "designPoint":  "兜底输入映射的回归测试存在",

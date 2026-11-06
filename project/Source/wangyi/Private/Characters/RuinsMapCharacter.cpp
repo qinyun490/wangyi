@@ -16,6 +16,11 @@
 
 ARuinsMapCharacter::ARuinsMapCharacter()
 {
+    // 本角色自包含原生按键（SetupPlayerInputComponent 里直接 BindKey/BindAxisKey），
+    // 必须关掉 Enhanced Input 那一路，否则同一个动作会被两套输入各触发一次：
+    // 鼠标灵敏度翻倍、Tab 开了立刻又关、开火与交互重复执行。
+    bUseEnhancedInput = false;
+
     GetCapsuleComponent()->InitCapsuleSize(34.f, 88.f);
     GetCharacterMovement()->MaxStepHeight = 45.f;
     GetCharacterMovement()->JumpZVelocity = 480.f;

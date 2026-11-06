@@ -69,7 +69,7 @@ void AMyCharacter::BeginPlay()
 	GetCharacterMovement()->MaxWalkSpeed = WalkSpeed;
 
 	// 如果没有配置 InputMappingContext，自动创建并绑定默认按键
-	if (!InventoryMappingContext)
+	if (bUseEnhancedInput && !InventoryMappingContext)
 	{
 		InventoryMappingContext = NewObject<UInputMappingContext>(this, TEXT("DefaultInputMappingContext"));
 		if (InventoryMappingContext)
@@ -135,16 +135,19 @@ void AMyCharacter::BeginPlay()
 		}
 	}
 
-	// 注册映射上下文
-	if (APlayerController* PC = Cast<APlayerController>(Controller))
+	// 注册映射上下文（关掉 Enhanced Input 时整段跳过，避免与原生按键双驱动）
+	if (bUseEnhancedInput)
 	{
-		if (ULocalPlayer* LocalPlayer = PC->GetLocalPlayer())
+		if (APlayerController* PC = Cast<APlayerController>(Controller))
 		{
-			if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(LocalPlayer))
+			if (ULocalPlayer* LocalPlayer = PC->GetLocalPlayer())
 			{
-				if (InventoryMappingContext)
+				if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(LocalPlayer))
 				{
-					Subsystem->AddMappingContext(InventoryMappingContext, 0);
+					if (InventoryMappingContext)
+					{
+						Subsystem->AddMappingContext(InventoryMappingContext, 0);
+					}
 				}
 			}
 		}
@@ -154,6 +157,13 @@ void AMyCharacter::BeginPlay()
 void AMyCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
 {
 	Super::SetupPlayerInputComponent(PlayerInputComponent);
+
+	// 关掉 Enhanced Input 时直接返回：子类（ARuinsMapCharacter）用原生按键接管全部操作，
+	// 两边都绑会让同一个动作被触发两次。
+	if (!bUseEnhancedInput)
+	{
+		return;
+	}
 
 	if (UEnhancedInputComponent* EIC = Cast<UEnhancedInputComponent>(PlayerInputComponent))
 	{

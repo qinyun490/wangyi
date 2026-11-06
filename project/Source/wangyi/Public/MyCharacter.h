@@ -78,6 +78,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
 	UInputMappingContext* InventoryMappingContext = nullptr;
 
+	// 是否启用 Enhanced Input 这一路输入。
+	// ARuinsMapCharacter 走"自包含原生按键"（见其头文件说明），必须把它关掉：
+	// 否则两套输入会同时驱动同一个动作——鼠标灵敏度翻倍、Tab 开了立刻又关、
+	// 开火与交互各触发两次。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input")
+	bool bUseEnhancedInput = true;
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;

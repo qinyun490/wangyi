@@ -1,4 +1,4 @@
-// 系统：测试 / 职责：验证"没有配置输入资产时自动生成的兜底 IMC"映射正确（Axis2D 类型 + 方向修饰器 + 鼠标用 Mouse2D） / 信号：无 / 方法：RunTest / 依赖：AMyCharacter, UInputMappingContext, UInputModifierNegate, UInputModifierSwizzleAxis
+// 系统：测试 / 职责：验证输入映射——兜底 IMC 的方向修饰器与 Mouse2D 是否正确；以及 RuinsMapCharacter 是否关掉了 Enhanced Input 这一路（避免双驱动） / 信号：无 / 方法：RunTest / 依赖：AMyCharacter, ARuinsMapCharacter, UInputMappingContext, UInputModifierNegate, UInputModifierSwizzleAxis
 // 挂载场景：自动化测试，无场景
 
 #include "Misc/AutomationTest.h"
@@ -12,6 +12,7 @@
 #include "InputModifiers.h"
 #include "InputCoreTypes.h"
 #include "MyCharacter.h"
+#include "Characters/RuinsMapCharacter.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMJFallbackInputMappingTest, "Wangyi.Input.FallbackMappingContext",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -100,6 +101,37 @@ bool FMJFallbackInputMappingTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("A mapped to Move"), bFoundA);
 	TestTrue(TEXT("D mapped to Move"), bFoundD);
 	TestTrue(TEXT("Look mapped to Mouse2D"), bFoundMouse2D);
+
+	World->DestroyWorld(false);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMJRuinsMapRawInputOnlyTest, "Wangyi.Input.RuinsMapUsesRawInputOnly",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMJRuinsMapRawInputOnlyTest::RunTest(const FString& Parameters)
+{
+	const UWorld::InitializationValues Init = UWorld::InitializationValues()
+		.AllowAudioPlayback(false).CreateNavigation(false).CreateAISystem(false)
+		.ShouldSimulatePhysics(false).SetTransactional(false);
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Init);
+	if (!TestNotNull(TEXT("World"), World)) return false;
+
+	ARuinsMapCharacter* Player = World->SpawnActor<ARuinsMapCharacter>();
+	if (!TestNotNull(TEXT("RuinsMapCharacter"), Player))
+	{
+		World->DestroyWorld(false);
+		return false;
+	}
+
+	// 这个角色在 SetupPlayerInputComponent 里用原生 BindKey/BindAxisKey 接管全部操作，
+	// 必须关掉 Enhanced Input，否则同一动作会被两套输入各触发一次：
+	// 鼠标灵敏度翻倍、Tab 开了立刻又关、开火与交互重复执行。
+	TestFalse(TEXT("RuinsMapCharacter disables the Enhanced Input path"), Player->bUseEnhancedInput);
+
+	// 关掉之后就不该再建兜底 IMC（建了也只会白占内存）
+	Player->DispatchBeginPlay();
+	TestNull(TEXT("No fallback mapping context is built when Enhanced Input is off"), Player->InventoryMappingContext);
 
 	World->DestroyWorld(false);
 	return true;
