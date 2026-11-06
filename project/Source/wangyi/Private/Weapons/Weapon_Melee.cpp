@@ -1,44 +1,172 @@
-// Fill out your copyright notice in the Description page of Project Settings.
-
+// 系统：武器 / 职责：近战武器实现——前摇 → 扇形判定 → 判定帧 → 后摇 / 信号：无 / 方法：Fire, Tick, ResolveSwing / 依赖：AWeapon_Base, UWeapon_DataAsset
+// 挂载场景：怪物近战武器蓝图
 
 #include "Weapons/Weapon_Melee.h"
-#include "Weapons/Weapon_DataAsset.h"
-#include "Engine/World.h"
-#include "Engine/DamageEvents.h"
+
 #include "CollisionShape.h"
 #include "DrawDebugHelpers.h"
+#include "Engine/DamageEvents.h"
+#include "Engine/OverlapResult.h"
+#include "Engine/World.h"
+#include "Weapons/Weapon_DataAsset.h"
+
+AWeapon_Melee::AWeapon_Melee()
+{
+	PrimaryActorTick.bCanEverTick = true;
+}
 
 void AWeapon_Melee::Fire(FVector StartLocation, FVector AimDirection)
 {
 	if (!WeaponData) return;
-	// 近战没有弹药/换弹,只用冷却限制挥砍速度(RateOfFire = 每秒挥砍次数)
-	if (FireCooldownTimer < 1.0f / WeaponData->RateOfFire) return;
 
-	FireCooldownTimer = 0.0f;
+	// 挥砍中不接受新指令（前摇+判定+后摇是一整个动作，不能中途重来）
+	if (SwingPhase != EMeleeSwingPhase::Idle) return;
 
-	const FVector Start = StartLocation;
-	const FVector End = Start + AimDirection.GetSafeNormal() * WeaponData->MaxRange;
+	// 挥砍节奏由冷却限制（RateOfFire = 每秒挥砍次数）
+	if (FireCooldownTimer < 1.0f / FMath::Max(0.01f, WeaponData->RateOfFire)) return;
 
-	FHitResult Hit;
-	FCollisionQueryParams Params;
-	Params.AddIgnoredActor(this);
-	Params.AddIgnoredActor(GetOwner());
+	FireCooldownTimer = 0.f;
+	PendingDirection = AimDirection.GetSafeNormal();
+	PendingOrigin = StartLocation;
+	SwingPhase = EMeleeSwingPhase::Windup;
+	PhaseTimer = 0.f;
+}
 
-	// 球体扫掠:给近战一个"挥砍扇形"的宽度,比单条射线更好命中
-	FCollisionShape SweepShape = FCollisionShape::MakeSphere(WeaponData->MeleeRadius);
+void AWeapon_Melee::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);   // 累加 FireCooldownTimer
 
-	if (GetWorld()->SweepSingleByChannel(Hit, Start, End, FQuat::Identity, ECollisionChannel::ECC_Pawn, SweepShape, Params))
+	if (!WeaponData || SwingPhase == EMeleeSwingPhase::Idle)
 	{
-		if (AActor* HitActor = Hit.GetActor())
+		return;
+	}
+
+	PhaseTimer += DeltaTime;
+
+	switch (SwingPhase)
+	{
+	case EMeleeSwingPhase::Windup:
+		// 前摇结束才真正判定：这就是"有前摇"的意义——判定不生效，对方来得及躲
+		if (PhaseTimer >= WeaponData->MeleeWindupTime)
 		{
-			HitActor->TakeDamage(WeaponData->Damage, FDamageEvent(), GetShooterController(), this);
+			ResolveSwing();
+			SwingPhase = EMeleeSwingPhase::Strike;
+			PhaseTimer = 0.f;
+		}
+		break;
+
+	case EMeleeSwingPhase::Strike:
+		if (PhaseTimer >= StrikeDuration)
+		{
+			SwingPhase = EMeleeSwingPhase::Recovery;
+			PhaseTimer = 0.f;
+		}
+		break;
+
+	case EMeleeSwingPhase::Recovery:
+		if (PhaseTimer >= WeaponData->MeleeRecoveryTime)
+		{
+			SwingPhase = EMeleeSwingPhase::Idle;
+			PhaseTimer = 0.f;
+		}
+		break;
+
+	default:
+		break;
+	}
+}
+
+bool AWeapon_Melee::TraceBestPart(UWorld* World, const FVector& Origin, AActor* Target, const FCollisionQueryParams& Params, FHitResult& OutHit) const
+{
+	// 按目标包围盒从高到低采样：最高的采样点对应头部，最低的对应腿。
+	// 先命中的那条就是这一刀实际砍到的部位。
+	const FBox Bounds = Target->GetComponentsBoundingBox(true);
+	const float TopZ = Bounds.Max.Z;
+	const float BottomZ = Bounds.Min.Z;
+	const float CenterXY_X = Target->GetActorLocation().X;
+	const float CenterXY_Y = Target->GetActorLocation().Y;
+
+	const int32 LayerCount = FMath::Max(1, ArcSampleLayers);
+	const float Margin = (TopZ - BottomZ) * 0.12f;
+
+	for (int32 Layer = 0; Layer < LayerCount; ++Layer)
+	{
+		const float Alpha = (LayerCount == 1) ? 0.5f : static_cast<float>(Layer) / static_cast<float>(LayerCount - 1);
+		const float SampleZ = FMath::Lerp(TopZ - Margin, BottomZ + Margin, Alpha);
+		const FVector SamplePoint(CenterXY_X, CenterXY_Y, SampleZ);
+
+		FHitResult Hit;
+		if (World->LineTraceSingleByChannel(Hit, Origin, SamplePoint, ECollisionChannel::ECC_Pawn, Params))
+		{
+			if (Hit.GetActor() == Target)
+			{
+				OutHit = Hit;
+				return true;
+			}
 		}
 	}
 
-	DrawDebugLine(GetWorld(), Start, End, FColor::Green, false, 0.5f);
+	return false;
 }
 
-void AWeapon_Melee::SFire(FVector StartLocation, FVector AimDirection)
+void AWeapon_Melee::ResolveSwing()
 {
-	
+	UWorld* World = GetWorld();
+	if (!World || !WeaponData) return;
+
+	AActor* Holder = GetOwner();
+	const FVector Origin = Holder ? Holder->GetActorLocation() : PendingOrigin;
+
+	// 只取水平方向：挥砍不该因为抬头/低头而打不到人
+	FVector Forward = PendingDirection;
+	Forward.Z = 0.f;
+	if (Forward.IsNearlyZero())
+	{
+		Forward = Holder ? Holder->GetActorForwardVector() : FVector::ForwardVector;
+		Forward.Z = 0.f;
+	}
+	Forward = Forward.GetSafeNormal();
+
+	const float HalfAngleCos = FMath::Cos(FMath::DegreesToRadians(FMath::Clamp(WeaponData->MeleeArcHalfAngle, 1.f, 180.f)));
+	const float Reach = FMath::Max(50.f, WeaponData->MaxRange);
+
+	FCollisionQueryParams Params;
+	Params.AddIgnoredActor(this);
+	if (Holder) Params.AddIgnoredActor(Holder);
+
+	// 候选：挥砍距离内的所有 Pawn
+	TArray<FOverlapResult> Overlaps;
+	const FCollisionShape ReachShape = FCollisionShape::MakeSphere(Reach);
+	World->OverlapMultiByChannel(Overlaps, Origin, FQuat::Identity, ECollisionChannel::ECC_Pawn, ReachShape, Params);
+
+	for (const FOverlapResult& Overlap : Overlaps)
+	{
+		AActor* Target = Overlap.GetActor();
+		if (!Target || Target == Holder) continue;
+
+		// 扇形过滤：目标必须在挥砍方向的半角之内
+		FVector ToTarget = Target->GetActorLocation() - Origin;
+		ToTarget.Z = 0.f;
+		if (ToTarget.IsNearlyZero()) continue;
+		if (FVector::DotProduct(Forward, ToTarget.GetSafeNormal()) < HalfAngleCos) continue;
+
+		// 部位判定：先命中的采样层决定打到哪里（头/躯干/腿）
+		FHitResult BestHit;
+		if (!TraceBestPart(World, Origin, Target, Params, BestHit))
+		{
+			continue;
+		}
+
+		// 用点伤害把命中信息传给受击方：怪物的护甲/部位判定就靠这个 HitInfo
+		FPointDamageEvent DamageEvent(WeaponData->Damage, BestHit, Forward, nullptr);
+		Target->TakeDamage(WeaponData->Damage, DamageEvent, GetShooterController(), this);
+	}
+
+#if ENABLE_DRAW_DEBUG
+	// 画出扇形，方便在关卡里调角度和距离
+	const FVector Left = Forward.RotateAngleAxis(WeaponData->MeleeArcHalfAngle, FVector::UpVector) * Reach;
+	const FVector Right = Forward.RotateAngleAxis(-WeaponData->MeleeArcHalfAngle, FVector::UpVector) * Reach;
+	DrawDebugLine(World, Origin, Origin + Left, FColor::Orange, false, 0.4f, 0, 1.5f);
+	DrawDebugLine(World, Origin, Origin + Right, FColor::Orange, false, 0.4f, 0, 1.5f);
+#endif
 }

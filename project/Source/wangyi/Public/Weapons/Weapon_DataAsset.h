@@ -87,6 +87,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Weapon", meta = (DisplayName = "近战扇形半角", ClampMin = 1, ClampMax = 180))
 	float MeleeArcHalfAngle = 60.0f;
 
+	/** 近战:后摇时长(秒),判定生效后到能再次行动之间的僵直 */
+	UPROPERTY(EditAnywhere, Category = "Weapon", meta = (DisplayName = "近战后摇", ClampMin = 0))
+	float MeleeRecoveryTime = 0.5f;
+
 	/** 购买价格(经济系统) */
 	UPROPERTY(EditAnywhere, Category = "Weapon", meta = (DisplayName = "购买价格", ClampMin = 0))
 	int32 Price = 0;
