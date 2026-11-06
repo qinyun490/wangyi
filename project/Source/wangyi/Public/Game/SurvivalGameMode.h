@@ -57,6 +57,15 @@ public:
  // 它会在运行时造武器数据（不入库），所以不依赖编辑器里手工建的资产。
  UFUNCTION(Exec, BlueprintCallable, Category="Demo")
  void MJDemoShowcase();
+
+ // ==== 模型对位：在 PIE 控制台里现场调主角/武器的相对变换 ====
+ // 用法：MJMeshTune Z=-88 Yaw=-90          只调主角
+ //       MJMeshTune WZ=-20 WYaw=0 WScale=0.5   只调武器
+ //       MJMeshTune                        不带参数=只打印当前值
+ // 为什么做成命令：轴心偏移和朝向是模型自己的属性，只能看着调，
+ // 写成控制台命令就不用每试一组数字就重编译一次。
+ UFUNCTION(Exec, BlueprintCallable, Category="Demo")
+ void MJMeshTune();
  UFUNCTION(BlueprintPure, Category="Config") float GetRoundDuration() const { return ConfigData ? ConfigData->RoundDuration : 360.f; }
  UFUNCTION(BlueprintPure, Category="Config") float GetExitOpenTime() const { return ConfigData ? ConfigData->ExitOpenTime : 120.f; }
  UFUNCTION(BlueprintPure, Category="Config") float GetExtractionDuration() const { return ConfigData ? ConfigData->ExtractionDuration : 8.f; }

@@ -343,6 +343,68 @@ void ASurvivalGameMode::MJDemoShowcase()
 	UE_LOG(LogTemp, Display, TEXT("[MJDemo] 打死巡逻队里的一只怪，队尾的支援型会延迟 1 秒吹号，附近怪会一起冲过来"));
 }
 
+void ASurvivalGameMode::MJMeshTune()
+{
+	ACombatCharacter* Player = GetRunPlayer();
+	if (!Player)
+	{
+		if (APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
+		{
+			Player = Cast<ACombatCharacter>(PC->GetPawn());
+		}
+	}
+	if (!Player)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[MJMeshTune] 找不到玩家角色：先按 Play 再敲这条命令"));
+		return;
+	}
+
+	const TCHAR* Cmd = FCommandLine::Get();
+
+	// 主角 Mesh
+	if (USkeletalMeshComponent* Mesh = Player->GetMesh())
+	{
+		FVector Loc = Mesh->GetRelativeLocation();
+		FRotator Rot = Mesh->GetRelativeRotation();
+
+		float Z = 0.f, Yaw = 0.f;
+		if (FParse::Value(Cmd, TEXT("Z="), Z))     Loc.Z = Z;
+		if (FParse::Value(Cmd, TEXT("Yaw="), Yaw)) Rot.Yaw = Yaw;
+		Mesh->SetRelativeLocationAndRotation(Loc, Rot);
+
+		UE_LOG(LogTemp, Display, TEXT("[MJMeshTune] 主角 Mesh：Z=%.1f  Yaw=%.1f  （另有 X=%.1f Y=%.1f Pitch=%.1f Roll=%.1f）"),
+			Loc.Z, Rot.Yaw, Loc.X, Loc.Y, Rot.Pitch, Rot.Roll);
+	}
+
+	// 武器 Mesh
+	if (AWeapon_Base* Weapon = Player->CurrentWeapon)
+	{
+		if (UStaticMeshComponent* WeaponMesh = Weapon->WeaponMesh)
+		{
+			FVector Loc = WeaponMesh->GetRelativeLocation();
+			FRotator Rot = WeaponMesh->GetRelativeRotation();
+			FVector Scale = WeaponMesh->GetRelativeScale3D();
+
+			float WZ = 0.f, WYaw = 0.f, WScale = 0.f;
+			if (FParse::Value(Cmd, TEXT("WZ="), WZ))         Loc.Z = WZ;
+			if (FParse::Value(Cmd, TEXT("WYaw="), WYaw))     Rot.Yaw = WYaw;
+			if (FParse::Value(Cmd, TEXT("WScale="), WScale) && WScale > 0.f)
+			{
+				Scale = FVector(WScale);
+			}
+			WeaponMesh->SetRelativeLocationAndRotation(Loc, Rot);
+			WeaponMesh->SetRelativeScale3D(Scale);
+
+			UE_LOG(LogTemp, Display, TEXT("[MJMeshTune] 武器 Mesh：Z=%.1f Yaw=%.1f Scale=%.2f"),
+				Loc.Z, Rot.Yaw, Scale.X);
+		}
+	}
+	else
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[MJMeshTune] 玩家身上没有武器（先 MJDemoShowcase 或配 WeaponClass）"));
+	}
+}
+
 UMJGameConfigData* ASurvivalGameMode::GetConfigData() const
 {
 	if (!ConfigData)
