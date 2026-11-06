@@ -1,6 +1,8 @@
 #include "Characters/RuinsMapCharacter.h"
 
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "UObject/ConstructorHelpers.h"
 #include "Gameplay/RuinsMapDoor.h"
 #include "Gameplay/ExtractionActors.h"
 #include "Game/SurvivalGameMode.h"
@@ -43,6 +45,15 @@ ARuinsMapCharacter::ARuinsMapCharacter()
     static ConstructorHelpers::FObjectFinder<UStaticMesh> HeadMesh(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
     if (BodyMesh.Succeeded()) ExplorerBody->SetStaticMesh(BodyMesh.Object);
     if (HeadMesh.Succeeded()) ExplorerHead->SetStaticMesh(HeadMesh.Object);
+
+    // 主角骨骼模型：路径写死、一定会用到 → 引用期加载（通用规范 §6.4）。
+    // 这样不用建任何蓝图，Play 一下就是模型；资产不在时只打警告并留空，
+    // BeginPlay 里的切换逻辑会自动退回占位几何体，不会崩。
+    static ConstructorHelpers::FObjectFinder<USkeletalMesh> CharlotteMesh(TEXT("/Game/Characters/Charlotte/Charlotte.Charlotte"));
+    if (CharlotteMesh.Succeeded() && GetMesh())
+    {
+        GetMesh()->SetSkeletalMeshAsset(CharlotteMesh.Object);
+    }
 }
 
 void ARuinsMapCharacter::BeginPlay()
