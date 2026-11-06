@@ -97,7 +97,7 @@ bool FRuinsMapDoorTest::RunTest(const FString& Parameters)
         Mouse(EKeys::MouseX, 1.f);
         Mouse(EKeys::MouseY, 1.f);
         TestTrue(TEXT("Mouse X reaches controller yaw"), FMath::IsNearlyEqual(Controller->RotationInput.Yaw, 1.f));
-        TestTrue(TEXT("Mouse Y is not double-inverted by legacy settings"), FMath::IsNearlyEqual(Controller->RotationInput.Pitch, -1.f));
+        TestTrue(TEXT("Mouse Y is not double-inverted by legacy settings"), FMath::IsNearlyEqual(Controller->RotationInput.Pitch, 1.f));
         Press(EKeys::Tab);
         TestTrue(TEXT("Tab opens native inventory"), Player->bInventoryOpen);
         Controller->RotationInput = FRotator::ZeroRotator;

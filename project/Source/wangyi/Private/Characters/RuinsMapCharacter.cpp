@@ -103,7 +103,9 @@ void ARuinsMapCharacter::Tick(float DeltaSeconds)
 }
 
 void ARuinsMapCharacter::MouseYaw(float Value) { if (CanControl() && !bInventoryOpen) AddControllerYawInput(Value * MouseSensitivity); }
-void ARuinsMapCharacter::MousePitch(float Value) { if (CanControl() && !bInventoryOpen) AddControllerPitchInput(-Value * MouseSensitivity); }
+// UE 的 MouseY 轴已经是"鼠标上滑为正"：引擎 SceneViewport 里 MouseDelta.Y -= CursorDelta.Y
+// 把屏幕坐标（Y 向下为正）取反过一次，所以这里必须直接透传，再取反就变成"上滑却往下看"。
+void ARuinsMapCharacter::MousePitch(float Value) { if (CanControl() && !bInventoryOpen) AddControllerPitchInput(Value * MouseSensitivity); }
 void ARuinsMapCharacter::MapJump() { if (CanControl() && !bInventoryOpen) Jump(); }
 void ARuinsMapCharacter::MapStopJump() { StopJumping(); }
 void ARuinsMapCharacter::MapFire() { if (CanControl()) FirePressed(); }

@@ -95,6 +95,15 @@
                                "checkTarget":  "project/Source/wangyi/Private/Editor/MJCreateAIAssetsCommandlet.cpp",
                                "symbol":  "MJCreateAIAssets",
                                "status":  "ok"
+                           },
+                           {
+                               "id":  "CAM-01",
+                               "doc":  "docs/Agent/05_角色操作定义.md §3",
+                               "designPoint":  "第三人称相机：鼠标上滑视角上抬（不得反转）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/Characters/RuinsMapCharacter.cpp",
+                               "symbol":  "AddControllerPitchInput(Value * MouseSensitivity)",
+                               "status":  "ok"
                            }
                        ],
     "openQuestions":  [
