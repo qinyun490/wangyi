@@ -55,7 +55,8 @@ function Test-SymbolsExist([string[]]$symbols, [string]$searchPath) {
 
 function Test-HeaderContract([string]$filePath) {
     if (!(Test-Path $filePath)) { return $false }
-    $content = Get-Content -Path $filePath -TotalCount 30 -ErrorAction SilentlyContinue
+    # 必须显式指定 UTF8：源码是无 BOM 的 UTF-8，PowerShell 5.1 默认按 ANSI 读会把中文关键词读成乱码
+    $content = Get-Content -Path $filePath -TotalCount 30 -Encoding UTF8 -ErrorAction SilentlyContinue
     if (-not $content) { return $false }
     $header = $content -join "`n"
     $keywords = @("系统", "职责", "信号", "方法", "依赖")

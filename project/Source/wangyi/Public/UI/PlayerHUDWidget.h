@@ -1,5 +1,5 @@
-// Fill out your copyright notice in the Description page of Project Settings.
-
+// 系统：UI / 职责：玩家 HUD，显示生命条、弹药、击杀数与死亡数 / 信号：无 / 方法：UpdateHealth, UpdateAmmo, UpdateKills, UpdateDeath / 依赖：UUserWidget, UProgressBar, UTextBlock
+// 挂载场景：玩家 HUD Widget（WBP 子类里放同名控件）
 #pragma once
 
 #include "CoreMinimal.h"

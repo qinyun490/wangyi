@@ -1,7 +1,5 @@
-// 背包面板基类：负责渲染物品 + 处理拖拽落点(移动/交换/堆叠/丢弃)
-// 蓝图子类只需：放一个 CanvasPanel(命名 ItemCanvas)、一个高亮 Image(命名 Highlight)，
-// 然后在合适时机调 Refresh()。
-
+// 系统：UI / 职责：背包面板基类，渲染物品格并处理拖拽落点（移动/交换/堆叠/丢弃），布局由蓝图子类提供 / 信号：OnItemDiscarded / 方法：Refresh, CreateItemWidget, PlaceInCanvas, ShowHighlight, ClearHighlight, HitTestSlot, HitTestGrid, InDiscard / 依赖：UUserWidget, UInventoryComponent, UInventoryItemWidget, UItemDragDropOperation
+// 挂载场景：背包面板 Widget（蓝图子类放 CanvasPanel 命名 ItemCanvas、Image 命名 Highlight，然后调 Refresh()）
 #pragma once
 
 #include "CoreMinimal.h"

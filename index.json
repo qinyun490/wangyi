@@ -1,405 +1,115 @@
 {
-  "project": {
-    "name": "wangyi",
-    "engine": "UE5.7",
-    "language": "C++",
-    "root": "project/"
-  },
-  "designBindings": [],
-  "openQuestions": [],
-  "redlines": [],
-  "codeRules": {},
-  "debtFiles": [
-    {
-      "path": "project/Source/wangyi/Public/Systems/MJGameInstance.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Systems/MJSaveGame.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Systems/MJSaveSystem.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Systems/MJFogSystem.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Systems/MJTideSystem.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Systems/MJExtractionSystem.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Systems/MJEventSystem.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Components/MJAttributeComponent.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Components/MJHealthComponent.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Components/MJCombatComponent.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Components/MJInteractionComponent.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Interaction/IInteractableInterface.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Data/UChestData.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Data/UEnemyData.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Data/UBoonData.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Data/URelicData.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Data/DefaultDataTableBuilder.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/MyCharacter.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Characters/CombatCharacter.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Characters/CombatPlayerCharacter.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Characters/MatchSpectatorPawn.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Characters/RuinsMapCharacter.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Game/LoadGameModeBase.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Game/LobbyGameState.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Game/MatchGameMode.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Game/RuinsMapGameMode.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Game/SurvivalGameMode.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Game/SurvivalGameState.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Game/TeamMatchGameMode.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Game/TeamMatchGameState.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Gameplay/ExtractionActors.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Gameplay/RuinsMapDoor.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Gameplay/Target.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Items/ItemPickup.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Inventory/InventoryComponent.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Inventory/ItemTypes.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Weapons/Weapon_Base.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Weapons/Weapon_DataAsset.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Weapons/Weapon_Melee.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Weapons/Weapon_Projectile.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Weapons/Weapon_Shooting.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Weapons/Weapon_Shotgun.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Weapons/Weapon_Throwable.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/AI/AIDataAsset.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/AI/BTDecorator_HasEnemy.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/AI/BTDecorator_HasLastLocation.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/AI/BTTaskNode_Fire.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/AI/BTTaskNode_Look.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/AI/BTTaskNode_Move.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/AI/BTTaskNode_MoveToLast.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/AI/BTTaskNode_Patrol.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/AI/EnemyAIController.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/AI/EnemyCharacter.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/UI/EnemyHealthWidget.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/UI/InventoryItemWidget.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/UI/InventoryPanelWidget.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/UI/ItemDragDropOperation.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/UI/PlayerHUDWidget.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/UI/RoomMenuWidget.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/UI/RoomPageWidget.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/UI/RoomSlotWidget.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/UI/RuinsMapHUD.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Player/MatchPlayerController.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Player/MatchPlayerState.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    },
-    {
-      "path": "project/Source/wangyi/Public/Systems/MJGameConfigData.h",
-      "rule": "§5.1 文件头契约块",
-      "reason": "文件头无契约注释",
-      "priority": "中"
-    }
-  ],
-  "allowFiles": []
+    "project":  {
+                    "name":  "wangyi",
+                    "engine":  "UE5.7",
+                    "language":  "C++",
+                    "root":  "project/"
+                },
+    "designBindings":  [
+                           {
+                               "id":  "AI-01",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.6",
+                               "designPoint":  "行为树资产 BT_MJEnemy（巡逻→警戒→追击→攻击 四段结构）",
+                               "checkType":  "has",
+                               "checkTarget":  "project/Content/AI/BT_MJEnemy.uasset",
+                               "symbol":  "",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "AI-02",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.6",
+                               "designPoint":  "黑板资产 BB_MJEnemy（TargetActor/HasTarget/LastKnownLocation/HasLastKnownLocation）",
+                               "checkType":  "has",
+                               "checkTarget":  "project/Content/AI/BB_MJEnemy.uasset",
+                               "symbol":  "",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "AI-03",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.6",
+                               "designPoint":  "巡逻任务节点",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Public/AI/BTTaskNode_Patrol.h",
+                               "symbol":  "UBTTaskNode_Patrol",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "AI-04",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.6",
+                               "designPoint":  "追击任务节点",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Public/AI/BTTaskNode_Move.h",
+                               "symbol":  "UBTTaskNode_Move",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "AI-05",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.6",
+                               "designPoint":  "攻击任务节点（点射）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Public/AI/BTTaskNode_Fire.h",
+                               "symbol":  "UBTTaskNode_Fire",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "AI-06",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.6",
+                               "designPoint":  "转向任务节点（瞄准）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Public/AI/BTTaskNode_Look.h",
+                               "symbol":  "UBTTaskNode_Look",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "AI-07",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.6",
+                               "designPoint":  "警戒分支装饰器（有最后已知位置）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Public/AI/BTDecorator_HasLastLocation.h",
+                               "symbol":  "UBTDecorator_HasLastLocation",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "AI-08",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.6",
+                               "designPoint":  "感知同步服务（角色状态 → 黑板）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Public/AI/BTService_MJTarget.h",
+                               "symbol":  "UBTService_MJTarget",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "AI-09",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.6",
+                               "designPoint":  "AI 控制器默认驱动 BT_MJEnemy",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/AI/EnemyAIController.cpp",
+                               "symbol":  "BT_MJEnemy",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "AI-10",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.6",
+                               "designPoint":  "AI 资产生成工具（可重复运行的编辑器命令let）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/Editor/MJCreateAIAssetsCommandlet.cpp",
+                               "symbol":  "MJCreateAIAssets",
+                               "status":  "ok"
+                           }
+                       ],
+    "openQuestions":  [
+
+                      ],
+    "redlines":  [
+
+                 ],
+    "codeRules":  {
+
+                  },
+    "debtFiles":  [
+
+                  ],
+    "allowFiles":  [
+
+                   ]
 }
