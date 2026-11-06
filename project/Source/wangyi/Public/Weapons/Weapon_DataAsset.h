@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Data/MJEnemyTypes.h"
 #include "Engine/DataAsset.h"
 #include "Weapon_DataAsset.generated.h"
 
@@ -71,6 +72,20 @@ public:
 	/** 近战:挥砍判定宽度(厘米,球体扫掠半径) */
 	UPROPERTY(EditAnywhere, Category = "Weapon", meta = (DisplayName = "近战判定半径", ClampMin = 0))
 	float MeleeRadius = 40.0f;
+
+	/** 穿甲等级(0 无 / 1 轻 / 2 中 / 3 重)。
+	 *  与怪物部位护甲比较:穿甲<护甲 打不穿(0 伤害);相等 75%;穿甲>护甲 全额。
+	 *  参考配法:弓 1 / 弩 2 / 巨弩 3 / 长剑 2 / 巨剑 3 */
+	UPROPERTY(EditAnywhere, Category = "Weapon", meta = (DisplayName = "穿甲等级"))
+	EArmorLevel PenetrationLevel = EArmorLevel::None;
+
+	/** 近战:前摇时长(秒),挥砍动作从起手到判定生效 */
+	UPROPERTY(EditAnywhere, Category = "Weapon", meta = (DisplayName = "近战前摇", ClampMin = 0))
+	float MeleeWindupTime = 0.35f;
+
+	/** 近战:扇形判定半角(度),以挥砍方向为中心的左右张角 */
+	UPROPERTY(EditAnywhere, Category = "Weapon", meta = (DisplayName = "近战扇形半角", ClampMin = 1, ClampMax = 180))
+	float MeleeArcHalfAngle = 60.0f;
 
 	/** 购买价格(经济系统) */
 	UPROPERTY(EditAnywhere, Category = "Weapon", meta = (DisplayName = "购买价格", ClampMin = 0))
