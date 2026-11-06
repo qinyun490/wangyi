@@ -21,6 +21,9 @@ AMJEnemy_Scout::AMJEnemy_Scout()
 	SightRadius = 1700.f;
 	HearingRadius = 1300.f;
 
+	// 弓箭：中距离射击
+	AttackRange = 900.f;
+
 	if (UCharacterMovementComponent* Movement = GetCharacterMovement())
 	{
 		Movement->MaxWalkSpeed = 600.f;

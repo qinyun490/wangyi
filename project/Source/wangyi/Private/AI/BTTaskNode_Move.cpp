@@ -24,8 +24,12 @@ EBTNodeResult::Type UBTTaskNode_Move::ExecuteTask(UBehaviorTreeComponent& OwnerC
 	FVector Start = AIPawn->GetActorLocation();
 	FVector End = Enemy->GetActorLocation();
 	
+	// 停在"这一型自己的攻击距离"上：近战贴脸、远程拉开。
+	// 原来写死 500，近战怪的剑只有 250 够不着，会走到跟前挥空。
+	const float StopDistance = FMath::Max(50.f, Character->GetPreferredAttackRange());
+
 	DrawDebugLine(AIPawn->GetWorld(), Start, End, FColor::Red, false, 1.0f);
-	AIController->MoveToActor(Enemy, 500.0f);
+	AIController->MoveToActor(Enemy, StopDistance);
 	
 	return EBTNodeResult::Succeeded;
 }

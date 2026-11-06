@@ -21,6 +21,9 @@ AMJEnemy_Ranged::AMJEnemy_Ranged()
 	SightRadius = 1800.f;
 	HearingRadius = 300.f;
 
+	// 远程：拉开距离打，别贴上来
+	AttackRange = 1200.f;
+
 	if (UCharacterMovementComponent* Movement = GetCharacterMovement())
 	{
 		Movement->MaxWalkSpeed = 380.f;

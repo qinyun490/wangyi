@@ -33,6 +33,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Loot")
 	int32 GoldReward = 10;
 
+	// 追击时停在离目标多远才开打。近战要贴脸、远程要拉开，所以不能写死——
+	// 行为树的移动任务（BTTaskNode_Move）读这个值，各型在构造函数里给自己的数。
+	// 写死的话近战怪会停在够不着的距离上对着空气挥砍。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AI|Combat", meta = (ClampMin = "50"))
+	float AttackRange = 500.f;
+
+	UFUNCTION(BlueprintPure, Category = "AI|Combat")
+	float GetPreferredAttackRange() const { return AttackRange; }
+
 	UPROPERTY(EditAnywhere, Category = "AI")
 	UAIDataAsset* AICharacterAsset;
 

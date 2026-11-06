@@ -24,6 +24,9 @@ AMJEnemy_Heavy::AMJEnemy_Heavy()
 	SightRadius = 300.f;
 	HearingRadius = 200.f;
 
+	// 攻击距离随变体走：近战型贴脸挥砍、远程型远远地射巨弩
+	AttackRange = bMeleeVariant ? 200.f : 1500.f;
+
 	if (UCharacterMovementComponent* Movement = GetCharacterMovement())
 	{
 		Movement->MaxWalkSpeed = 220.f;

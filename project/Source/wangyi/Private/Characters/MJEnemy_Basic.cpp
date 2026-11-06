@@ -20,6 +20,9 @@ AMJEnemy_Basic::AMJEnemy_Basic()
 	SightRadius = 600.f;
 	HearingRadius = 1200.f;
 
+	// 近战：必须贴到剑够得着的距离
+	AttackRange = 150.f;
+
 	if (UCharacterMovementComponent* Movement = GetCharacterMovement())
 	{
 		Movement->MaxWalkSpeed = 420.f;
