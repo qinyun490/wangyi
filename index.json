@@ -104,6 +104,24 @@
                                "checkTarget":  "project/Source/wangyi/Private/Characters/RuinsMapCharacter.cpp",
                                "symbol":  "AddControllerPitchInput(Value * MouseSensitivity)",
                                "status":  "ok"
+                           },
+                           {
+                               "id":  "INPUT-01",
+                               "doc":  "docs/Agent/07_编辑器接线清单.md 第1步",
+                               "designPoint":  "兜底输入映射：Move/Look 为 Axis2D，WASD 带方向修饰器，鼠标用 Mouse2D",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/MyCharacter.cpp",
+                               "symbol":  "EKeys::Mouse2D",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "INPUT-02",
+                               "doc":  "docs/Agent/07_编辑器接线清单.md 第1步",
+                               "designPoint":  "兜底输入映射的回归测试存在",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/Tests/PlayerInputMappingTests.cpp",
+                               "symbol":  "Wangyi.Input.FallbackMappingContext",
+                               "status":  "ok"
                            }
                        ],
     "openQuestions":  [

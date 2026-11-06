@@ -9,8 +9,11 @@
 #include "Math/RotationMatrix.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
-#include "InputMappingContext.h"
+#include "EnhancedActionKeyMapping.h"
+#include "InputAction.h"
 #include "InputActionValue.h"
+#include "InputMappingContext.h"
+#include "InputModifiers.h"
 #include "Inventory/InventoryComponent.h"
 #include "Gameplay/ExtractionActors.h"
 #include "EngineUtils.h"
@@ -82,13 +85,46 @@ void AMyCharacter::BeginPlay()
 			if (!InteractAction) InteractAction = NewObject<UInputAction>(this, TEXT("IA_Interact"));
 			if (!ToggleInventoryAction) ToggleInventoryAction = NewObject<UInputAction>(this, TEXT("IA_ToggleInventory"));
 
-			// 绑定默认按键
-			InventoryMappingContext->MapKey(MoveAction, EKeys::W);
-			InventoryMappingContext->MapKey(MoveAction, EKeys::S);
-			InventoryMappingContext->MapKey(MoveAction, EKeys::A);
-			InventoryMappingContext->MapKey(MoveAction, EKeys::D);
-			InventoryMappingContext->MapKey(LookAction, EKeys::MouseX);
-			InventoryMappingContext->MapKey(LookAction, EKeys::MouseY);
+			// 动作类型必须写对：Move/Look 是 Axis2D，其余是布尔。
+			// 新建的 UInputAction 默认是 Boolean，不设的话 Move/Look 取不到 FVector2D。
+			MoveAction->ValueType = EInputActionValueType::Axis2D;
+			LookAction->ValueType = EInputActionValueType::Axis2D;
+			JumpAction->ValueType = EInputActionValueType::Boolean;
+			SprintAction->ValueType = EInputActionValueType::Boolean;
+			FireAction->ValueType = EInputActionValueType::Boolean;
+			AimAction->ValueType = EInputActionValueType::Boolean;
+			ReloadAction->ValueType = EInputActionValueType::Boolean;
+			InteractAction->ValueType = EInputActionValueType::Boolean;
+			ToggleInventoryAction->ValueType = EInputActionValueType::Boolean;
+
+			// 把 1D 按键搬进 Axis2D 的对应分量：
+			//   W/S 要走 Y 分量（前后），靠 Swizzle(YXZ) 把 X 换到 Y；
+			//   S/A 要取负，靠 Negate。
+			// 不加修饰器的话，四个键会全挤在 X 分量上互相抵消，WASD 等于失效。
+			auto MapMoveKey = [this](const FKey& Key, bool bNegate, bool bToYAxis)
+			{
+				FEnhancedActionKeyMapping& Mapping = InventoryMappingContext->MapKey(MoveAction, Key);
+				if (bNegate)
+				{
+					Mapping.Modifiers.Add(NewObject<UInputModifierNegate>(InventoryMappingContext));
+				}
+				if (bToYAxis)
+				{
+					UInputModifierSwizzleAxis* Swizzle = NewObject<UInputModifierSwizzleAxis>(InventoryMappingContext);
+					Swizzle->Order = EInputAxisSwizzle::YXZ;
+					Mapping.Modifiers.Add(Swizzle);
+				}
+			};
+
+			MapMoveKey(EKeys::W, false, true);   // 前 → +Y
+			MapMoveKey(EKeys::S, true,  true);   // 后 → -Y
+			MapMoveKey(EKeys::A, true,  false);  // 左 → -X
+			MapMoveKey(EKeys::D, false, false);  // 右 → +X
+
+			// 鼠标用 Mouse2D（Mouse XY 2D-Axis）：X 给偏航、Y 给俯仰。
+			// 引擎的 MouseY 已经是"上滑为正"，所以这里不要再加 Negate，否则又变成反转。
+			InventoryMappingContext->MapKey(LookAction, EKeys::Mouse2D);
+
 			InventoryMappingContext->MapKey(JumpAction, EKeys::SpaceBar);
 			InventoryMappingContext->MapKey(SprintAction, EKeys::LeftShift);
 			InventoryMappingContext->MapKey(FireAction, EKeys::LeftMouseButton);
