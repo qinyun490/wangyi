@@ -45,6 +45,11 @@ public:
 	// 死亡：若号角已吹响，把最后已知位置播给其他怪（需求："支援型死后其他怪转去最后已知位置"）
 	virtual void Died() override;
 
+	// 无主动攻击能力：把伤害倍率压成 0。
+	// 光在数据里写 AttackDamage=0 不够——行为树的 Fire 任务会直接调武器开火，
+	// 只要蓝图给它配了武器它就会打人。压成 0 才是真的打不动。
+	virtual float GetVariantDamageMultiplier() const override { return 0.f; }
+
 protected:
 	bool bHornSounded = false;
 	float HornTimer = 0.f;
