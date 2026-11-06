@@ -18,4 +18,7 @@ public:
 	// 发现玩家后的第一发是否无视冷却立刻射出（需求："立刻发射一发箭矢然后开始装填射击"）
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Ranged")
 	bool bFireFirstShotImmediately = true;
+
+	// 发现玩家的那一帧：清掉武器冷却，让这一发立刻射出去
+	virtual void TickEnemyBehavior(float DeltaSeconds, bool bJustSpotted) override;
 };

@@ -16,6 +16,10 @@ AMJEnemy_Basic::AMJEnemy_Basic()
 	TorsoArmor = EArmorLevel::None;
 	LimbArmor = EArmorLevel::None;
 
+	// 感知：视力近、听力强——基础型是靠"听"发现玩家的
+	SightRadius = 600.f;
+	HearingRadius = 1200.f;
+
 	if (UCharacterMovementComponent* Movement = GetCharacterMovement())
 	{
 		Movement->MaxWalkSpeed = 420.f;

@@ -52,6 +52,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AI|Patrol")
 	AMJPatrolRoute* GetPatrolRoute() const { return PatrolRoute.Get(); }
 
+	// 设置视觉感知半径（子类按自己的定位调"看得多远"）
+	UFUNCTION(BlueprintCallable, Category = "AI")
+	void SetSightRadius(float NewRadius);
+
 	
 	
 	TArray<TWeakObjectPtr<AActor>> PerceivedEnemies;

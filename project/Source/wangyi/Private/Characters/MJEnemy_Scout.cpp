@@ -17,6 +17,10 @@ AMJEnemy_Scout::AMJEnemy_Scout()
 	TorsoArmor = EArmorLevel::None;
 	LimbArmor = EArmorLevel::None;
 
+	// 感知：较远视力 + 强听力
+	SightRadius = 1700.f;
+	HearingRadius = 1300.f;
+
 	if (UCharacterMovementComponent* Movement = GetCharacterMovement())
 	{
 		Movement->MaxWalkSpeed = 600.f;
@@ -36,4 +40,30 @@ bool AMJEnemy_Scout::FireSignalArrow(const FVector& TargetLocation)
 
 	OnSignalArrowFired(TargetLocation);
 	return true;
+}
+
+void AMJEnemy_Scout::TickEnemyBehavior(float DeltaSeconds, bool bJustSpotted)
+{
+	Super::TickEnemyBehavior(DeltaSeconds, bJustSpotted);
+
+	if (!bJustSpotted)
+	{
+		return;
+	}
+
+	AActor* Target = CurrentEnemy.Get();
+	if (!Target)
+	{
+		return;
+	}
+
+	// 需求："发现玩家后会朝玩家射出信号箭，吸引大范围怪物向着信号箭位置移动，
+	//        同时本身射完箭矢后快速朝玩家移动并攻击玩家"
+	FireSignalArrow(Target->GetActorLocation());
+
+	// 射完就突进：提高移速（一次性，避免反复叠加）
+	if (UCharacterMovementComponent* Movement = GetCharacterMovement())
+	{
+		Movement->MaxWalkSpeed *= ChargeSpeedMultiplier;
+	}
 }

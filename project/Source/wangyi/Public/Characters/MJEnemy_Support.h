@@ -42,6 +42,9 @@ public:
 	// 无主动攻击能力：重写武器开火入口，永远不开火
 	virtual void Tick(float DeltaTime) override;
 
+	// 死亡：若号角已吹响，把最后已知位置播给其他怪（需求："支援型死后其他怪转去最后已知位置"）
+	virtual void Died() override;
+
 protected:
 	bool bHornSounded = false;
 	float HornTimer = 0.f;

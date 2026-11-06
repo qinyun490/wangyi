@@ -4,6 +4,7 @@
 #include "Characters/MJEnemy_Ranged.h"
 
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Weapons/Weapon_Base.h"
 
 AMJEnemy_Ranged::AMJEnemy_Ranged()
 {
@@ -16,8 +17,27 @@ AMJEnemy_Ranged::AMJEnemy_Ranged()
 	TorsoArmor = EArmorLevel::Light;
 	LimbArmor = EArmorLevel::None;
 
+	// 感知：视力很远、听力差
+	SightRadius = 1800.f;
+	HearingRadius = 300.f;
+
 	if (UCharacterMovementComponent* Movement = GetCharacterMovement())
 	{
 		Movement->MaxWalkSpeed = 380.f;
+	}
+}
+
+void AMJEnemy_Ranged::TickEnemyBehavior(float DeltaSeconds, bool bJustSpotted)
+{
+	Super::TickEnemyBehavior(DeltaSeconds, bJustSpotted);
+
+	// 需求："发现玩家后会立刻发射一发箭矢然后开始装填射击"
+	// 做法是让这一发无视射速冷却；之后的节奏照旧由武器的装填/射速控制。
+	if (bJustSpotted && bFireFirstShotImmediately)
+	{
+		if (AWeapon_Base* Weapon = GetCurrentWeapon())
+		{
+			Weapon->ReadyNextShotImmediately();
+		}
 	}
 }

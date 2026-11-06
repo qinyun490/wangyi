@@ -158,8 +158,9 @@ void AWeapon_Melee::ResolveSwing()
 		}
 
 		// 用点伤害把命中信息传给受击方：怪物的护甲/部位判定就靠这个 HitInfo
-		FPointDamageEvent DamageEvent(WeaponData->Damage, BestHit, Forward, nullptr);
-		Target->TakeDamage(WeaponData->Damage, DamageEvent, GetShooterController(), this);
+		const float FinalDamage = WeaponData->Damage * DamageMultiplier;
+		FPointDamageEvent DamageEvent(FinalDamage, BestHit, Forward, nullptr);
+		Target->TakeDamage(FinalDamage, DamageEvent, GetShooterController(), this);
 	}
 
 #if ENABLE_DRAW_DEBUG

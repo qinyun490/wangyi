@@ -138,6 +138,22 @@ void AEnemyCharacter::AssignPatrolRoute(AMJPatrolRoute* InRoute)
 	PatrolRoute = InRoute;
 }
 
+void AEnemyCharacter::SetSightRadius(float NewRadius)
+{
+	if (!SightConfig) return;
+
+	SightConfig->SightRadius = FMath::Max(0.f, NewRadius);
+
+	// 失去目标的距离必须比发现距离大，否则怪会在边界上反复进出战斗
+	SightConfig->LoseSightRadius = FMath::Max(SightConfig->LoseSightRadius, SightConfig->SightRadius + 400.f);
+
+	// 改完要通知感知组件重建，否则新半径不生效
+	if (AIPerceptionComponent)
+	{
+		AIPerceptionComponent->RequestStimuliListenerUpdate();
+	}
+}
+
 void AEnemyCharacter::UpdateCurrentEnemy()
 {
 	if (CurrentEnemy.IsValid() && PerceivedEnemies.Contains(CurrentEnemy)) return;

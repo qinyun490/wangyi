@@ -20,6 +20,10 @@ AMJEnemy_Heavy::AMJEnemy_Heavy()
 	TorsoArmor = EArmorLevel::Heavy;
 	LimbArmor = EArmorLevel::Medium;
 
+	// 感知：视力与听力都极差——所以它只能靠同伴发现玩家后同步仇恨才动
+	SightRadius = 300.f;
+	HearingRadius = 200.f;
+
 	if (UCharacterMovementComponent* Movement = GetCharacterMovement())
 	{
 		Movement->MaxWalkSpeed = 220.f;
@@ -46,4 +50,10 @@ void AMJEnemy_Heavy::OnAllySpottedPlayer(AActor* Player, const FVector& PlayerLo
 	CurrentEnemy = Player;
 	LastLocation = PlayerLocation;
 	bHasLastLocation = true;
+}
+
+float AMJEnemy_Heavy::GetVariantDamageMultiplier() const
+{
+	// 需求："近战型拿着长剑，会使用挥砍造成巨量伤害；远程型拿着巨弩，会发射造成巨量伤害的弩箭"
+	return bMeleeVariant ? MeleeDamageMultiplier : RangedDamageMultiplier;
 }

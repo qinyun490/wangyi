@@ -21,6 +21,16 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Weapon")
 	UWeapon_DataAsset* WeaponData;
 
+	// 持有者造成的伤害倍率。强力型的"巨量伤害"用它实现——
+	// 直接改 WeaponData 会影响所有持有同一份资产的怪，所以倍率放在武器实例上。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weapon", meta = (ClampMin = "0"))
+	float DamageMultiplier = 1.0f;
+
+	// 让下一发无视冷却。远程型的"发现玩家立刻射一发"用它，
+	// 不必去动射速配置（FireCooldownTimer 语义是"距上次开火过了多久"，设大即视为已就绪）。
+	UFUNCTION(BlueprintCallable, Category = "Weapon")
+	void ReadyNextShotImmediately() { FireCooldownTimer = 1.0e9f; }
+
 	// 攻击/使用:由具体武器类实现(单发/霰弹/近战/投掷)。
 	// 注意:UE 反射不允许 UCLASS 里有纯虚函数(= 0),用 PURE_VIRTUAL 达到"抽象"效果。
 	virtual void Fire(FVector StartLocation, FVector AimDirection) PURE_VIRTUAL(AWeapon_Base::Fire, );

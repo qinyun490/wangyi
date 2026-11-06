@@ -72,6 +72,34 @@ void AMJEnemyBase::BeginPlay()
 {
 	Super::BeginPlay();
 	ApplyEnemyData();
+	ApplyPerception();
+
+	// 变体伤害倍率放在武器就绪之后设，避免被基类 BeginPlay 里的武器生成覆盖。
+	// 强力型的"巨量伤害"就走这里，而不是去改共享的 WeaponData。
+	if (CurrentWeapon)
+	{
+		CurrentWeapon->DamageMultiplier = GetVariantDamageMultiplier();
+	}
+}
+
+void AMJEnemyBase::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+
+	// 发现玩家的那一帧做一次性行为（远程型首发即射、侦察型射信号箭）
+	const bool bNowHasTarget = CurrentEnemy.IsValid();
+	const bool bJustSpotted = bNowHasTarget && !bHasSpottedPlayer;
+	if (bJustSpotted)
+	{
+		bHasSpottedPlayer = true;
+	}
+
+	TickEnemyBehavior(DeltaTime, bJustSpotted);
+}
+
+void AMJEnemyBase::TickEnemyBehavior(float DeltaSeconds, bool bJustSpotted)
+{
+	// 基类没有额外行为，交给子类覆写
 }
 
 EEnemyRole AMJEnemyBase::GetRole() const
@@ -105,6 +133,16 @@ void AMJEnemyBase::ApplyEnemyData()
 	HeadArmor = EnemyData->HeadArmor;
 	TorsoArmor = EnemyData->TorsoArmor;
 	LimbArmor = EnemyData->LimbArmor;
+
+	// 感知：视力/听力分开，同样由资产覆盖角色默认值
+	SightRadius = EnemyData->SightRadius;
+	HearingRadius = EnemyData->HearingRadius;
+}
+
+void AMJEnemyBase::ApplyPerception()
+{
+	// 把角色的视力距离写进感知组件，各型的"看得远/看得近"才真正生效
+	SetSightRadius(SightRadius);
 }
 
 EArmorLevel AMJEnemyBase::GetArmorForPart(EHitPart Part) const

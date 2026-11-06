@@ -17,6 +17,10 @@ AMJEnemy_Support::AMJEnemy_Support()
 	TorsoArmor = EArmorLevel::None;
 	LimbArmor = EArmorLevel::None;
 
+	// 感知：视力与听力都很强——它得先看见玩家，号角才共享得出位置
+	SightRadius = 2000.f;
+	HearingRadius = 1600.f;
+
 	// 无主动攻击能力：伤害走数据资产（EnemyData->AttackDamage = 0），角色本身不持有该字段
 
 	if (UCharacterMovementComponent* Movement = GetCharacterMovement())
@@ -75,4 +79,23 @@ void AMJEnemy_Support::Tick(float DeltaTime)
 	}
 
 	OnHornSounded();
+}
+
+void AMJEnemy_Support::Died()
+{
+	// 需求："如果号角吹响后支援型怪死亡，则其他怪会向着最后发现玩家所在位置移动/射击"
+	// 只播"地点"、不给仇恨：其他怪是去那个点查，而不是隔着墙一直锁定玩家。
+	// 没吹过号就死了的话，其他怪本来也没拿到位置，不用播。
+	if (bHornSounded && bHasLastLocation)
+	{
+		if (UWorld* World = GetWorld())
+		{
+			if (UMJEnemyIntelSubsystem* Intel = World->GetSubsystem<UMJEnemyIntelSubsystem>())
+			{
+				Intel->LureToLocation(this, LastLocation, HornRadius);
+			}
+		}
+	}
+
+	Super::Died();
 }

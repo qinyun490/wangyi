@@ -77,8 +77,9 @@ void AWeapon_Shooting::Fire(FVector StartLocation, FVector AimDirection)
 		{
 			// 用点伤害把命中信息（命中组件、命中点）一起传过去：
 			// 怪物要按"打中哪个部位"结算护甲，没有 HitInfo 就只能一律算躯干。
-			FPointDamageEvent DamageEvent(WeaponData->Damage, Hit, SpreadDirection, nullptr);
-			HitActor->TakeDamage(WeaponData->Damage, DamageEvent, GetShooterController(), this);
+			const float FinalDamage = WeaponData->Damage * DamageMultiplier;
+			FPointDamageEvent DamageEvent(FinalDamage, Hit, SpreadDirection, nullptr);
+			HitActor->TakeDamage(FinalDamage, DamageEvent, GetShooterController(), this);
 		}
 	}
 

@@ -30,4 +30,7 @@ public:
 	// 事件：信号箭落地（蓝图接表现，同时由仇恨系统广播吸引）
 	UFUNCTION(BlueprintImplementableEvent, Category = "Enemy|Scout")
 	void OnSignalArrowFired(const FVector& ImpactLocation);
+
+	// 发现玩家的那一帧：先射信号箭，再加速突进
+	virtual void TickEnemyBehavior(float DeltaSeconds, bool bJustSpotted) override;
 };

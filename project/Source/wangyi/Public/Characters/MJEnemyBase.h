@@ -42,6 +42,20 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Enemy|Body")
 	UStaticMeshComponent* LimbPart;
 
+	// 是否已经发现过玩家。用于"发现玩家后"的一次性行为（远程型首发即射、侦察型射信号箭）
+	UPROPERTY(BlueprintReadOnly, Category = "Enemy")
+	bool bHasSpottedPlayer = false;
+
+	// 子类行为钩子：每帧调用，bJustSpotted = 这一帧刚刚发现玩家
+	virtual void TickEnemyBehavior(float DeltaSeconds, bool bJustSpotted);
+
+	// 取当前武器（可能为空）
+	UFUNCTION(BlueprintPure, Category = "Enemy")
+	class AWeapon_Base* GetCurrentWeapon() const { return CurrentWeapon; }
+
+	// 变体伤害倍率：强力型的近战/远程"巨量伤害"覆写它，避免改共享的武器数据资产
+	virtual float GetVariantDamageMultiplier() const { return 1.0f; }
+
 	// 受击入口：解析部位与护甲后交给基类扣血。打不穿直接返回 0（不触发受伤）
 	virtual float TakeDamage(float DamageAmount, FDamageEvent const& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
 
@@ -56,6 +70,10 @@ public:
 	// 把数据资产套到角色上（血量/移速/掉落/武器/感知）
 	UFUNCTION(BlueprintCallable, Category = "Enemy")
 	void ApplyEnemyData();
+
+	// 把角色的视力距离写进感知组件
+	UFUNCTION(BlueprintCallable, Category = "Enemy")
+	void ApplyPerception();
 
 	// 当前这一型的定位
 	UFUNCTION(BlueprintPure, Category = "Enemy")
@@ -77,6 +95,14 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Enemy|Armor")
 	EArmorLevel GetArmorForPart(EHitPart Part) const;
 
+	// ==== 感知（视力与听力分开）====
+	// 和护甲一样放在角色上：子类构造函数即可自带数值，零资产也能跑；填了 EnemyData 则由资产覆盖。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Perception", meta = (ClampMin = "0"))
+	float SightRadius = 800.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Perception", meta = (ClampMin = "0"))
+	float HearingRadius = 800.f;
+
 	// 最近一次受击的部位与结算明细（供 HUD/调试显示"弹开了"）
 	UPROPERTY(BlueprintReadOnly, Category = "Enemy|Body")
 	EHitPart LastHitPart = EHitPart::Torso;
@@ -90,6 +116,7 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaTime) override;
 
 	// 造一个部位碰撞体（占位几何体 + 标签 + 位置/尺寸）
 	void SetupBodyPart(UStaticMeshComponent* Part, const TCHAR* MeshPath, const TCHAR* Tag, const FVector& RelativeLocation, const FVector& RelativeScale);

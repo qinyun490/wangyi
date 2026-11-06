@@ -34,4 +34,7 @@ public:
 	// 远程型的弩箭伤害倍率（需求："发射造成巨量伤害的弩箭"）
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Heavy", meta = (ClampMin = "1"))
 	float RangedDamageMultiplier = 3.0f;
+
+	// 近战型给长剑倍率、远程型给巨弩倍率（倍率设在武器实例上，不动共享的数据资产）
+	virtual float GetVariantDamageMultiplier() const override;
 };
