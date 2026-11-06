@@ -4,6 +4,7 @@
 #include "Characters/MJEnemy_Heavy.h"
 
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Systems/MJEnemyIntelSubsystem.h"
 
 AMJEnemy_Heavy::AMJEnemy_Heavy()
 {
@@ -32,7 +33,16 @@ void AMJEnemy_Heavy::OnAllySpottedPlayer(AActor* Player, const FVector& PlayerLo
 		return;
 	}
 
-	// 同步仇恨：直接把这名玩家记为当前目标，并记下位置供警戒分支用
+	// 同步仇恨：半径内的同伴一起进入战斗（强力型自己视听极差，全靠这一步才动）
+	if (UWorld* World = GetWorld())
+	{
+		if (UMJEnemyIntelSubsystem* Intel = World->GetSubsystem<UMJEnemyIntelSubsystem>())
+		{
+			Intel->SyncAggro(this, Player, AggroShareRadius);
+		}
+	}
+
+	// 自己也进战斗
 	CurrentEnemy = Player;
 	LastLocation = PlayerLocation;
 	bHasLastLocation = true;

@@ -4,6 +4,7 @@
 #include "Characters/MJEnemy_Scout.h"
 
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Systems/MJEnemyIntelSubsystem.h"
 
 AMJEnemy_Scout::AMJEnemy_Scout()
 {
@@ -24,8 +25,15 @@ AMJEnemy_Scout::AMJEnemy_Scout()
 
 bool AMJEnemy_Scout::FireSignalArrow(const FVector& TargetLocation)
 {
-	// 信号箭的"吸引大范围怪物"由仇恨/情报系统统一广播，
-	// 这里只负责落点与表现，避免每个子类各自实现一套吸引逻辑。
+	// 吸引大范围怪物前往落点：统一走情报系统，避免每个子类各写一套
+	if (UWorld* World = GetWorld())
+	{
+		if (UMJEnemyIntelSubsystem* Intel = World->GetSubsystem<UMJEnemyIntelSubsystem>())
+		{
+			Intel->LureToLocation(this, TargetLocation, SignalRadius);
+		}
+	}
+
 	OnSignalArrowFired(TargetLocation);
 	return true;
 }

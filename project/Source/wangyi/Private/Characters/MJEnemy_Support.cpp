@@ -4,6 +4,7 @@
 #include "Characters/MJEnemy_Support.h"
 
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Systems/MJEnemyIntelSubsystem.h"
 
 AMJEnemy_Support::AMJEnemy_Support()
 {
@@ -56,8 +57,22 @@ void AMJEnemy_Support::Tick(float DeltaTime)
 		return;
 	}
 
-	// 吹响：标记 + 交给蓝图表现。真正的"共享玩家位置"由队伍情报系统读取本标记后下发。
+	// 吹响：标记 + 下发情报 + 交给蓝图表现
 	bHornSounded = true;
 	HornCooldownTimer = HornCooldown;
+
+	// 需求口径：号角穿墙共享玩家位置，但前提是支援型自己已经掌握玩家位置。
+	// 没看见玩家的话，号角只是响了，其他怪拿不到任何位置信息。
+	if (AActor* Player = CurrentEnemy.Get())
+	{
+		if (UWorld* World = GetWorld())
+		{
+			if (UMJEnemyIntelSubsystem* Intel = World->GetSubsystem<UMJEnemyIntelSubsystem>())
+			{
+				Intel->SharePlayerPosition(this, Player, Player->GetActorLocation(), HornRadius);
+			}
+		}
+	}
+
 	OnHornSounded();
 }
