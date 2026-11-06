@@ -134,6 +134,22 @@ int32 UMJImportModelsCommandlet::Main(const FString& Params)
 		if (USkeletalMesh* Skel = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Characters/Charlotte/Charlotte.Charlotte")))
 		{
 			ReportMesh(Skel);
+
+			// 打印手部相关的骨骼名，用来确认武器该挂到哪根骨头上
+			const FReferenceSkeleton& RefSkeleton = Skel->GetRefSkeleton();
+			int32 Printed = 0;
+			for (int32 i = 0; i < RefSkeleton.GetNum() && Printed < 20; ++i)
+			{
+				const FString BoneStr = RefSkeleton.GetBoneName(i).ToString();
+				if (BoneStr.Contains(TEXT("hand"), ESearchCase::IgnoreCase)
+					|| BoneStr.Contains(TEXT("wrist"), ESearchCase::IgnoreCase)
+					|| BoneStr.Contains(TEXT("手"), ESearchCase::IgnoreCase))
+				{
+					UE_LOG(LogTemp, Display, TEXT("[MJImportModels] 手部骨骼候选: %s"), *BoneStr);
+					++Printed;
+				}
+			}
+			UE_LOG(LogTemp, Display, TEXT("[MJImportModels] 手部骨骼候选共 %d 个"), Printed);
 		}
 		if (UStaticMesh* Gun = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Weapons/FrostSniper/FrostSniper.FrostSniper")))
 		{
