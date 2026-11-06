@@ -21,6 +21,12 @@ public:
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Map") TObjectPtr<UStaticMeshComponent> ExplorerBody;
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Map") TObjectPtr<UStaticMeshComponent> ExplorerHead;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Map|Controls") float MouseSensitivity = 1.f;
+
+    // 模型对位命令（在 PIE 控制台里敲）：
+    //   MJMeshTune Z=-88 Yaw=-90
+    // 挂在 Pawn 上是因为 UE 的 exec 链里 Pawn 最可靠 —— GameMode 上那份不一定路由得到。
+    UFUNCTION(Exec, BlueprintCallable, Category="Demo")
+    void MJMeshTune();
     UPROPERTY(BlueprintReadOnly, Category="Map|Interaction") FString InteractionPrompt;
     UPROPERTY(BlueprintReadOnly, Category="Map|Interaction") FString Notice;
 
