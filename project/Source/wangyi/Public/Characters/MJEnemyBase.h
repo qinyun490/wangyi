@@ -1,0 +1,96 @@
+// 系统：AI / 职责：5 种怪物类型的共同基类——占位体（头/躯干/四肢独立碰撞体）、按部位解析护甲与伤害、从数据资产套用数值 / 信号：无 / 方法：TakeDamage, GetPartForComponent, GetPartForHit, ApplyEnemyData / 依赖：AEnemyCharacter, UEnemyData, MJEnemyTypes
+// 挂载场景：作为 AMJEnemy_Basic/Ranged/Support/Scout/Heavy 的父类；蓝图子类填 EnemyData 与武器
+#pragma once
+
+#include "CoreMinimal.h"
+#include "AI/EnemyCharacter.h"
+#include "Data/MJEnemyTypes.h"
+#include "MJEnemyBase.generated.h"
+
+class UEnemyData;
+class UStaticMeshComponent;
+
+/**
+ * 怪物基类。
+ *
+ * 部位与护甲：受击时先确定"打中哪个部位"，再用该部位的护甲等级与武器的穿甲等级结算
+ * （护甲>穿甲=0、相等=75%、护甲<穿甲=全额），最后乘部位倍率（头2.0/躯干1.0/其他0.7）。
+ *
+ * 占位体阶段用三个基础几何体当部位碰撞体（头=球、躯干=方盒、四肢=圆柱）；
+ * 美术资产到位后换成骨骼插槽 / 物理材质，判定逻辑不用改——只要组件标签仍是
+ * Part_Head / Part_Torso / Part_Limb 即可。
+ */
+UCLASS()
+class WANGYI_API AMJEnemyBase : public AEnemyCharacter
+{
+	GENERATED_BODY()
+
+public:
+	AMJEnemyBase();
+
+	// 这一型的数据资产：血量/移速/视听/各部位护甲/武器/掉落
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy")
+	UEnemyData* EnemyData;
+
+	// ==== 占位体部位（各自独立碰撞体，便于按部位判定）====
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Enemy|Body")
+	UStaticMeshComponent* HeadPart;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Enemy|Body")
+	UStaticMeshComponent* TorsoPart;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Enemy|Body")
+	UStaticMeshComponent* LimbPart;
+
+	// 受击入口：解析部位与护甲后交给基类扣血。打不穿直接返回 0（不触发受伤）
+	virtual float TakeDamage(float DamageAmount, FDamageEvent const& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
+
+	// 组件 → 部位（靠组件标签）
+	UFUNCTION(BlueprintPure, Category = "Enemy|Body")
+	EHitPart GetPartForComponent(const UPrimitiveComponent* Component) const;
+
+	// 命中结果 → 部位：优先组件标签，否则按命中点相对胶囊的高度/偏移推断
+	UFUNCTION(BlueprintPure, Category = "Enemy|Body")
+	EHitPart GetPartForHit(const FHitResult& Hit) const;
+
+	// 把数据资产套到角色上（血量/移速/掉落/武器/感知）
+	UFUNCTION(BlueprintCallable, Category = "Enemy")
+	void ApplyEnemyData();
+
+	// 当前这一型的定位
+	UFUNCTION(BlueprintPure, Category = "Enemy")
+	EEnemyRole GetRole() const;
+
+	// ==== 各部位护甲等级 ====
+	// 子类在构造函数里给自己的默认值；如果填了 EnemyData，则由数据资产覆盖（方便策划调参）。
+	// 放在角色上而不是只放数据资产里，是为了"零资产也能跑"——不依赖编辑器里手建 DataAsset。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Armor")
+	EArmorLevel HeadArmor = EArmorLevel::None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Armor")
+	EArmorLevel TorsoArmor = EArmorLevel::None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Armor")
+	EArmorLevel LimbArmor = EArmorLevel::None;
+
+	// 取某个部位的护甲等级
+	UFUNCTION(BlueprintPure, Category = "Enemy|Armor")
+	EArmorLevel GetArmorForPart(EHitPart Part) const;
+
+	// 最近一次受击的部位与结算明细（供 HUD/调试显示"弹开了"）
+	UPROPERTY(BlueprintReadOnly, Category = "Enemy|Body")
+	EHitPart LastHitPart = EHitPart::Torso;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Enemy|Body")
+	EArmorLevel LastHitArmor = EArmorLevel::None;
+
+	// 事件：这一击被护甲弹开了（伤害为 0）
+	UFUNCTION(BlueprintImplementableEvent, Category = "Enemy|Body")
+	void OnDamageDeflected(EHitPart Part, EArmorLevel Armor, const FVector& ImpactPoint);
+
+protected:
+	virtual void BeginPlay() override;
+
+	// 造一个部位碰撞体（占位几何体 + 标签 + 位置/尺寸）
+	void SetupBodyPart(UStaticMeshComponent* Part, const TCHAR* MeshPath, const TCHAR* Tag, const FVector& RelativeLocation, const FVector& RelativeScale);
+};

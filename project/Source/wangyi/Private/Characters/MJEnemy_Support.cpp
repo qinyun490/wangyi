@@ -1,0 +1,63 @@
+// 系统：AI / 职责：支援型怪物实现——延迟吹号、穿墙共享玩家位置 / 信号：OnHornSounded / 方法：RequestHorn, Tick / 依赖：AMJEnemyBase, AMJEnemyBase
+// 挂载场景：由巡逻队刷出（固定队尾）
+
+#include "Characters/MJEnemy_Support.h"
+
+#include "GameFramework/CharacterMovementComponent.h"
+
+AMJEnemy_Support::AMJEnemy_Support()
+{
+	// 支援型：血量低、不能攻击、视力与听力都强
+	MaxHealth = 50.f;
+	Health = MaxHealth;
+	GoldReward = 15;
+
+	HeadArmor = EArmorLevel::None;
+	TorsoArmor = EArmorLevel::None;
+	LimbArmor = EArmorLevel::None;
+
+	// 无主动攻击能力：伤害走数据资产（EnemyData->AttackDamage = 0），角色本身不持有该字段
+
+	if (UCharacterMovementComponent* Movement = GetCharacterMovement())
+	{
+		Movement->MaxWalkSpeed = 400.f;
+	}
+}
+
+bool AMJEnemy_Support::RequestHorn()
+{
+	if (bHornSounded && HornCooldownTimer > 0.f)
+	{
+		return false;
+	}
+
+	// 记下这次吹号的起手时间，真正吹响在 Tick 里延迟 HornDelay 秒
+	HornTimer = HornDelay;
+	return true;
+}
+
+void AMJEnemy_Support::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+
+	if (HornCooldownTimer > 0.f)
+	{
+		HornCooldownTimer = FMath::Max(0.f, HornCooldownTimer - DeltaTime);
+	}
+
+	if (HornTimer <= 0.f)
+	{
+		return;
+	}
+
+	HornTimer -= DeltaTime;
+	if (HornTimer > 0.f)
+	{
+		return;
+	}
+
+	// 吹响：标记 + 交给蓝图表现。真正的"共享玩家位置"由队伍情报系统读取本标记后下发。
+	bHornSounded = true;
+	HornCooldownTimer = HornCooldown;
+	OnHornSounded();
+}
