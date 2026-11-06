@@ -10,11 +10,43 @@
 #include "Engine/TargetPoint.h"
 #include "EngineUtils.h"
 #include "Weapons/Weapon_Base.h"
+#include "Gameplay/MJPatrolRoute.h"
+#include "Systems/MJPatrolSquadSpawner.h"
 
 ASurvivalGameMode::ASurvivalGameMode()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	DefaultPawnClass = AMyCharacter::StaticClass();
+}
+
+void ASurvivalGameMode::BeginPlay()
+{
+	Super::BeginPlay();
+	EnsurePatrolSquadSpawner();
+}
+
+void ASurvivalGameMode::EnsurePatrolSquadSpawner()
+{
+	UWorld* World = GetWorld();
+	if (!World || !bEnsurePatrolSquadSpawner) return;
+
+	// 地图里已经手放了一个就不重复建
+	for (TActorIterator<AMJPatrolSquadSpawner> It(World); It; ++It) return;
+
+	// 没有巡逻路线就没什么可刷的，不建
+	bool bHasRoute = false;
+	for (TActorIterator<AMJPatrolRoute> It(World); It; ++It) { bHasRoute = true; break; }
+	if (!bHasRoute) return;
+
+	UClass* SpawnerClass = PatrolSpawnerClass ? PatrolSpawnerClass.Get() : AMJPatrolSquadSpawner::StaticClass();
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	if (AMJPatrolSquadSpawner* Spawner = World->SpawnActor<AMJPatrolSquadSpawner>(SpawnerClass, FTransform::Identity, Params))
+	{
+		// 沿用模式上配的敌人类，省得刷队器还得单独配一遍
+		if (!Spawner->EnemyClass) Spawner->EnemyClass = AIPawnClass;
+	}
 }
 
 bool ASurvivalGameMode::StartRun(ACombatCharacter* Player)

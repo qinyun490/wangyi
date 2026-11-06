@@ -13,6 +13,7 @@ class UAIDataAsset;
 class UAISenseConfig_Sight;
 class UAIPerceptionComponent;
 class UEnemyHealthWidget;
+class AMJPatrolRoute;
 
 UCLASS()
 class WANGYI_API AEnemyCharacter : public ACombatCharacter
@@ -37,6 +38,20 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "UI")
 	TSubclassOf<UEnemyHealthWidget> HealthBarWidgetClass;
+
+	// 巡逻队路线：被 MJPatrolSquadSpawner 指定后，Patrol 任务会沿这条路线行进而不是随机游荡；
+	// 普通怪留空即可
+	UPROPERTY(BlueprintReadOnly, Category = "AI|Patrol")
+	TWeakObjectPtr<AMJPatrolRoute> PatrolRoute;
+
+	// 指定巡逻路线（刷怪器在起 AI 之前调用，避免第一帧先跑偏）
+	UFUNCTION(BlueprintCallable, Category = "AI|Patrol")
+	void AssignPatrolRoute(AMJPatrolRoute* InRoute);
+
+	// 当前巡逻路线，没有则返回 nullptr
+	UFUNCTION(BlueprintPure, Category = "AI|Patrol")
+	AMJPatrolRoute* GetPatrolRoute() const { return PatrolRoute.Get(); }
+
 	
 	
 	TArray<TWeakObjectPtr<AActor>> PerceivedEnemies;

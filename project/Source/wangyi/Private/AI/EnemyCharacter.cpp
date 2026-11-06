@@ -12,6 +12,7 @@
 #include "BrainComponent.h"
 #include "Systems/MJGameConfigData.h"
 #include "Game/SurvivalGameMode.h"
+#include "Gameplay/MJPatrolRoute.h"
 
 AEnemyCharacter::AEnemyCharacter()
 {
@@ -129,6 +130,12 @@ void AEnemyCharacter::OnPerceptionUpdated(AActor* Actor, FAIStimulus Stimulus)
 		}
 	}
 	UpdateCurrentEnemy();
+}
+
+void AEnemyCharacter::AssignPatrolRoute(AMJPatrolRoute* InRoute)
+{
+	// 由 MJPatrolSquadSpawner 在起 AI 之前调用：挂上路线后，Patrol 任务会沿路线行进而不是随机游荡
+	PatrolRoute = InRoute;
 }
 
 void AEnemyCharacter::UpdateCurrentEnemy()

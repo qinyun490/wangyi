@@ -131,6 +131,60 @@
                                "checkTarget":  "project/Source/wangyi/Private/Tests/PlayerInputMappingTests.cpp",
                                "symbol":  "Wangyi.Input.FallbackMappingContext",
                                "status":  "ok"
+                           },
+                           {
+                               "id":  "AI-11",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.7.1",
+                               "designPoint":  "巡逻路线定义（样条，第0点=入口/最后点=出口）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Public/Gameplay/MJPatrolRoute.h",
+                               "symbol":  "AMJPatrolRoute",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "AI-12",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.7.1",
+                               "designPoint":  "过境巡逻队调度器（定时刷队、入口离玩家够远、走到出口清理）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Public/Systems/MJPatrolSquadSpawner.h",
+                               "symbol":  "AMJPatrolSquadSpawner",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "AI-13",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.7.1",
+                               "designPoint":  "敌人可携带巡逻路线（刷怪器在起 AI 前指派）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Public/AI/EnemyCharacter.h",
+                               "symbol":  "AssignPatrolRoute",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "AI-14",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.7.1",
+                               "designPoint":  "Patrol 任务双模式：有路线沿路线走，没有则随机游荡",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/AI/BTTaskNode_Patrol.cpp",
+                               "symbol":  "RouteLookAhead",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "AI-15",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.7.1",
+                               "designPoint":  "地图有巡逻路线但没放刷队器时由 GameMode 自动补一个",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/Game/SurvivalGameMode.cpp",
+                               "symbol":  "EnsurePatrolSquadSpawner",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "AI-16",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.7.1",
+                               "designPoint":  "巡逻队机制回归测试（贴脸不刷、队员带路线、到出口清理）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/Tests/PatrolSquadTests.cpp",
+                               "symbol":  "Wangyi.AI.PatrolSquad",
+                               "status":  "ok"
                            }
                        ],
     "openQuestions":  [

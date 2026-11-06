@@ -20,12 +20,17 @@ class WANGYI_API ASurvivalGameMode : public AMatchGameMode
  GENERATED_BODY()
 public:
  ASurvivalGameMode();
+ virtual void BeginPlay() override;
  virtual void Tick(float DeltaSeconds) override;
  virtual void HandleDeath(AController* DeadController, AController* AttackController) override;
  virtual bool PlayerCanRestart_Implementation(APlayerController* Player) override;
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Config")
  TSoftObjectPtr<UMJGameConfigData> GameConfigData;
  UPROPERTY(EditAnywhere, Category="Tide") TSubclassOf<AEnemyCharacter> AIPawnClass;
+ // 地图里摆了 AMJPatrolRoute 但没放 AMJPatrolSquadSpawner 时，自动补一个刷队器
+ UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Squad") bool bEnsurePatrolSquadSpawner=true;
+ // 自动补出来的刷队器用这个类（想换子类就填）
+ UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Squad") TSubclassOf<class AMJPatrolSquadSpawner> PatrolSpawnerClass;
  UPROPERTY(BlueprintReadOnly, Category="Extraction") EExtractionResult Result=EExtractionResult::Waiting;
  UPROPERTY(BlueprintReadOnly, Category="Extraction") float Elapsed=0.f;
  UPROPERTY(BlueprintReadOnly, Category="Extraction") float Remaining=0.f;
@@ -60,4 +65,6 @@ private:
  int32 GetMaxAliveEnemies() const { return ConfigData ? ConfigData->MaxAliveEnemies : 12; }
  float GetSpawnInterval() const { return ConfigData ? ConfigData->SpawnInterval : 15.f; }
  void SpawnWave();
+ // 地图里有巡逻路线但没放刷队器时，自动补一个（bEnsurePatrolSquadSpawner 控制）
+ void EnsurePatrolSquadSpawner();
 };
