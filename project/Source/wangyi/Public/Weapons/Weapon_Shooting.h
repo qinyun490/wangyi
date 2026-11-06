@@ -32,6 +32,9 @@ public:
 	virtual int32 GetMagazineSize() const override;
 	virtual bool IsReloading() const override { return bIsReloading; }
 
+	// 枪械需要弹药（行为树据此决定要不要做弹药/换弹检查）
+	virtual bool UsesAmmo() const override { return true; }
+
 	virtual void AimDownSights();
 
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;

@@ -60,7 +60,10 @@ void UBTTaskNode_Fire::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* NodeMe
 		return;
 	}
 
-	if (Weapon->GetCurrentAmmo() <= 0)
+	// 只有需要弹药的武器才做弹药/换弹检查。
+	// 近战武器的 GetCurrentAmmo() 恒为 0（基类默认值），照原样写会让近战型怪
+	// 一直卡在"没子弹 → 换弹 → 返回"，永远轮不到 Fire。
+	if (Weapon->UsesAmmo() && Weapon->GetCurrentAmmo() <= 0)
 	{
 		if (!Weapon->IsReloading())
 		{

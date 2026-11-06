@@ -43,6 +43,11 @@ public:
 	virtual int32 GetMagazineSize() const { return 0; }
 	virtual bool IsReloading() const { return false; }
 
+	// 是否需要弹药。枪械覆写为 true；近战/投掷物不需要。
+	// 行为树的开火任务据此跳过弹药与换弹检查——近战的 GetCurrentAmmo() 恒为 0（基类默认值），
+	// 不做这个区分的话，近战型怪会一直卡在"没子弹 → 换弹 → 返回"，永远轮不到 Fire。
+	virtual bool UsesAmmo() const { return false; }
+
 	virtual void Tick(float DeltaTime) override;
 
 protected:

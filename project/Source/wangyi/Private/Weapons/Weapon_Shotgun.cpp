@@ -37,7 +37,11 @@ void AWeapon_Shotgun::Fire(FVector StartLocation, FVector AimDirection)
 		{
 			if (AActor* HitActor = Hit.GetActor())
 			{
-				HitActor->TakeDamage(WeaponData->Damage, FDamageEvent(), GetShooterController(), this);
+				// 和 AWeapon_Shooting 一样改用点伤害带上命中信息：
+				// 否则霰弹打护甲怪会永远按躯干结算，"打弱点绕开护甲"对这个武器就不成立了。
+				const float FinalDamage = WeaponData->Damage * DamageMultiplier;
+				FPointDamageEvent DamageEvent(FinalDamage, Hit, SpreadDirection, nullptr);
+				HitActor->TakeDamage(FinalDamage, DamageEvent, GetShooterController(), this);
 			}
 		}
 
