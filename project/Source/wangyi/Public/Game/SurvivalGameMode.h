@@ -50,6 +50,13 @@ public:
  UFUNCTION(BlueprintPure, Category="Extraction") bool IsRunning() const { return Result==EExtractionResult::Playing; }
  UFUNCTION(BlueprintPure, Category="Extraction") ACombatCharacter* GetRunPlayer() const { return RunPlayer.Get(); }
  UFUNCTION(BlueprintCallable, Category="Config") UMJGameConfigData* GetConfigData() const;
+
+ // ==== 演示 / 自测：一条控制台命令把 5 种怪连武器一起刷到玩家面前 ====
+ // 用法：PIE 里按 ~ 打开控制台，输入 MJDemoShowcase
+ // 目的：不用建任何蓝图、不用在关卡里摆任何东西，就能看全 5 种怪的机制。
+ // 它会在运行时造武器数据（不入库），所以不依赖编辑器里手工建的资产。
+ UFUNCTION(Exec, BlueprintCallable, Category="Demo")
+ void MJDemoShowcase();
  UFUNCTION(BlueprintPure, Category="Config") float GetRoundDuration() const { return ConfigData ? ConfigData->RoundDuration : 360.f; }
  UFUNCTION(BlueprintPure, Category="Config") float GetExitOpenTime() const { return ConfigData ? ConfigData->ExitOpenTime : 120.f; }
  UFUNCTION(BlueprintPure, Category="Config") float GetExtractionDuration() const { return ConfigData ? ConfigData->ExtractionDuration : 8.f; }
