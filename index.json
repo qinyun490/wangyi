@@ -185,6 +185,87 @@
                                "checkTarget":  "project/Source/wangyi/Private/Tests/PatrolSquadTests.cpp",
                                "symbol":  "Wangyi.AI.PatrolSquad",
                                "status":  "ok"
+                           },
+                           {
+                               "id":  "ENEMY-01",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.6.4",
+                               "designPoint":  "怪物基类：占位体部位碰撞 + 按部位解析护甲与伤害",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Public/Characters/MJEnemyBase.h",
+                               "symbol":  "AMJEnemyBase",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "ENEMY-02",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.6.4",
+                               "designPoint":  "基础型：剑、血低、视近听强",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Public/Characters/MJEnemy_Basic.h",
+                               "symbol":  "AMJEnemy_Basic",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "ENEMY-03",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.6.4",
+                               "designPoint":  "远程型：弩、首发即射、视远听差",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Public/Characters/MJEnemy_Ranged.h",
+                               "symbol":  "AMJEnemy_Ranged",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "ENEMY-04",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.6.4",
+                               "designPoint":  "支援型：队尾、无攻击、延迟1秒吹号共享玩家位置",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Public/Characters/MJEnemy_Support.h",
+                               "symbol":  "AMJEnemy_Support",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "ENEMY-05",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.6.4",
+                               "designPoint":  "侦察型：营地路径巡逻、信号箭吸引、射后突进",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Public/Characters/MJEnemy_Scout.h",
+                               "symbol":  "AMJEnemy_Scout",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "ENEMY-06",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.6.4",
+                               "designPoint":  "强力型：重甲慢速视听极差、靠同步仇恨；近战/远程两型",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Public/Characters/MJEnemy_Heavy.h",
+                               "symbol":  "AMJEnemy_Heavy",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "ENEMY-07",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.6.4",
+                               "designPoint":  "完整近战：前摇→扇形判定→判定帧→后摇",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Public/Weapons/Weapon_Melee.h",
+                               "symbol":  "EMeleeSwingPhase",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "ENEMY-08",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.6.4",
+                               "designPoint":  "队伍情报：号角/信号箭/同步仇恨统一广播",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Public/Systems/MJEnemyIntelSubsystem.h",
+                               "symbol":  "UMJEnemyIntelSubsystem",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "ENEMY-09",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.6.4",
+                               "designPoint":  "资源点：奖励只发一次 + 怪物营地驻军与补刷",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Public/Gameplay/MJResourcePoint.h",
+                               "symbol":  "AMJResourcePoint",
+                               "status":  "ok"
                            }
                        ],
     "openQuestions":  [
