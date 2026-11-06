@@ -71,6 +71,9 @@ public:
 	virtual void Tick(float DeltaTime) override;
 
 protected:
+	// 是否已经成功挂到持有者身上（挂上就不再每帧重试）
+	bool bAttachedToOwner = false;
+
 	// 攻击间隔计时(所有武器都有"攻击节奏"),Tick 里累加
 	UPROPERTY()
 	float FireCooldownTimer = 0.f;
