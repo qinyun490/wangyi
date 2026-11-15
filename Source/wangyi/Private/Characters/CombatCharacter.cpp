@@ -64,6 +64,11 @@ void ACombatCharacter::Died()
     {
         CurrentWeapon->Destroy();
     }
+    FinishDeath();
+}
+
+void ACombatCharacter::FinishDeath()
+{
     Destroy();
 }
 

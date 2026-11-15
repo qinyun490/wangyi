@@ -13,6 +13,7 @@ class UAIDataAsset;
 class UAISenseConfig_Sight;
 class UAIPerceptionComponent;
 class UEnemyHealthWidget;
+class UAnimSequence;
 
 UCLASS()
 class WANGYI_API AEnemyCharacter : public ACombatCharacter
@@ -52,6 +53,19 @@ public:
 	int32 BurstShotsFired = 0;
 	float BurstCooldownTimer = 0.0f;
 
+public:
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Death")
+    TObjectPtr<UAnimSequence> DeathAnimation;
+
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+protected:
+    virtual void FinishDeath() override;
+private:
+    UPROPERTY(ReplicatedUsing=OnRep_DeathStart)
+    double DeathStart = -1.0;
+    UFUNCTION() void OnRep_DeathStart();
+    FTimerHandle DeathFinishTimer;
+    void CheckDeathPlayback();
 public:
 	AEnemyCharacter();
 	virtual void BeginPlay() override;

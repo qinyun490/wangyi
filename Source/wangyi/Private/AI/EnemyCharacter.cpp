@@ -10,6 +10,12 @@
 #include "GameFramework/Controller.h"
 #include "AI/EnemyAIController.h"
 #include "BrainComponent.h"
+#include "Animation/AnimSequence.h"
+#include "GameFramework/GameStateBase.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Weapons/Weapon_Base.h"
+#include "Net/UnrealNetwork.h"
+#include "TimerManager.h"
 
 AEnemyCharacter::AEnemyCharacter()
 {
@@ -78,21 +84,70 @@ void AEnemyCharacter::RefreshHUD()
 
 void AEnemyCharacter::Died()
 {
-	AController* MyController = GetController();
-	if (AEnemyAIController* AIC = Cast<AEnemyAIController>(MyController))
-	{
-		if (UBrainComponent* Brain = AIC->GetBrainComponent())
-		{
-			Brain->StopLogic(TEXT("Died"));
-		}
-	}
-	Super::Died();
-	if (MyController)
-	{
-		MyController->Destroy();
-	}
+	if (!HasAuthority() || DeathStart >= 0.0) return;
+    const AGameStateBase* State = GetWorld()->GetGameState();
+    DeathStart = State ? State->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+    AAIController* AI = Cast<AAIController>(GetController());
+    if (AI)
+    {
+        if (auto* Brain = AI->GetBrainComponent()) Brain->StopLogic(TEXT("Died"));
+        AI->StopMovement();
+        AI->ClearFocus(EAIFocusPriority::Gameplay);
+    }
+    if (IsValid(CurrentWeapon)) CurrentWeapon->StopFire();
+    AIPerceptionComponent->SetComponentTickEnabled(false);
+    OnRep_DeathStart();
+    ForceNetUpdate();
+    Super::Died();
+    if (IsValid(AI)) AI->Destroy();
 }
 
+void AEnemyCharacter::OnRep_DeathStart()
+{
+    if (DeathStart < 0.0) return;
+    SetActorTickEnabled(false);
+    GetCharacterMovement()->StopMovementImmediately();
+    GetCharacterMovement()->DisableMovement();
+    SetActorEnableCollision(false);
+    WidgetComponent->SetVisibility(false);
+    if (!DeathAnimation) return;
+    auto* BodyMesh = GetMesh();
+    BodyMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+    BodyMesh->bPauseAnims = false;
+    BodyMesh->GlobalAnimRateScale = 1.f;
+    BodyMesh->PlayAnimation(DeathAnimation,false);
+    BodyMesh->SetPlayRate(1.f);
+    const AGameStateBase* State = GetWorld()->GetGameState();
+    const double Elapsed = State ? State->GetServerWorldTimeSeconds()-DeathStart : 0.0;
+    BodyMesh->SetPosition(FMath::Clamp(float(Elapsed)*DeathAnimation->RateScale,0.f,DeathAnimation->GetPlayLength()),false);
+}
+
+void AEnemyCharacter::FinishDeath()
+{
+    if (!DeathAnimation || DeathAnimation->RateScale <= 0.f)
+    {
+        Super::FinishDeath();
+        return;
+    }
+    const float Duration = DeathAnimation->GetPlayLength()/DeathAnimation->RateScale;
+    GetWorldTimerManager().SetTimer(DeathFinishTimer, this, &AEnemyCharacter::CheckDeathPlayback, Duration + 1.f/30.f, false);
+}
+
+void AEnemyCharacter::CheckDeathPlayback()
+{
+    if (GetNetMode() == NM_DedicatedServer || GetMesh()->GetPosition() >= DeathAnimation->GetPlayLength()-KINDA_SMALL_NUMBER)
+    {
+        Super::FinishDeath();
+        return;
+    }
+    GetWorldTimerManager().SetTimer(DeathFinishTimer, this, &AEnemyCharacter::CheckDeathPlayback, 1.f/30.f, false);
+}
+
+void AEnemyCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(AEnemyCharacter,DeathStart);
+}
 void AEnemyCharacter::OnPerceptionUpdated(AActor* Actor, FAIStimulus Stimulus)
 {
 	if (!Actor || !Cast<APawn>(Actor) || !Cast<APawn>(Actor)->IsPlayerControlled()) return;
@@ -130,4 +185,3 @@ void AEnemyCharacter::UpdateCurrentEnemy()
 		}
 	}
 }
-
