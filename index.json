@@ -347,6 +347,24 @@
                                "checkTarget":  "project/Content/Data/DA_Enemy_Heavy.uasset",
                                "symbol":  "",
                                "status":  "ok"
+                           },
+                           {
+                               "id":  "ENEMY-19",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.6.4",
+                               "designPoint":  "敌人必须配 AIControllerClass 且 AutoPossessAI 覆盖运行时刷怪（否则 SpawnDefaultController 静默空转，怪不动不打）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/AI/EnemyCharacter.cpp",
+                               "symbol":  "AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "ENEMY-20",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.6.4",
+                               "designPoint":  "回归测试：敌人拿到 AI 控制器（锁住 AIControllerClass 缺失这类不报错的缺陷）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/Tests/EnemyControllerTests.cpp",
+                               "symbol":  "Wangyi.AI.EnemyController",
+                               "status":  "ok"
                            }
                        ],
     "openQuestions":  [

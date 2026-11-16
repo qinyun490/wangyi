@@ -25,6 +25,18 @@ AEnemyCharacter::AEnemyCharacter()
 {
 	PrimaryActorTick.bCanEverTick = true;
 
+	// ==== AI 控制器（2026-11-16 修：此前漏了这两行，敌人根本没有 AI）====
+	// 引擎源码 APawn::SpawnDefaultController() 里就是 `if (AIControllerClass != nullptr)`：
+	// 为空时它**什么都不做**，所以 MJPatrolSquadSpawner / MJTideSystem / MJResourcePoint
+	// 里那几处 SpawnDefaultController() 一直是空转，MJDemoShowcase 更是连调都没调。
+	// 结果：怪会刷出来、会播行走动画，但永远不动也不攻击 —— 看起来就是"原地踏步"。
+	// AutoPossessAI 必须是 PlacedInWorldOrSpawned：默认的 PlacedInWorld 只管关卡里预先摆的，
+	// 不管运行时刷出来的。
+	// （ARuinsPatrolGuard 在自己的构造函数里把 AIControllerClass 覆盖成 AAIController，
+	//   它是手动跑 BT_RuinsPatrol 的巡逻兵，走另一套，不受这里影响。）
+	AIControllerClass = AEnemyAIController::StaticClass();
+	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
+
 	AIPerceptionComponent = CreateDefaultSubobject<UAIPerceptionComponent>(FName("AIPerceptionComponent"));
 	SightConfig = CreateDefaultSubobject<UAISenseConfig_Sight>(FName("SightConfig"));
 

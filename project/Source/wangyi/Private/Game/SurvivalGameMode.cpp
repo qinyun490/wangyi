@@ -325,7 +325,12 @@ void ASurvivalGameMode::MJDemoShowcase()
 
 		EquipDemoMonster(Enemy, this, Spawns[Index].bMelee, Spawns[Index].Damage, Spawns[Index].RateOfFire, Spawns[Index].Range, Spawns[Index].Penetration);
 
-		UE_LOG(LogTemp, Display, TEXT("[MJDemo] 刷出 %s"), Spawns[Index].Label);
+		UE_LOG(LogTemp, Display, TEXT("[MJDemo] 刷出 %s｜控制器=%s｜武器=%s｜AI参数=%s｜死亡动画=%s"),
+			Spawns[Index].Label,
+			Enemy->GetController() ? *Enemy->GetController()->GetName() : TEXT("<无>"),
+			Enemy->CurrentWeapon ? *Enemy->CurrentWeapon->GetName() : TEXT("<无>"),
+			Enemy->AICharacterAsset ? TEXT("有") : TEXT("<无>"),
+			Enemy->DeathAnimation ? TEXT("有") : TEXT("<无>"));
 	}
 
 	// 3) 刷一个资源点：带驻军、金币 200，演示"打光后会补刷、奖励只能领一次"
