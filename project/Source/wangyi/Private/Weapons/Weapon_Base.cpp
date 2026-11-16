@@ -5,9 +5,7 @@
 #include "Characters/CombatCharacter.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
-#include "Engine/StaticMesh.h"
 #include "GameFramework/Controller.h"
-#include "UObject/ConstructorHelpers.h"
 
 AWeapon_Base::AWeapon_Base()
 {
@@ -22,15 +20,6 @@ AWeapon_Base::AWeapon_Base()
 	WeaponMesh->SetupAttachment(WeaponRoot);
 	WeaponMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	WeaponMesh->SetGenerateOverlapEvents(false);
-
-	// 默认武器模型：路径写死、一定会用到 → 引用期加载（通用规范 §6.4）。
-	// 这样不用建蓝图，武器刷出来就带着模型；资产不在时只打警告并留空，
-	// 不影响开火（伤害判定走射线，不依赖模型）。换模型改这一行或改蓝图。
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> DefaultWeaponMesh(TEXT("/Game/Weapons/FrostSniper/FrostSniper.FrostSniper"));
-	if (DefaultWeaponMesh.Succeeded())
-	{
-		WeaponMesh->SetStaticMesh(DefaultWeaponMesh.Object);
-	}
 }
 
 void AWeapon_Base::BeginPlay()
