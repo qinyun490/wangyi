@@ -62,16 +62,6 @@ void AWeapon_Base::AttachToOwnerHand()
 		return;
 	}
 
-	// 握持姿态：不管挂到哪根骨头上，都用同一套偏移把武器摆成"手握枪"的样子
-	auto ApplyGrip = [this]()
-	{
-		if (WeaponMesh)
-		{
-			WeaponMesh->SetRelativeLocationAndRotation(GripOffset, GripRotation);
-			WeaponMesh->SetRelativeScale3D(GripScale);
-		}
-	};
-
 	// 优先挂骨骼插槽；模型里没有这个插槽（MMD 转出来的常见情况）就退回挂在角色身上，
 	// 至少不会出现"武器留在原地"。
 	if (USkeletalMeshComponent* OwnerMesh = OwnerChar->GetMesh())
@@ -80,7 +70,6 @@ void AWeapon_Base::AttachToOwnerHand()
 		{
 			AttachToComponent(OwnerMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale, AttachSocketName);
 			bAttachedToOwner = true;
-			ApplyGrip();
 			return;
 		}
 
@@ -105,7 +94,6 @@ void AWeapon_Base::AttachToOwnerHand()
 					{
 						AttachToComponent(OwnerMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale, BoneName);
 						bAttachedToOwner = true;
-			ApplyGrip();
 						UE_LOG(LogTemp, Display, TEXT("[Weapon] 挂到手骨: %s"), *BoneStr);
 						return;
 					}

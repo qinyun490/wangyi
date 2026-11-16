@@ -31,23 +31,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weapon")
 	FName AttachSocketName = TEXT("hand_r");
 
-	// ==== 握持姿态 ====
-	// 目标：握把落在手上、枪身顺着小臂走向。
-	// 这三个值取决于武器模型自己的轴心与朝向，默认值是按实测包围盒推的
-	// （枪 9x135x31cm，长轴 Y，握把在后端；角色 151cm 高）：
-	//   缩放 0.75 → 枪长 ~100cm
-	//   沿 +Y 平移 60 → 把后端握把挪到手上
-	//   Yaw -90 → 让枪的长轴对齐角色前方
-	// 用 MJMeshTune 在 PIE 里现场试出正确值后，把数字写回这里。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weapon|Grip")
-	FVector GripOffset = FVector(0.f, 60.f, 0.f);
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weapon|Grip")
-	FRotator GripRotation = FRotator(0.f, -90.f, 0.f);
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weapon|Grip")
-	FVector GripScale = FVector(0.75f);
-
 	// 把武器挂到持有者手上（有插槽用插槽，没有就挂在角色身上）
 	UFUNCTION(BlueprintCallable, Category = "Weapon")
 	void AttachToOwnerHand();
