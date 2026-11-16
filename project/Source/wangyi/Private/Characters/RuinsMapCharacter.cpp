@@ -55,10 +55,9 @@ ARuinsMapCharacter::ARuinsMapCharacter()
     {
         GetMesh()->SetSkeletalMeshAsset(CharlotteMesh.Object);
 
-        // MMD 转出的 FBX 轴心与朝向和 UE 官方人形不一样。
-        // 需求方实测：以中心 Z 轴为轴逆时针转 90 度才对。
-        // UE 里正 Yaw 是"从上往下看顺时针"，所以逆时针 90 度 = Yaw = -90。
-        GetMesh()->SetRelativeRotation(FRotator(0.f, -90.f, 0.f));
+        // MMD 转出的 FBX 轴心与朝向和 UE 官方人形不一样：
+        // UE 默认给网格 (0,-90,0) 的旋转（那是给 Mannequin 的），MMD 的差 90 度，改成 0。
+        GetMesh()->SetRelativeRotation(FRotator(0.f, 0.f, 0.f));
     }}
 
 void ARuinsMapCharacter::MJMeshTune()
