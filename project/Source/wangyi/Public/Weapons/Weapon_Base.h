@@ -8,7 +8,6 @@
 
 class UWeapon_DataAsset;
 class AController;
-class UStaticMeshComponent;
 
 UCLASS()
 class WANGYI_API AWeapon_Base : public AActor
@@ -17,25 +16,6 @@ class WANGYI_API AWeapon_Base : public AActor
 
 public:
 	AWeapon_Base();
-
-	// 武器模型的根（原来这个类没有根组件，武器没法挂到角色手上）
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
-	USceneComponent* WeaponRoot;
-
-	// 武器模型：不指定则不可见，保证没有美术资产时也能跑
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
-	UStaticMeshComponent* WeaponMesh;
-
-	// 挂到持有者骨骼的哪个插槽。
-	// MMD 转出来的模型插槽名不一定是 UE 惯例的 hand_r，所以做成可配。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weapon")
-	FName AttachSocketName = TEXT("hand_r");
-
-	// 把武器挂到持有者手上（有插槽用插槽，没有就挂在角色身上）
-	UFUNCTION(BlueprintCallable, Category = "Weapon")
-	void AttachToOwnerHand();
-
-	virtual void BeginPlay() override;
 
 	// 武器数据资产(所有武器都有)
 	UPROPERTY(EditAnywhere, Category = "Weapon")

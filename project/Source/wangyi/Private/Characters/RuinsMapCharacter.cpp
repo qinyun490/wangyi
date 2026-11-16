@@ -1,6 +1,4 @@
 #include "Characters/RuinsMapCharacter.h"
-
-#include "Components/SkeletalMeshComponent.h"
 #include "Gameplay/RuinsMapDoor.h"
 #include "Gameplay/ExtractionActors.h"
 #include "Game/SurvivalGameMode.h"
@@ -43,25 +41,6 @@ ARuinsMapCharacter::ARuinsMapCharacter()
     static ConstructorHelpers::FObjectFinder<UStaticMesh> HeadMesh(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
     if (BodyMesh.Succeeded()) ExplorerBody->SetStaticMesh(BodyMesh.Object);
     if (HeadMesh.Succeeded()) ExplorerHead->SetStaticMesh(HeadMesh.Object);
-}
-
-void ARuinsMapCharacter::BeginPlay()
-{
-    Super::BeginPlay();
-
-    // 有骨骼网格就用它，没有就保持占位几何体 —— 保证"没有美术资产时也能跑"。
-    // 模型在蓝图里指：Details → Mesh → Skeletal Mesh。
-    // 注意 MMD 转出来的 FBX 通常要在这里调 Mesh 的相对位置/旋转（UE 默认网格在 -90 度朝向、
-    // Z 轴 -90 处，那是给官方人形的，MMD 的轴心不一样）。
-    if (USkeletalMeshComponent* MeshComp = GetMesh())
-    {
-        if (MeshComp->GetSkeletalMeshAsset())
-        {
-            MeshComp->SetVisibility(true, true);
-            if (ExplorerBody) ExplorerBody->SetVisibility(false, true);
-            if (ExplorerHead) ExplorerHead->SetVisibility(false, true);
-        }
-    }
 }
 
 void ARuinsMapCharacter::SetupPlayerInputComponent(UInputComponent* Input)
