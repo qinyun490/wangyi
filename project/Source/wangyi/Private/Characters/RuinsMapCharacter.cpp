@@ -2,7 +2,6 @@
 
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
-#include "Game/SurvivalGameMode.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Gameplay/RuinsMapDoor.h"
 #include "Gameplay/ExtractionActors.h"
@@ -54,23 +53,7 @@ ARuinsMapCharacter::ARuinsMapCharacter()
     if (CharlotteMesh.Succeeded() && GetMesh())
     {
         GetMesh()->SetSkeletalMeshAsset(CharlotteMesh.Object);
-
-        // MMD 转出的 FBX 轴心与朝向和 UE 官方人形不一样：
-        // UE 默认给网格 (0,-90,0) 的旋转（那是给 Mannequin 的），MMD 的差 90 度，改成 0。
-        GetMesh()->SetRelativeRotation(FRotator(0.f, 0.f, 0.f));
     }}
-
-void ARuinsMapCharacter::MJMeshTune()
-{
-	// 转发给 GameMode：对位逻辑只写一份，Pawn 只做入口。
-	if (UWorld* World = GetWorld())
-	{
-		if (ASurvivalGameMode* Mode = World->GetAuthGameMode<ASurvivalGameMode>())
-		{
-			Mode->MJMeshTune();
-		}
-	}
-}
 
 void ARuinsMapCharacter::BeginPlay()
 {
@@ -82,22 +65,8 @@ void ARuinsMapCharacter::BeginPlay()
     // Z 轴 -90 处，那是给官方人形的，MMD 的轴心不一样）。
     if (USkeletalMeshComponent* MeshComp = GetMesh())
     {
-        if (USkeletalMesh* Skel = MeshComp->GetSkeletalMeshAsset())
+        if (MeshComp->GetSkeletalMeshAsset())
         {
-            // 自动对位：用骨骼网格自己的包围盒算出"脚底在本地空间的位置"，
-            // 再把网格挪到让脚底正好落在胶囊底部。不管模型轴心在哪都对得上，
-            // 不用手工试 Z 偏移。
-            const FBoxSphereBounds Bounds = Skel->GetBounds();
-            const float MeshBottom = Bounds.Origin.Z - Bounds.BoxExtent.Z;
-            const float CapsuleHalf = GetCapsuleComponent() ? GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 88.f;
-
-            FVector Loc = MeshComp->GetRelativeLocation();
-            Loc.Z = -CapsuleHalf - MeshBottom;
-            MeshComp->SetRelativeLocation(Loc);
-
-            UE_LOG(LogTemp, Display, TEXT("[MJCharacter] 模型自动对位：包围盒底 %.1f，胶囊半高 %.1f → 网格 Z=%.1f"),
-                MeshBottom, CapsuleHalf, Loc.Z);
-
             MeshComp->SetVisibility(true, true);
             if (ExplorerBody) ExplorerBody->SetVisibility(false, true);
             if (ExplorerHead) ExplorerHead->SetVisibility(false, true);
