@@ -5,9 +5,15 @@
 
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Weapons/Weapon_Base.h"
+#include "Weapons/Weapon_Shooting.h"
 
 AMJEnemy_Ranged::AMJEnemy_Ranged()
 {
+	// 默认资产：模型/动画（B01 太阳守卫）＋ DA_Enemy_Ranged / DA_AI_Ranged
+	LoadTypeDefaults(TEXT("Ranged"), TEXT("B01"), TEXT("SunLance"), TEXT("SolarSweep"));
+	// 零资产兜底：远程型拿弩（数据资产里配了就以资产为准）
+	if (!WeaponClass) WeaponClass = AWeapon_Shooting::StaticClass();
+
 	// 远程型：血量低、视力很远、听力差、无甲、拿弩
 	MaxHealth = 55.f;
 	Health = MaxHealth;

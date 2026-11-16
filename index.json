@@ -266,6 +266,87 @@
                                "checkTarget":  "project/Source/wangyi/Public/Gameplay/MJResourcePoint.h",
                                "symbol":  "AMJResourcePoint",
                                "status":  "ok"
+                           },
+                           {
+                               "id":  "ENEMY-10",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.6.4",
+                               "designPoint":  "每型的资产装配入口：模型/行走/死亡/攻击动画 + DA_Enemy_*/DA_AI_*",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/Characters/MJEnemyBase.cpp",
+                               "symbol":  "LoadTypeDefaults",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "ENEMY-11",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.6.4",
+                               "designPoint":  "开火前播攻击动作（单节点动画池，播完回行走循环）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/AI/BTTaskNode_Fire.cpp",
+                               "symbol":  "PlayAttackAnimation",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "ENEMY-12",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.6.4",
+                               "designPoint":  "模型字段：填了模型就把占位体转成不可见判定体（判定逻辑不变）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Public/Characters/MJEnemyBase.h",
+                               "symbol":  "MonsterMesh",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "ENEMY-13",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.6.4",
+                               "designPoint":  "数据资产到 AI 参数（UAIDataAsset）的出口，缺它 BTTaskNode_Fire 会一直挂着",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Public/Data/UEnemyData.h",
+                               "symbol":  "AIAsset",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "ENEMY-14",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.6.4",
+                               "designPoint":  "敌人数据资产生成工具（可重复运行的编辑器命令let，产出 DA_Enemy_* / DA_AI_*）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/Editor/MJCreateEnemyDataCommandlet.cpp",
+                               "symbol":  "MJCreateEnemyData",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "ENEMY-15",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.6.4",
+                               "designPoint":  "基础型零资产兜底：拿剑近战",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/Characters/MJEnemy_Basic.cpp",
+                               "symbol":  "AWeapon_Melee::StaticClass()",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "ENEMY-16",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.6.4",
+                               "designPoint":  "分阶段刷怪的类型池：5 种怪随机上场（不再是一个 AIPawnClass 只出一种）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Public/Game/SurvivalGameMode.h",
+                               "symbol":  "AIPawnClasses",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "ENEMY-17",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.6.4",
+                               "designPoint":  "秘境地图 GameMode 填入 5 型类型池",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/Game/RuinsMapGameMode.cpp",
+                               "symbol":  "AIPawnClasses.Add",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "ENEMY-18",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.6.4",
+                               "designPoint":  "强力型数据资产已落盘（头轻甲/躯干重甲/四肢中甲）",
+                               "checkType":  "has",
+                               "checkTarget":  "project/Content/Data/DA_Enemy_Heavy.uasset",
+                               "symbol":  "",
+                               "status":  "ok"
                            }
                        ],
     "openQuestions":  [

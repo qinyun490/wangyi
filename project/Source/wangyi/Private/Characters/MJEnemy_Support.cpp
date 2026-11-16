@@ -8,6 +8,10 @@
 
 AMJEnemy_Support::AMJEnemy_Support()
 {
+	// 默认资产：模型/动画（H01 无冕之王）＋ DA_Enemy_Support / DA_AI_Support
+	LoadTypeDefaults(TEXT("Support"), TEXT("H01"), TEXT("RoyalCleave"), TEXT("VaultSalvo"));
+	// 支援型不持有武器：需求口径是"队尾吹号、不主动攻击"，所以这里故意不设 WeaponClass
+
 	// 支援型：血量低、不能攻击、视力与听力都强
 	MaxHealth = 50.f;
 	Health = MaxHealth;

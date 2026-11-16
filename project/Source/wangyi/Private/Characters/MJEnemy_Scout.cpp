@@ -5,9 +5,15 @@
 
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Systems/MJEnemyIntelSubsystem.h"
+#include "Weapons/Weapon_Shooting.h"
 
 AMJEnemy_Scout::AMJEnemy_Scout()
 {
+	// 默认资产：模型/动画（M02 墓穴守卫）＋ DA_Enemy_Scout / DA_AI_Scout
+	LoadTypeDefaults(TEXT("Scout"), TEXT("M02"), TEXT("AzureBolt"));
+	// 零资产兜底：侦察型拿弓（远程）
+	if (!WeaponClass) WeaponClass = AWeapon_Shooting::StaticClass();
+
 	// 侦察型：血低、移速最快、视力听力都不错、无甲
 	MaxHealth = 65.f;
 	Health = MaxHealth;

@@ -4,9 +4,15 @@
 #include "Characters/MJEnemy_Basic.h"
 
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Weapons/Weapon_Melee.h"
 
 AMJEnemy_Basic::AMJEnemy_Basic()
 {
+	// 默认资产：模型/动画（M01 苔藓守卫）＋ DA_Enemy_Basic / DA_AI_Basic（由 MJCreateEnemyData 命令let 生成）
+	LoadTypeDefaults(TEXT("Basic"), TEXT("M01"), TEXT("StonePunch"));
+	// 零资产兜底：基础型拿剑近战（数据资产里配了就以资产为准）
+	if (!WeaponClass) WeaponClass = AWeapon_Melee::StaticClass();
+
 	// 基础型：血量低、视力近、听力强、无甲、拿剑近战
 	MaxHealth = 60.f;
 	Health = MaxHealth;

@@ -27,6 +27,9 @@ public:
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Config")
  TSoftObjectPtr<UMJGameConfigData> GameConfigData;
  UPROPERTY(EditAnywhere, Category="Tide") TSubclassOf<AEnemyCharacter> AIPawnClass;
+ // 分阶段刷怪的"类型池"：非空时优先于 AIPawnClass，每次刷怪随机取一型
+ // （5 种怪物类型就是这么都能上场的：光靠一个 AIPawnClass 永远只出一种）
+ UPROPERTY(EditAnywhere, Category="Tide") TArray<TSubclassOf<AEnemyCharacter>> AIPawnClasses;
  // 地图里摆了 AMJPatrolRoute 但没放 AMJPatrolSquadSpawner 时，自动补一个刷队器
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Squad") bool bEnsurePatrolSquadSpawner=true;
  // 自动补出来的刷队器用这个类（想换子类就填）

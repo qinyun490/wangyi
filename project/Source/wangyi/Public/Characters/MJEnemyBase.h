@@ -9,6 +9,8 @@
 
 class UEnemyData;
 class UStaticMeshComponent;
+class USkeletalMesh;
+class UAnimSequence;
 
 /**
  * 怪物基类。
@@ -103,6 +105,23 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Perception", meta = (ClampMin = "0"))
 	float HearingRadius = 800.f;
 
+	// ==== 模型与动画（2026-11-16 接入遗迹怪物模型）====
+	// 模型没填时，怪物就是三个占位几何体（头=球/躯干=方盒/四肢=圆柱）。
+	// 模型一旦填上，占位体转为"不可见判定体"：隐藏，但标签与碰撞照旧——
+	// 所以护甲/部位规则一行都不用改（正是本类头部注释预告的"美术到位后不用改判定"）。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Visual")
+	TObjectPtr<USkeletalMesh> MonsterMesh;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Visual")
+	TObjectPtr<UAnimSequence> WalkAnimation;
+
+	// 攻击动作池：开火时轮流播一段，播完自动回到行走循环
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Visual")
+	TArray<TObjectPtr<UAnimSequence>> AttackAnimations;
+
+	// 开火前播一段攻击动作（由 BTTaskNode_Fire 调用）
+	virtual void PlayAttackAnimation() override;
+
 	// 最近一次受击的部位与结算明细（供 HUD/调试显示"弹开了"）
 	UPROPERTY(BlueprintReadOnly, Category = "Enemy|Body")
 	EHitPart LastHitPart = EHitPart::Torso;
@@ -117,6 +136,20 @@ public:
 protected:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaTime) override;
+
+	// 一次性把这一型的"默认资产"挂上：模型/行走/死亡/攻击动画（/Game/Monsters/Ruins/<MonsterFolder>/）
+	// ＋ 数值资产 DA_Enemy_<Type> ＋ AI 参数 DA_AI_<Type>（/Game/Data/）。
+	// 路径写死、一定会用到 → 引用期加载（§6.4）；资产不在只打警告，不会崩（保留了"零资产也能跑"）。
+	void LoadTypeDefaults(const TCHAR* Type, const TCHAR* MonsterFolder, const TCHAR* AttackA, const TCHAR* AttackB = nullptr);
+
+	// 循环播行走动画（单节点动画，不依赖动画蓝图）
+	void StartWalkAnimation();
+
+	// 攻击动作播完回到行走循环；死亡中不回来，避免"尸体重新走起来"
+	void RestoreWalkAnimation();
+
+	FTimerHandle AttackAnimTimer;
+	int32 NextAttackAnimation = 0;
 
 	// 造一个部位碰撞体（占位几何体 + 标签 + 位置/尺寸）
 	void SetupBodyPart(UStaticMeshComponent* Part, const TCHAR* MeshPath, const TCHAR* Tag, const FVector& RelativeLocation, const FVector& RelativeScale);

@@ -8,6 +8,11 @@
 #include "InputCoreTypes.h"
 #include "UObject/ConstructorHelpers.h"
 #include "AI/RuinsPatrolGuard.h"
+#include "Characters/MJEnemy_Basic.h"
+#include "Characters/MJEnemy_Ranged.h"
+#include "Characters/MJEnemy_Support.h"
+#include "Characters/MJEnemy_Scout.h"
+#include "Characters/MJEnemy_Heavy.h"
 #include "Engine/Level.h"
 #include "Engine/LevelStreaming.h"
 
@@ -21,6 +26,16 @@ ARuinsMapGameMode::ARuinsMapGameMode()
     UndergroundGuard = M02.Class;
     DefaultPawnClass = ARuinsMapCharacter::StaticClass();
     HUDClass = ARuinsMapHUD::StaticClass();
+
+    // 分阶段刷怪的类型池：5 种怪物类型（03 §3.6.4 的基础/远程/支援/侦察/强力）。
+    // 用池而不是单个 AIPawnClass，是为了让 5 种真的都能上场——单个 AIPawnClass 永远只出一种，
+    // M3 的"5 种怪物类型各自机制正确"就没法体现。
+    // 用 Add() 逐个加（不用初始化列表）：TArray<TSubclassOf<>> 的花括号初始化在不同编译器上推导不稳
+    AIPawnClasses.Add(AMJEnemy_Basic::StaticClass());
+    AIPawnClasses.Add(AMJEnemy_Ranged::StaticClass());
+    AIPawnClasses.Add(AMJEnemy_Support::StaticClass());
+    AIPawnClasses.Add(AMJEnemy_Scout::StaticClass());
+    AIPawnClasses.Add(AMJEnemy_Heavy::StaticClass());
 }
 
 bool ARuinsMapGameMode::PlayerCanRestart_Implementation(APlayerController* Player)

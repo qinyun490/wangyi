@@ -100,6 +100,12 @@ public:
 
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
+	// 是否已进入死亡流程（死亡起点已置）。派生类用它决定"还要不要继续播行走/攻击动作"
+	bool IsDying() const { return DeathStart >= 0.0; }
+
+	// 开火前播一段攻击动作。基类什么都不做；AMJEnemyBase 用 AttackAnimations 池实现（单节点动画，不依赖 AnimBP）。
+	virtual void PlayAttackAnimation() {}
+
 protected:
 	// 不立即 Destroy()，而是按动画时长挂一个定时器，等播完再交给 Super 收尾
 	virtual void FinishDeath() override;

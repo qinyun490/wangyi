@@ -5,9 +5,15 @@
 
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Systems/MJEnemyIntelSubsystem.h"
+#include "Weapons/Weapon_Melee.h"
 
 AMJEnemy_Heavy::AMJEnemy_Heavy()
 {
+	// 默认资产：模型/动画（B02 深渊守望者）＋ DA_Enemy_Heavy / DA_AI_Heavy
+	LoadTypeDefaults(TEXT("Heavy"), TEXT("B02"), TEXT("HammerFist"), TEXT("QuakeStomp"));
+	// 零资产兜底：强力型拿长剑近战（远程变体想要巨弩的话，在数据资产里配 WeaponClass）
+	if (!WeaponClass) WeaponClass = AWeapon_Melee::StaticClass();
+
 	// 强力型：血厚、移速慢、视听极差
 	MaxHealth = 400.f;
 	Health = MaxHealth;

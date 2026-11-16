@@ -87,6 +87,8 @@ void UBTTaskNode_Fire::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* NodeMe
 		AimRot.Pitch += Character->CurrentPitchOffset;
 		FVector AimDirection = AimRot.Vector();
 
+		// 开火前先播一段攻击动作：敌人没有动画蓝图，用的是单节点动画池（AMJEnemyBase::AttackAnimations）
+		Character->PlayAttackAnimation();
 		Weapon->Fire(StartLocation, AimDirection);
 		Weapon->StopFire();   
 

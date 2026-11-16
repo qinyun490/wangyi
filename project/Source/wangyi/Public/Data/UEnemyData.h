@@ -47,6 +47,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Attack")
 	TSubclassOf<class AWeapon_Base> WeaponClass;
 
+	// AI 行为参数（点射发数/点射间隔/瞄准误差/反应时间）。
+	// 留空则该型不会开火——BTTaskNode_Fire 会因为没有 AICharacterAsset 而一直挂着。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Attack")
+	TObjectPtr<class UAIDataAsset> AIAsset;
+
 	// ==== 感知（视力与听力分开）====
 	// 视觉发现距离（厘米）。强力型极小，远程型/侦察型很大
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Perception", meta = (ClampMin = "0"))

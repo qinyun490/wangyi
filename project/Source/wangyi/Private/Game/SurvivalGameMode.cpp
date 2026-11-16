@@ -228,7 +228,11 @@ void ASurvivalGameMode::RestartRun()
 }
 void ASurvivalGameMode::SpawnWave()
 {
-	if (!AIPawnClass || !IsRunning()) return;
+	// 优先用"类型池"随机取一型（5 种怪都能上场）；池为空则退回单个 AIPawnClass
+	const TSubclassOf<AEnemyCharacter> SpawnClass = AIPawnClasses.Num() > 0
+		? AIPawnClasses[FMath::RandHelper(AIPawnClasses.Num())]
+		: AIPawnClass;
+	if (!SpawnClass || !IsRunning()) return;
 	int32 Alive = 0;
 	for (TActorIterator<AEnemyCharacter> It(GetWorld()); It; ++It) if (It->Health > 0.f) ++Alive;
 	if (Alive >= FMath::Max(0, GetMaxAliveEnemies())) return;
@@ -237,10 +241,13 @@ void ASurvivalGameMode::SpawnWave()
 	if (Points.IsEmpty()) return;
 	ATargetPoint* Point = Points[FMath::RandHelper(Points.Num())];
 	FActorSpawnParameters Params; Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButDontSpawnIfColliding;
-	if (AEnemyCharacter* Enemy = GetWorld()->SpawnActor<AEnemyCharacter>(AIPawnClass, Point->GetActorTransform(), Params))
+	if (AEnemyCharacter* Enemy = GetWorld()->SpawnActor<AEnemyCharacter>(SpawnClass, Point->GetActorTransform(), Params))
 	{
 		if (!Enemy->GetController()) Enemy->SpawnDefaultController();
-		Enemy->GetCharacterMovement()->MaxWalkSpeed *= ConfigData->StrongMonsterSpeedMultiplier;
+		// 走 GetConfigData() 而不是直接解引用 ConfigData：没有配置资产时它会兜底建一份默认实例。
+		// 直接 ConfigData-> 会在"配置资产为空"时空指针崩溃——本行以前就是这么写的，
+		// 只是因为 AIPawnClass 一直为空、这条路径跑不到才没暴露。
+		Enemy->GetCharacterMovement()->MaxWalkSpeed *= GetConfigData()->StrongMonsterSpeedMultiplier;
 	}
 }
 void ASurvivalGameMode::MJDemoShowcase()

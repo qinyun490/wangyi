@@ -3,11 +3,15 @@
 
 #include "Characters/MJEnemyBase.h"
 
+#include "AI/AIDataAsset.h"
+#include "Animation/AnimSequence.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Data/UEnemyData.h"
 #include "Engine/DamageEvents.h"
+#include "Engine/SkeletalMesh.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Weapons/Weapon_Base.h"
 #include "Weapons/Weapon_DataAsset.h"
@@ -74,6 +78,22 @@ void AMJEnemyBase::BeginPlay()
 	ApplyEnemyData();
 	ApplyPerception();
 
+	// 模型：填了就挂上，并把占位体转成"不可见判定体"；没填就保持占位几何体（零资产也能跑）
+	if (MonsterMesh && GetMesh())
+	{
+		GetMesh()->SetSkeletalMesh(MonsterMesh);
+		// 网格只做视觉：碰撞关掉，部位判定仍走占位体/胶囊的标签与高度推断，护甲规则一行都不用改
+		GetMesh()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		// 骨骼网格原点在脚底、胶囊原点在中心 → 下移半个胶囊高才贴地
+		GetMesh()->SetRelativeLocation(FVector(0.f, 0.f, -GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight()));
+
+		HeadPart->SetVisibility(false, true);
+		TorsoPart->SetVisibility(false, true);
+		LimbPart->SetVisibility(false, true);
+
+		StartWalkAnimation();
+	}
+
 	// 变体伤害倍率放在武器就绪之后设，避免被基类 BeginPlay 里的武器生成覆盖。
 	// 强力型的"巨量伤害"就走这里，而不是去改共享的 WeaponData。
 	if (CurrentWeapon)
@@ -137,6 +157,109 @@ void AMJEnemyBase::ApplyEnemyData()
 	// 感知：视力/听力分开，同样由资产覆盖角色默认值
 	SightRadius = EnemyData->SightRadius;
 	HearingRadius = EnemyData->HearingRadius;
+
+	// 攻击距离：各型"贴脸砍 / 远远地射"由它决定（BTTaskNode_Move 读 GetPreferredAttackRange）
+	AttackRange = EnemyData->AttackRange;
+
+	// AI 参数：没有它 BTTaskNode_Fire 会一直挂住（那边第 54 行直接 return）
+	if (EnemyData->AIAsset)
+	{
+		AICharacterAsset = EnemyData->AIAsset;
+	}
+}
+
+void AMJEnemyBase::StartWalkAnimation()
+{
+	if (WalkAnimation && GetMesh())
+	{
+		GetMesh()->PlayAnimation(WalkAnimation, true);
+	}
+}
+
+void AMJEnemyBase::RestoreWalkAnimation()
+{
+	// 死亡中不回到行走循环，否则"尸体"会重新走起来
+	if (IsDying())
+	{
+		return;
+	}
+	StartWalkAnimation();
+}
+
+void AMJEnemyBase::PlayAttackAnimation()
+{
+	if (IsDying() || AttackAnimations.Num() == 0 || !GetMesh())
+	{
+		return;
+	}
+
+	UAnimSequence* Anim = AttackAnimations[NextAttackAnimation];
+	NextAttackAnimation = (NextAttackAnimation + 1) % AttackAnimations.Num();
+	if (!Anim)
+	{
+		return;
+	}
+
+	// 单节点动画没有"播完"通知，用时长当计时；播完自动回到行走循环
+	GetMesh()->PlayAnimation(Anim, false);
+	GetWorldTimerManager().SetTimer(AttackAnimTimer, this, &AMJEnemyBase::RestoreWalkAnimation,
+		FMath::Max(0.05f, Anim->GetPlayLength()), false);
+}
+
+void AMJEnemyBase::LoadTypeDefaults(const TCHAR* Type, const TCHAR* MonsterFolder, const TCHAR* AttackA, const TCHAR* AttackB)
+{
+	// ---- 数值资产与 AI 参数（由 MJCreateEnemyData 命令let 生成；不在则留空，照旧跑构造函数里的默认值）----
+	{
+		const FString DataPath = FString::Printf(TEXT("/Game/Data/DA_Enemy_%s.DA_Enemy_%s"), Type, Type);
+		ConstructorHelpers::FObjectFinder<UEnemyData> Finder(*DataPath);
+		if (Finder.Succeeded())
+		{
+			EnemyData = Finder.Object;
+		}
+	}
+	{
+		const FString AIPath = FString::Printf(TEXT("/Game/Data/DA_AI_%s.DA_AI_%s"), Type, Type);
+		ConstructorHelpers::FObjectFinder<UAIDataAsset> Finder(*AIPath);
+		if (Finder.Succeeded())
+		{
+			AICharacterAsset = Finder.Object;
+		}
+	}
+
+	// ---- 模型与动画：/Game/Monsters/Ruins/<MonsterFolder>/ ----
+	const FString Root = FString::Printf(TEXT("/Game/Monsters/Ruins/%s/"), MonsterFolder);
+	{
+		const FString MeshPath = FString::Printf(TEXT("%sSK_%s.SK_%s"), *Root, MonsterFolder, MonsterFolder);
+		ConstructorHelpers::FObjectFinder<USkeletalMesh> Finder(*MeshPath);
+		if (Finder.Succeeded())
+		{
+			MonsterMesh = Finder.Object;
+		}
+	}
+
+	// 动画命名规则：A_<MonsterFolder>_<动作>
+	auto LoadAnim = [&Root, MonsterFolder](const TCHAR* Action) -> UAnimSequence*
+	{
+		const FString Path = FString::Printf(TEXT("%sAnimations/A_%s_%s.A_%s_%s"),
+			*Root, MonsterFolder, Action, MonsterFolder, Action);
+		ConstructorHelpers::FObjectFinder<UAnimSequence> Finder(*Path);
+		return Finder.Succeeded() ? Finder.Object : nullptr;
+	};
+
+	WalkAnimation = LoadAnim(TEXT("Walk"));
+	DeathAnimation = LoadAnim(TEXT("Death"));
+
+	if (UAnimSequence* First = LoadAnim(AttackA))
+	{
+		AttackAnimations.Add(First);
+	}
+	if (AttackB)
+	{
+		if (UAnimSequence* Second = LoadAnim(AttackB))
+		{
+			AttackAnimations.Add(Second);
+		}
+	}
 }
 
 void AMJEnemyBase::ApplyPerception()
