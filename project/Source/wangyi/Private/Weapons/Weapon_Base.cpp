@@ -72,34 +72,6 @@ void AWeapon_Base::AttachToOwnerHand()
 			bAttachedToOwner = true;
 			return;
 		}
-
-		// 没有插槽就按名字特征找手部骨骼。
-		// MMD 模型是日文骨名（右手首 之类），不会叫 hand_r，所以必须做这一步，
-		// 否则就会退回挂在角色中心 —— 表现就是"枪固定在模型中心、不跟手"。
-		if (USkeletalMesh* Skel = OwnerMesh->GetSkeletalMeshAsset())
-		{
-			static const TCHAR* HandHints[] = {
-				TEXT("hand_r"), TEXT("righthand"), TEXT("right_hand"), TEXT("wrist_r"), TEXT("r_wrist"),
-				TEXT("右手首"), TEXT("右手"), TEXT("hand"), TEXT("wrist"), TEXT("手首")
-			};
-
-			const FReferenceSkeleton& RefSkeleton = Skel->GetRefSkeleton();
-			for (int32 BoneIndex = 0; BoneIndex < RefSkeleton.GetNum(); ++BoneIndex)
-			{
-				const FName BoneName = RefSkeleton.GetBoneName(BoneIndex);
-				const FString BoneStr = BoneName.ToString();
-				for (const TCHAR* Hint : HandHints)
-				{
-					if (BoneStr.Contains(Hint, ESearchCase::IgnoreCase))
-					{
-						AttachToComponent(OwnerMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale, BoneName);
-						bAttachedToOwner = true;
-						UE_LOG(LogTemp, Display, TEXT("[Weapon] 挂到手骨: %s"), *BoneStr);
-						return;
-					}
-				}
-			}
-		}
 	}
 
 	if (USceneComponent* OwnerRoot = OwnerChar->GetRootComponent())
