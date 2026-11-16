@@ -1,4 +1,7 @@
 #include "Game/SurvivalGameMode.h"
+#include "Quests/RuinsQuests.h"
+#include "Characters/RuinsMapCharacter.h"
+#include "Engine/GameInstance.h"
 #include "MyCharacter.h"
 #include "AI/EnemyCharacter.h"
 #include "AIController.h"
@@ -19,6 +22,7 @@ ASurvivalGameMode::ASurvivalGameMode()
 bool ASurvivalGameMode::StartRun(ACombatCharacter* Player)
 {
  if (!HasAuthority() || Result!=EExtractionResult::Waiting || !IsValid(Player) || Player->Health<=0.f) return false;
+ if (auto* GI=GetGameInstance()) if (!GI->GetSubsystem<URuinsQuests>()->BeginRun(Player->FindComponentByClass<UInventoryComponent>())) return false;
  RunPlayer=Player; Result=EExtractionResult::Playing;
  Remaining=FMath::Max(1.f,RoundDuration); Elapsed=0.f; Gold=Kills=ExtractedValue=Score=0;
  ExitProgress=0.f; bExitOpen=false; TideStage=0; SpawnCountdown=0.f;
@@ -89,12 +93,18 @@ void ASurvivalGameMode::HandleDeath(AController* DeadController,AController* Att
  if (Player && DeadController==Player->GetController()) { FinishRun(EExtractionResult::Dead); return; }
  if (AEnemyCharacter* Enemy=Cast<AEnemyCharacter>(DeadController->GetPawn()))
  {
-  if (Player && AttackController && AttackController==Player->GetController()) { ++Kills; AddGold(Enemy->GoldReward); OnUpdated.Broadcast(); }
+  if (Player && AttackController && AttackController==Player->GetController()) { if (auto* GI=GetGameInstance()) GI->GetSubsystem<URuinsQuests>()->Kill(Enemy); ++Kills; AddGold(Enemy->GoldReward); OnUpdated.Broadcast(); }
  }
 }
 void ASurvivalGameMode::FinishRun(EExtractionResult Outcome)
 {
  if (!IsRunning() || (Outcome!=EExtractionResult::Extracted && Outcome!=EExtractionResult::Dead && Outcome!=EExtractionResult::TimedOut)) return;
+ if (auto* GI=GetGameInstance())
+ {
+  auto* Quest=GI->GetSubsystem<URuinsQuests>();
+  auto* Inventory=RunPlayer.IsValid()?RunPlayer->FindComponentByClass<UInventoryComponent>():nullptr;
+  if (!Quest->Finish(Outcome==EExtractionResult::Extracted,Inventory)) return;
+ }
  Result=Outcome; CarriedValue=0;
  if (ACombatCharacter* Player=RunPlayer.Get())
  {
@@ -103,6 +113,7 @@ void ASurvivalGameMode::FinishRun(EExtractionResult Outcome)
    CarriedValue=Inventory->GetRelicValue();
    if (Outcome!=EExtractionResult::Extracted) Inventory->ClearInventory();
   }
+  if(auto* Explorer=Cast<ARuinsMapCharacter>(Player)) Explorer->CloseStorage();
   Player->GetCharacterMovement()->StopMovementImmediately();
   if (IsValid(Player->CurrentWeapon)) Player->CurrentWeapon->StopFire();
   Player->GetCharacterMovement()->DisableMovement();

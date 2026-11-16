@@ -47,8 +47,12 @@ void ARuinsMapGameMode::Tick(float DeltaSeconds)
             }
         }
     }
-    // The original extraction mode disables pawn input on completion, so restart belongs to the mode.
-    if (Result != EExtractionResult::Waiting && !IsRunning())
-        if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
-            if (PC->WasInputKeyJustPressed(EKeys::R)) RestartRun();
+    if (Result == EExtractionResult::Waiting || IsRunning() || bReturningToCamp) return;
+    if (Result == EExtractionResult::Extracted) ExtractionResultSeconds += DeltaSeconds;
+    auto* PC = UGameplayStatics::GetPlayerController(this, 0);
+    if (ExtractionResultSeconds >= 3.f || (PC && PC->WasInputKeyJustPressed(EKeys::R)))
+    {
+        bReturningToCamp = true;
+        UGameplayStatics::OpenLevel(this,TEXT("/Game/Quests/L_QuestHub"));
+    }
 }

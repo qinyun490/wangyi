@@ -21,6 +21,15 @@ class WANGYI_API AExtractionChest : public AActor
  GENERATED_BODY()
 public:
  AExtractionChest();
+ virtual void BeginPlay() override;
+ UPROPERTY(EditAnywhere,Category="Loot") FName LootPool;
+ UPROPERTY(EditAnywhere,Category="Loot") FString PointID;
+ UPROPERTY(EditAnywhere,Category="Loot") bool bPlaceGroundPoint=true;
+ UPROPERTY(EditAnywhere,Category="Loot") FVector GroundOffset=FVector(140,0,45);
+ UPROPERTY(VisibleAnywhere,Category="Loot") TObjectPtr<class UInventoryComponent> Loot;
+ bool CanSearch(const AActor* Player)const;
+ void SyncLoot();
+ FString LootLabel()const;
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Chest") int32 GoldReward=20;
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Chest") FName ChainGroup;
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Chest") bool bLocked=false;
@@ -62,3 +71,4 @@ public:
 private:
  bool bTreasureSpawned=false;
 };
+

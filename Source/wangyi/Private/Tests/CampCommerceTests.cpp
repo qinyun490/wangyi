@@ -1,0 +1,140 @@
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+#include "Quests/RuinsQuests.h"
+#include "Inventory/InventoryComponent.h"
+#include "Editor.h"
+#include "UI/CampCommerceScreen.h"
+#include "Components/Button.h"
+#include "Components/GridPanel.h"
+#include "Components/SizeBox.h"
+#include "Components/VerticalBox.h"
+#include "Components/SpinBox.h"
+#include "Engine/GameInstance.h"
+#include "Misc/AutomationTest.h"
+#include "Kismet/GameplayStatics.h"
+#include "Tests/AutomationEditorCommon.h"
+#include "Tests/AutomationCommon.h"
+#include "UObject/UnrealType.h"
+
+DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FVerifyCampCommerce, FAutomationTestBase*, Test);
+bool FVerifyCampCommerce::Update()
+{
+    UWorld* World=GEditor->PlayWorld;
+    if(!World || !World->GetAuthGameMode<AQuestHubMode>()){Test->AddError(TEXT("Camp PIE world missing"));return true;}
+    // Use a separate profile, inventory and unique slot even when run from an existing editor.
+    auto* Q=NewObject<URuinsQuests>(World->GetGameInstance());
+    Q->State=NewObject<URuinsQuestSave>(Q);
+    Q->Warehouse=NewObject<UInventoryComponent>(Q);
+    Q->Warehouse->GridWidth=3;
+    Q->Warehouse->GridHeight=1;
+    Q->State->Credits=100;
+    const FString Slot=TEXT("CommerceTest_")+FGuid::NewGuid().ToString();
+    FindFProperty<FStrProperty>(Q->GetClass(),TEXT("ProfileSlot"))->SetPropertyValue_InContainer(Q,Slot);
+
+    auto* Settings=GetMutableDefault<UCampCommerceSettings>();
+    TGuardValue<TArray<FCampRecipe>> Recipes(Settings->Recipes, {});
+    TGuardValue<TArray<FCampPrice>> Prices(Settings->Prices, {});
+    FCampRecipe Recipe;Recipe.Product=TEXT("SurveyBlade");
+    FCampIngredient Cost;Cost.Item=TEXT("RuinsShard");Cost.Count=5;
+    Recipe.Materials.Add(Cost);Settings->Recipes.Add(Recipe);
+    FCampPrice Price;Price.Item=Cost.Item;Price.Buy=8;Price.Sell=4;Settings->Prices.Add(Price);
+
+    int32 First=Q->Warehouse->AddItemToGrid(Cost.Item,0,0,3);
+    int32 Second=Q->Warehouse->AddItemToGrid(Cost.Item,2,0,2);
+    FCampOrder Order;Order.Index=0;
+    auto Plan=Q->QuoteCamp(Order);
+    Test->TestEqual(TEXT("small stack consumed"),Plan.Consumed.FindRef(Second),2);
+    Test->TestEqual(TEXT("other stack consumed"),Plan.Consumed.FindRef(First),3);
+    Test->TestTrue(TEXT("rotation after spending frees the row"),Plan.Items.Num()==1 && Plan.Items[0].bRotated);
+    Test->TestEqual(TEXT("preview leaves live stacks"),Q->Warehouse->GetGridItems().Num(),2);
+    Test->TestTrue(TEXT("craft commits"),Q->ConfirmCamp(Order,Plan));
+    Order.Action=ECampAction::Buy;
+    Test->TestFalse(TEXT("full warehouse cannot buy"),Q->QuoteCamp(Order).Issue.IsEmpty());
+    Q->Warehouse->LoadContents({});
+    First=Q->Warehouse->AddItemToGrid(Cost.Item,0,0,9);
+    Second=Q->Warehouse->AddItemToGrid(Cost.Item,1,0,2);
+    Order.Quantity=2;
+    Plan=Q->QuoteCamp(Order);
+    Test->TestEqual(TEXT("first stack topped up"),Plan.Added.FindRef(First),1);
+    Test->TestEqual(TEXT("second stack topped up"),Plan.Added.FindRef(Second),1);
+    Test->TestTrue(TEXT("purchase commits"),Q->ConfirmCamp(Order,Plan));
+    Test->TestEqual(TEXT("purchase charged once"),Q->State->Credits,84);
+    Test->TestFalse(TEXT("stale preview rejected"),Q->ConfirmCamp(Order,Plan));
+    Order.Action=ECampAction::Sell;Order.UID=Second;Order.Quantity=2;
+    Plan=Q->QuoteCamp(Order);
+    Test->TestTrue(TEXT("selected stack sold"),Q->ConfirmCamp(Order,Plan));
+    FInventoryItem Remaining;
+    Test->TestTrue(TEXT("selected UID has one left"),Q->Warehouse->FindItem(Second,Remaining) && Remaining.StackCount==1);
+    Test->TestTrue(TEXT("neighbor stack untouched"),Q->Warehouse->FindItem(First,Remaining) && Remaining.StackCount==10);
+    auto* Saved=Cast<URuinsQuestSave>(UGameplayStatics::LoadGameFromSlot(Slot,0));
+    Test->TestTrue(TEXT("wallet and inventory saved together"),Saved && Saved->Credits==92 && Saved->WarehouseItems.Num()==2);
+    Order.Action=ECampAction::Buy;Order.Quantity=99;
+    Test->TestFalse(TEXT("unaffordable batch rejected"),Q->QuoteCamp(Order).Issue.IsEmpty());
+    Q->Warehouse->LoadContents({});Q->Warehouse->GridWidth=1;
+    Q->State->Credits=1000;Order.Quantity=11;
+    Test->TestFalse(TEXT("reject whole oversized batch"),Q->QuoteCamp(Order).Issue.IsEmpty());
+    Order.Quantity=10;
+    Test->TestTrue(TEXT("smaller batch fits"),Q->QuoteCamp(Order).Issue.IsEmpty());
+    // Exercise the saved Designer assets and their delegates using this isolated inventory.
+    auto OpenScreen=[&](const TCHAR* Path,ECampAction Action){
+        auto* Screen=CreateWidget<UCampCommerceScreen>(World,LoadClass<UCampCommerceScreen>(nullptr,Path));
+        if(Screen){Screen->TakeWidget();Screen->Open(Q,Action,FSimpleDelegate());}
+        return Screen;
+    };
+    Q->Warehouse->GridWidth=3;
+    Q->Warehouse->AddItemAuto(Cost.Item,5);
+    if(auto* Craft=OpenScreen(TEXT("/Game/UI/Inventory/WBP_CampCraft.WBP_CampCraft_C"),ECampAction::Craft)){
+        auto* Rows=CastChecked<UVerticalBox>(Craft->GetWidgetFromName(TEXT("CatalogList")));
+        Test->TestEqual(TEXT("Recipe list populated from settings"),Rows->GetChildrenCount(),1);
+        auto* Grid=CastChecked<UGridPanel>(Craft->GetWidgetFromName(TEXT("WarehouseGrid")));
+        Test->TestEqual(TEXT("Three background cells and one crafted sword"),Grid->GetChildrenCount(),4);
+        CastChecked<UButton>(Craft->GetWidgetFromName(TEXT("PreviewButton")))->OnClicked.Broadcast();
+        Test->TestEqual(TEXT("Preview toggle does not spend materials"),Q->Warehouse->GetGridItems()[0].StackCount,5);
+        CastChecked<UButton>(Craft->GetWidgetFromName(TEXT("ConfirmButton")))->OnClicked.Broadcast();
+        Test->TestTrue(TEXT("Designer confirm calls craft settlement"),Q->Warehouse->GetGridItems()[0].ItemID==Recipe.Product);
+    }else Test->AddError(TEXT("Craft designer asset failed to load"));
+    Q->Warehouse->LoadContents({});
+    First=Q->Warehouse->AddItemToGrid(Cost.Item,0,0,8);
+    Second=Q->Warehouse->AddItemToGrid(Cost.Item,1,0,3);
+    Q->State->Credits=40;
+    if(auto* Shop=OpenScreen(TEXT("/Game/UI/Inventory/WBP_CampShop.WBP_CampShop_C"),ECampAction::Buy)){
+        auto* Rows=CastChecked<UVerticalBox>(Shop->GetWidgetFromName(TEXT("CatalogList")));
+        auto* Product=Cast<UCampCommerceEntry>(Rows->GetChildAt(0));
+        if(Product)Product->EntryButton->OnClicked.Broadcast();else Test->AddError(TEXT("Product row missing"));
+        auto* Confirm=CastChecked<UButton>(Shop->GetWidgetFromName(TEXT("ConfirmButton")));
+        auto* Qty=CastChecked<USpinBox>(Shop->GetWidgetFromName(TEXT("QuantityInput")));
+        Qty->SetValue(8);Qty->OnValueChanged.Broadcast(8);
+        Test->TestFalse(TEXT("Invalid purchase disables designer confirm"),Confirm->GetIsEnabled());
+        CastChecked<UButton>(Shop->GetWidgetFromName(TEXT("SmallerButton")))->OnClicked.Broadcast();
+        Test->TestEqual(TEXT("Accept affordable five"),Qty->GetValue(),5.f);
+        Confirm->OnClicked.Broadcast();
+        Test->TestEqual(TEXT("Purchase settles through button"),Q->State->Credits,0);
+        CastChecked<UButton>(Shop->GetWidgetFromName(TEXT("ModeButton")))->OnClicked.Broadcast();
+        auto* Grid=CastChecked<UGridPanel>(Shop->GetWidgetFromName(TEXT("WarehouseGrid")));
+        auto* Footprint=Cast<USizeBox>(Grid->GetChildAt(4));
+        auto* Selected=Footprint?Cast<UCampCommerceEntry>(Footprint->GetContent()):nullptr;
+        if(Selected){
+            Selected->EntryButton->OnClicked.Broadcast();Qty->SetValue(2);Qty->OnValueChanged.Broadcast(2);
+            Confirm->OnClicked.Broadcast();
+            Test->TestEqual(TEXT("Sale paid once"),Q->State->Credits,8);
+            Test->TestTrue(TEXT("Designer selection retains exact UID"),Q->Warehouse->FindItem(Second,Remaining) && Remaining.StackCount==4);
+            Test->TestTrue(TEXT("Other stack untouched"),Q->Warehouse->FindItem(First,Remaining) && Remaining.StackCount==10);
+        }else Test->AddError(TEXT("Warehouse item template unavailable"));
+    }else Test->AddError(TEXT("Shop designer asset failed to load"));
+    UGameplayStatics::DeleteGameInSlot(Slot,0);
+    return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCampCommerceTest,"Wangyi.Inventory.CampCommerce",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FCampCommerceTest::RunTest(const FString&)
+{
+    ADD_LATENT_AUTOMATION_COMMAND(FEditorLoadMap(TEXT("/Game/Quests/L_QuestHub")));
+    ADD_LATENT_AUTOMATION_COMMAND(FStartPIECommand(false));
+    ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(1.f));
+    ADD_LATENT_AUTOMATION_COMMAND(FVerifyCampCommerce(this));
+    ADD_LATENT_AUTOMATION_COMMAND(FEndPlayMapCommand());
+    return true;
+}
+#endif
+
+
+
+

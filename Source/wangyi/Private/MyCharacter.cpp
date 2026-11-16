@@ -143,7 +143,7 @@ void AMyCharacter::Look(const FInputActionValue& Value)
 	if (Controller)
 	{
 		AddControllerYawInput(Input.X);
-		AddControllerPitchInput(Input.Y);
+		AddControllerPitchInput(-Input.Y);
 	}
 }
 

@@ -16,7 +16,7 @@ class WANGYI_API URoomPageWidget : public UUserWidget
 {
     GENERATED_BODY()
 public:
-    void SetMenu(URoomMenuWidget* InMenu) { Menu = InMenu; }
+    void SetMenu(URoomMenuWidget* InMenu);
 
     UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional)) TObjectPtr<UButton> ViewRoomsButton;
     UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional)) TObjectPtr<UButton> CreateRoomButton;
@@ -52,3 +52,4 @@ private:
     UFUNCTION() void Start();
     UFUNCTION() void Leave();
 };
+
