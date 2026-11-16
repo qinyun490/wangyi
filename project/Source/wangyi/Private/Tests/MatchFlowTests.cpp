@@ -1,6 +1,10 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
 #include "Engine/World.h"
+#include "Engine/GameInstance.h"
+#include "Engine/EngineBaseTypes.h"
+#include "GameFramework/GameModeBase.h"
+#include "GameFramework/WorldSettings.h"
 #include "Game/TeamMatchGameState.h"
 #include "Player/MatchPlayerState.h"
 #include "Characters/CombatCharacter.h"
@@ -41,6 +45,21 @@ bool FMatchStateTest::RunTest(const FString& Parameters)
             State->PlayerArray.Remove(TPlayer);
             TestEqual(TEXT("Removed player is not counted"), State->GetTeamPlayerCount(ETeam::T), 0);
         }
+    }
+
+    // 引擎 APawn::ShouldTakeDamage 的判定是：
+    //   (GetLocalRole() < ROLE_Authority) || !CanBeDamaged() || !GetWorld()->GetAuthGameMode() || (Damage == 0.f)
+    // 不通过就 return 0 —— 也就是说「世界没有 authority GameMode 时，Pawn 受伤一律为 0」。
+    // UWorld::CreateWorld 造出来的裸世界没有 GameMode，于是这里的伤害断言会静默全为 0
+    // （不是游戏代码的问题，是夹具缺一个 GameMode）。故先补一个最简 authority GameMode：
+    // 不调用 InitGame、不建对局，只为满足引擎那条前置判定。
+    UGameInstance* GameInstance = NewObject<UGameInstance>(World);
+    World->SetGameInstance(GameInstance);
+    World->GetWorldSettings()->DefaultGameMode = AGameModeBase::StaticClass();
+    if (!TestTrue(TEXT("Authority GameMode installed"), World->SetGameMode(FURL())))
+    {
+        World->DestroyWorld(false);
+        return false;
     }
 
     ACombatCharacter* Character = World->SpawnActor<ACombatCharacter>();
