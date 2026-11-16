@@ -1,6 +1,14 @@
 ﻿# 规范闸门检查脚本（§1.5 硬闸门）
-# 用法: powershell -ExecutionPolicy Bypass -File tools/gate_check.ps1 [--strict]
+# 用法: powershell -ExecutionPolicy Bypass -File tools/gate_check.ps1 [-Strict]
 # 返回: exit 0 表示全部通过，exit 1 表示有 FAIL 项
+#
+# 说明:
+#   -Strict   把全部 WARN 升级为 FAIL（收口前用）。欠账清单里的项同样会被升级——
+#             即"欠账不许再拖"。
+#   闸门1 红线支持 index.json 的 redlines[].scope：仓库相对路径通配符（正斜杠），
+#             限定该条红线只扫哪些文件；不填 = 全 project/Source。
+#   注意：本脚本自身必须保存为「UTF-8 带 BOM」，否则 PowerShell 5.1 会按 ANSI 读，
+#       中文关键词变乱码、闸门3a 全线误报（见 logs/dev/2026-11-06-视角反转修复.md 雷区3）。
 
 param(
     [switch]$Strict
@@ -21,6 +29,11 @@ function Write-Fail([string]$msg) {
 }
 
 function Write-Warn([string]$msg) {
+    if ($script:Strict) {
+        # --strict：WARN 一律升级为 FAIL（欠账清单也一起升级，欠账只许减不许增）
+        Write-Fail "[--strict 升级] $msg"
+        return
+    }
     $script:WarnCount++
     $script:WarnDetails += $msg
     Write-Host "  [WARN] $msg" -ForegroundColor Yellow
@@ -79,6 +92,7 @@ if (!(Test-Path $script:IndexPath)) {
 $index = Get-Content -Path $script:IndexPath -Raw -Encoding UTF8 | ConvertFrom-Json
 Write-Host "=== 规范闸门检查 ==="
 Write-Host "仓库根: $script:RepoRoot"
+Write-Host ("模式  : " + $(if ($Strict) { "--strict（WARN 升级为 FAIL）" } else { "普通（WARN 只提示）" }))
 Write-Host ""
 
 # ============================================================
@@ -86,20 +100,37 @@ Write-Host ""
 # ============================================================
 Write-Host "闸门 1: 红线 grep"
 $sourcePath = Join-Path $script:RepoRoot "project/Source"
-$redlines = $index.redlines
+$redlines = @($index.redlines)
+if ($redlines.Count -eq 0) {
+    # 空 redlines 会让本节"零输出地空转"——这是必须明确报出来的问题，不能装作通过
+    Write-Warn "红线清单为空（index.json 的 redlines 是空数组）：§1.5 要求的红线检查实际没有在跑"
+} else {
+    Write-Host ("  已登记红线: " + $redlines.Count + " 条")
+}
 foreach ($rl in $redlines) {
     $pattern = $rl.pattern
     $description = $rl.name + " — " + $rl.description
     $whitelist = @()
     if ($rl.whitelist) { $whitelist = @($rl.whitelist) }
+    # scope：限定本红线只扫哪些文件（仓库相对路径通配符，正斜杠）。不填 = 全 project/Source
+    $scope = @()
+    if ($rl.scope) { $scope = @($rl.scope) }
 
     $matchedAny = $false
     $items = Get-ChildItem -Path $sourcePath -Recurse -File -Include *.h,*.cpp -ErrorAction SilentlyContinue
     foreach ($f in $items) {
         $relPath = $f.FullName.Substring($script:RepoRoot.Length + 1)
+        $relPathNorm = $relPath -replace "\\", "/"
+
+        if ($scope.Count -gt 0) {
+            $inScope = $false
+            foreach ($sc in $scope) { if ($relPathNorm -like $sc) { $inScope = $true; break } }
+            if (-not $inScope) { continue }
+        }
+
         $inWhitelist = $false
         foreach ($wl in $whitelist) {
-            if ($relPath -like $wl) { $inWhitelist = $true; break }
+            if ($relPathNorm -like ($wl -replace "\\", "/")) { $inWhitelist = $true; break }
         }
         if ($inWhitelist) { continue }
 
@@ -203,7 +234,8 @@ if ($contractFail -eq 0) {
 Write-Host "  3b: 单文件行数检查（≤ 400 行）"
 $lineFail = 0
 foreach ($f in (Get-ChildItem -Path $script:RepoRoot/project/Source -Recurse -File -Include *.h,*.cpp -ErrorAction SilentlyContinue)) {
-    $lines = (Get-Content -Path $f.FullName).Count
+    # 必须显式 -Encoding UTF8：无 BOM 的 UTF-8 源码在 PS 5.1 下按 ANSI 读会低估行数（曾漏报超行）
+    $lines = (Get-Content -Path $f.FullName -Encoding UTF8).Count
     $relPath = $f.FullName.Substring($script:RepoRoot.Length + 1)
     if ($lines -gt 400) {
         $isDebt = $false
@@ -227,7 +259,7 @@ if ($lineFail -eq 0) {
 Write-Host "  3c: 薄场景检查（代码层面）"
 $thinSceneFail = 0
 foreach ($f in (Get-ChildItem -Path $script:RepoRoot/project/Source -Recurse -File -Include *.cpp -ErrorAction SilentlyContinue)) {
-    $content = Get-Content -Path $f.FullName -Raw -ErrorAction SilentlyContinue
+    $content = Get-Content -Path $f.FullName -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
     if ($content -and $content -match "new\s+.*\(") {
         $relPath = $f.FullName.Substring($script:RepoRoot.Length + 1)
         Write-Warn "潜在越权造节点: $relPath（使用了 new() 构造对象，需确认是否为结构型节点）"
@@ -243,40 +275,115 @@ if ($thinSceneFail -eq 0) {
 # ============================================================
 Write-Host ""
 Write-Host "闸门 4: 场景·预制体挂载审查"
-$mapFiles = Get-ChildItem -Path $script:RepoRoot/project/Content -Recurse -File -Include *.umap -ErrorAction SilentlyContinue
-$mapCount = $mapFiles.Count
-Write-Host "  发现地图文件: $mapCount 个"
-foreach ($mf in $mapFiles) {
-    $relPath = $mf.FullName.Substring($script:RepoRoot.Length + 1)
-    Write-Pass "  地图: $relPath"
-}
-Write-Warn "场景·预制体挂载审查：.umap/.uasset 为二进制格式，需在编辑器中人工审查挂载关系"
+$mapFiles = @(Get-ChildItem -Path $script:RepoRoot/project/Content -Recurse -File -Include *.umap -ErrorAction SilentlyContinue)
+Write-Host "  发现地图文件: $($mapFiles.Count) 个"
 
-# ============================================================
-# 闸门 5: 数据↔代码关联 --strict（§6.5）
-# ============================================================
-Write-Host ""
-Write-Host "闸门 5: 数据↔代码关联检查 (--strict)"
-$dataTableFiles = Get-ChildItem -Path $script:RepoRoot/project/Content -Recurse -File -Include *.uasset -ErrorAction SilentlyContinue | Where-Object { $_.Name -like "*DT_*" -or $_.Name -like "*DataTable*" }
-$dtCount = $dataTableFiles.Count
-Write-Host "  发现数据表资产: $dtCount 个"
-
-$dtRefsInCode = 0
-foreach ($f in (Get-ChildItem -Path $script:RepoRoot/project/Source -Recurse -File -Include *.h,*.cpp -ErrorAction SilentlyContinue)) {
-    $content = Get-Content -Path $f.FullName -Raw -ErrorAction SilentlyContinue
-    if ($content -and ($content -match "DataTable" -or $content -match "FName ItemID" -or $content -match "RowHandle")) {
-        $dtRefsInCode++
+# 汇总 Config 文本与 docs 文本，供 4a/4b/4c 用
+$configText = ""
+$configDir = Join-Path $script:RepoRoot "project/Config"
+if (Test-Path $configDir) {
+    foreach ($cf in (Get-ChildItem -Path $configDir -File -ErrorAction SilentlyContinue)) {
+        $configText += (Get-Content -Path $cf.FullName -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)
     }
 }
-if ($dtRefsInCode -gt 0) {
-    Write-Pass "  代码中发现 DataTable 引用: $dtRefsInCode 个文件"
-} else {
-    Write-Warn "  代码中未发现 DataTable 引用（可能未启用数据驱动）"
+$docsText = ""
+foreach ($df in (Get-ChildItem -Path (Join-Path $script:RepoRoot "docs") -Recurse -File -Include *.md -ErrorAction SilentlyContinue)) {
+    $docsText += (Get-Content -Path $df.FullName -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)
 }
 
+# 4a: Config 里指向的地图必须真实存在（防"配置指着一个不存在的地图"）
+$mapRefFail = 0
+foreach ($key in @("GameDefaultMap", "EditorStartupMap", "ServerDefaultMap", "TransitionMap", "GameDefaultMapOverride")) {
+    foreach ($m in [regex]::Matches($configText, ($key + "=(/Game/[^\r\n]+)"))) {
+        $assetPath = $m.Groups[1].Value.Trim()
+        $rel = ($assetPath -replace "^/Game/", "project/Content/") + ".umap"
+        if (-not (Test-Path (Join-Path $script:RepoRoot $rel))) {
+            Write-Fail "配置 $key 指向的地图不存在: $assetPath"
+            $mapRefFail++
+        }
+    }
+}
+if ($mapRefFail -eq 0) {
+    Write-Pass "  4a: Config 指向的地图全部存在"
+}
+
+# 4b: 默认 GameMode 指向的类必须在源码里存在
+$gmFail = 0
+foreach ($m in [regex]::Matches($configText, "GlobalDefaultGameMode=/Script/[A-Za-z0-9_]+\.([A-Za-z0-9_]+)")) {
+    $cls = $m.Groups[1].Value
+    if (-not (Test-SymbolExists -symbol $cls -searchPath (Join-Path $script:RepoRoot "project/Source"))) {
+        Write-Fail "GlobalDefaultGameMode 指向的类在源码里不存在: $cls"
+        $gmFail++
+    }
+}
+if ($gmFail -eq 0) {
+    Write-Pass "  4b: 默认 GameMode 类在源码里存在"
+}
+
+# 4c: 盘上的地图必须被 Config 或 docs 引用（防新增地图没人登记）
+$unrefMap = @()
+foreach ($mf in $mapFiles) {
+    $baseName = $mf.BaseName
+    if (($configText -match [regex]::Escape($baseName)) -or ($docsText -match [regex]::Escape($baseName))) {
+        Write-Pass "  地图: $($mf.FullName.Substring($script:RepoRoot.Length + 1))"
+    } else {
+        $unrefMap += $mf.FullName.Substring($script:RepoRoot.Length + 1)
+    }
+}
+foreach ($u in $unrefMap) {
+    Write-Warn "地图未被任何 Config/docs 引用（疑似未登记）: $u"
+}
+
+Write-Warn "场景·预制体挂载审查：.umap/.uasset 为二进制格式，'每个场景只挂与本文件相关的节点与脚本' 仍需在编辑器中人工审查"
+
+# ============================================================
+# 闸门 5: 数据↔代码关联（§6.5 双向）
+# ============================================================
+Write-Host ""
+Write-Host "闸门 5: 数据↔代码关联检查"
+
+# 5a: 物品键双向对照 —— 表里配了的键必须有人读；代码读了的键必须在表里
+#     本项目当前没有 DT_ 资产，唯一的"表"是代码里的默认物品表 + 07 文档里的物品表，故以二者对照
+$codeItems = @()
+$builderPath = Join-Path $script:RepoRoot "project/Source/wangyi/Private/Data/DefaultDataTableBuilder.cpp"
+if (Test-Path $builderPath) {
+    $builderText = Get-Content -Path $builderPath -Raw -Encoding UTF8
+    foreach ($m in [regex]::Matches($builderText, 'AddDefault\(\s*TEXT\("([^"]+)"\)')) {
+        $codeItems += $m.Groups[1].Value
+    }
+}
+$docItems = @()
+$itemsDocPath = Join-Path $script:RepoRoot "docs/Agent/07_编辑器接线清单.md"
+if (Test-Path $itemsDocPath) {
+    $itemsDocText = Get-Content -Path $itemsDocPath -Raw -Encoding UTF8
+    foreach ($m in [regex]::Matches($itemsDocText, '(?m)^\|\s*([A-Za-z][A-Za-z0-9_]*)\s*\|\s*\d+\s*\|')) {
+        $docItems += $m.Groups[1].Value
+    }
+}
+if ($codeItems.Count -eq 0 -or $docItems.Count -eq 0) {
+    Write-Warn "物品键双向对照跳过：代码侧 $($codeItems.Count) 项 / 文档侧 $($docItems.Count) 项"
+} else {
+    $missingInCode = @($docItems | Where-Object { $codeItems -notcontains $_ })
+    $missingInDoc = @($codeItems | Where-Object { $docItems -notcontains $_ })
+    if ($missingInCode.Count -gt 0) {
+        Write-Fail "  物品表里配了但代码没有读: $($missingInCode -join ', ')"
+    }
+    if ($missingInDoc.Count -gt 0) {
+        Write-Fail "  代码读了但物品表里没有: $($missingInDoc -join ', ')"
+    }
+    if ($missingInCode.Count -eq 0 -and $missingInDoc.Count -eq 0) {
+        Write-Pass "  物品键双向一致（代码 $($codeItems.Count) 项 = 文档 $($docItems.Count) 项）"
+    }
+}
+
+# 5b: 数据表资产（将来建了 DT_ 资产要在这里登记）
+$dataTableFiles = @(Get-ChildItem -Path $script:RepoRoot/project/Content -Recurse -File -Include *.uasset -ErrorAction SilentlyContinue | Where-Object { $_.Name -like "*DT_*" -or $_.Name -like "*DataTable*" })
+Write-Host "  发现数据表资产: $($dataTableFiles.Count) 个"
+
+# 5c: 数据结构体必须真的被代码引用（防"死配置"）
 $structUsage = 0
 foreach ($f in (Get-ChildItem -Path $script:RepoRoot/project/Source -Recurse -File -Include *.h,*.cpp -ErrorAction SilentlyContinue)) {
-    $content = Get-Content -Path $f.FullName -Raw -ErrorAction SilentlyContinue
+    $content = Get-Content -Path $f.FullName -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
     if ($content -and $content -match "FItemDefinition|FInventoryItem|FInventorySlot") {
         $structUsage++
     }
@@ -318,6 +425,25 @@ foreach ($p in $indexDocPaths) {
 }
 if ($docDrift -eq 0) {
     Write-Pass "  文档索引路径: 全部存在"
+}
+
+# 文档内部互引：被引用的 Agent 文档必须在磁盘上存在（防"指向不存在文档"）
+$agentDocs = @(Get-ChildItem -Path (Join-Path $script:RepoRoot "docs") -Recurse -File -Include *.md -ErrorAction SilentlyContinue)
+$brokenRef = 0
+foreach ($df in $agentDocs) {
+    $body = Get-Content -Path $df.FullName -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
+    foreach ($m in [regex]::Matches($body, '\b(\d{2}_[^\s\)\]，,、。]+\.md)')) {
+        $refName = $m.Groups[1].Value
+        $found = $agentDocs | Where-Object { $_.Name -eq $refName }
+        if (-not $found) {
+            # 普通模式只提示；--strict 会升级为 FAIL（收口时必须清零）
+            Write-Warn "文档互引悬空: $($df.Name) 指向不存在的 $refName"
+            $brokenRef++
+        }
+    }
+}
+if ($brokenRef -eq 0) {
+    Write-Pass "  文档互引: 无悬空引用"
 }
 
 $allowedRootFiles = @(".gitattributes", ".gitignore", "AGENTS.md", "CLAUDE.md", "index.json")

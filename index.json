@@ -272,7 +272,37 @@
 
                       ],
     "redlines":  [
-
+                     {
+                         "id":  "R-01",
+                         "name":  "持久化唯一出口",
+                         "description":  "存档读写 API 只允许出现在存档系统（§4.4 持久化唯一出口）。白名单 = 唯一出口文件。",
+                         "pattern":  "SaveGameToSlot|LoadGameFromSlot|DoesSaveGameExist|CreateSaveGameObject|DeleteGameInSlot|ProjectSavedDir",
+                         "severity":  "FAIL",
+                         "whitelist":  [
+                                           "project/Source/wangyi/Private/Systems/MJSaveSystem.cpp"
+                                       ]
+                     },
+                     {
+                         "id":  "R-02",
+                         "name":  "全局时间倍率唯一出口",
+                         "description":  "全局时间倍率只允许由专门的出口系统改（§4.4/§7.5 时间与倍率）。本项目当前尚无该出口系统，故白名单为空：任何新增的全局改速都会红，需要先建出口再进白名单。",
+                         "pattern":  "GlobalTimeDilation|SetGlobalTimeDilation",
+                         "severity":  "FAIL",
+                         "whitelist":  [
+                                       ]
+                     },
+                     {
+                         "id":  "R-03",
+                         "name":  "接口层零依赖（Interaction/）",
+                         "description":  "Interaction/ 是接口层，只依赖引擎，不得 include 任何具体域（§3.4 用接口不用基类，保证新增可交互物不碰玩家代码）。",
+                         "pattern":  "#include\\s+\"(AI|Characters|Components|Data|Editor|Game|Gameplay|Inventory|Items|Player|Systems|UI|Weapons)/",
+                         "severity":  "FAIL",
+                         "scope":  [
+                                       "project/Source/wangyi/*/Interaction/*"
+                                   ],
+                         "whitelist":  [
+                                       ]
+                     }
                  ],
     "codeRules":  {
 
