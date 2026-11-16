@@ -64,6 +64,12 @@ void ACombatCharacter::Died()
     {
         CurrentWeapon->Destroy();
     }
+    FinishDeath();
+}
+
+void ACombatCharacter::FinishDeath()
+{
+    // 默认收尾就是立即销毁；派生类（如 AEnemyCharacter）覆盖成"等死亡动画播完再销毁"
     Destroy();
 }
 

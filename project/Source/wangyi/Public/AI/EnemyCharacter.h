@@ -14,6 +14,7 @@ class UAISenseConfig_Sight;
 class UAIPerceptionComponent;
 class UEnemyHealthWidget;
 class AMJPatrolRoute;
+class UAnimSequence;
 
 UCLASS()
 class WANGYI_API AEnemyCharacter : public ACombatCharacter
@@ -89,4 +90,29 @@ public:
 	UFUNCTION()
 	void OnPerceptionUpdated(AActor* Actor, FAIStimulus Stimulus);
 	void UpdateCurrentEnemy();
+
+	// ==== 死亡动画（2026-11-16 从 main 接入）====
+	// 敌人不是"一死就消失"：先播死亡动画，播完才由 FinishDeath() 销毁。
+	// 死亡起点用服务器时间并复制给客户端，两端播的是同一段动画、同一进度。
+public:
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Death")
+	TObjectPtr<UAnimSequence> DeathAnimation;
+
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+protected:
+	// 不立即 Destroy()，而是按动画时长挂一个定时器，等播完再交给 Super 收尾
+	virtual void FinishDeath() override;
+
+private:
+	UPROPERTY(ReplicatedUsing=OnRep_DeathStart)
+	double DeathStart = -1.0;
+
+	UFUNCTION()
+	void OnRep_DeathStart();
+
+	FTimerHandle DeathFinishTimer;
+
+	// 定时轮询：动画真的播到头（或本机是专用服务器）才允许销毁
+	void CheckDeathPlayback();
 };

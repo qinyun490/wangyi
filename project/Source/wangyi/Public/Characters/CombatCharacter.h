@@ -53,6 +53,10 @@ public:
 protected:
 	virtual void BeginPlay() override;
 
+	// 死亡收尾。默认实现就是立即 Destroy()；派生类可覆盖它来延后销毁
+	// （例如 AEnemyCharacter 要等死亡动画播完才销毁）。
+	virtual void FinishDeath();
+
 public:
 	virtual void Tick(float DeltaTime) override;
 	
