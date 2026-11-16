@@ -128,19 +128,6 @@ int32 UMJImportModelsCommandlet::Main(const FString& Params)
 
 	UE_LOG(LogTemp, Display, TEXT("[MJImportModels] 仓库根: %s"), *RepoRoot);
 
-	// 先报告"已经导入过的"资产尺寸——放在导入之前，这样即使后面 AssetTools 崩了，
-	// 尺寸数据也已经拿到了（上一轮就是崩在报告之前，白跑一趟）。
-	{
-		if (USkeletalMesh* Skel = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Characters/Charlotte/Charlotte.Charlotte")))
-		{
-			ReportMesh(Skel);
-		}
-		if (UStaticMesh* Gun = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Weapons/FrostSniper/FrostSniper.FrostSniper")))
-		{
-			ReportMesh(Gun);
-		}
-	}
-
 	// 角色：骨骼网格。缩放先按 1.0 导一次，看日志里的包围盒再决定要不要改。
 	const FImportSpec Character = { TEXT("assets/art/characters/Charlotte/charlott.fbx"), TEXT("/Game/Characters/Charlotte"), TEXT("Charlotte"), true, 1.0f };
 

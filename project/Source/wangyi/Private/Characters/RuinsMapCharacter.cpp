@@ -53,7 +53,8 @@ ARuinsMapCharacter::ARuinsMapCharacter()
     if (CharlotteMesh.Succeeded() && GetMesh())
     {
         GetMesh()->SetSkeletalMeshAsset(CharlotteMesh.Object);
-    }}
+    }
+}
 
 void ARuinsMapCharacter::BeginPlay()
 {

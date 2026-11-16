@@ -39,21 +39,6 @@ void AWeapon_Base::BeginPlay()
 	AttachToOwnerHand();
 }
 
-void AWeapon_Base::Tick(float DeltaTime)
-{
-	Super::Tick(DeltaTime);
-	// 攻击间隔计时是所有武器共有的,放在基类里统一累加
-	FireCooldownTimer += DeltaTime;
-
-	// 兜底重试：武器是在持有者的 BeginPlay 里 SpawnActor 出来的，
-	// 那一刻 SetOwner 还没执行，所以武器自己的 BeginPlay 里挂手必然失败
-	// （Owner 还是空），表现就是"枪留在原地不跟手"。这里每帧补一次，挂上为止。
-	if (!bAttachedToOwner && GetOwner())
-	{
-		AttachToOwnerHand();
-	}
-}
-
 void AWeapon_Base::AttachToOwnerHand()
 {
 	ACombatCharacter* OwnerChar = Cast<ACombatCharacter>(GetOwner());
@@ -69,7 +54,6 @@ void AWeapon_Base::AttachToOwnerHand()
 		if (OwnerMesh->GetSkeletalMeshAsset() && AttachSocketName != NAME_None && OwnerMesh->DoesSocketExist(AttachSocketName))
 		{
 			AttachToComponent(OwnerMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale, AttachSocketName);
-			bAttachedToOwner = true;
 			return;
 		}
 	}
@@ -77,8 +61,14 @@ void AWeapon_Base::AttachToOwnerHand()
 	if (USceneComponent* OwnerRoot = OwnerChar->GetRootComponent())
 	{
 		AttachToComponent(OwnerRoot, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
-		bAttachedToOwner = true;
 	}
+}
+
+void AWeapon_Base::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+	// 攻击间隔计时是所有武器共有的,放在基类里统一累加
+	FireCooldownTimer += DeltaTime;
 }
 
 AController* AWeapon_Base::GetShooterController() const
