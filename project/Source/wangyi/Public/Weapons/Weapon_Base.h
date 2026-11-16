@@ -40,7 +40,7 @@ public:
 	//   Yaw -90 → 让枪的长轴对齐角色前方
 	// 用 MJMeshTune 在 PIE 里现场试出正确值后，把数字写回这里。
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weapon|Grip")
-	FVector GripOffset = FVector(50.f, 0.f, 0.f);
+	FVector GripOffset = FVector(0.f, 60.f, 0.f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weapon|Grip")
 	FRotator GripRotation = FRotator(0.f, -90.f, 0.f);
