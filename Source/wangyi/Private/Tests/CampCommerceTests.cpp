@@ -120,6 +120,39 @@ bool FVerifyCampCommerce::Update()
             Test->TestTrue(TEXT("Other stack untouched"),Q->Warehouse->FindItem(First,Remaining) && Remaining.StackCount==10);
         }else Test->AddError(TEXT("Warehouse item template unavailable"));
     }else Test->AddError(TEXT("Shop designer asset failed to load"));
+    Test->TestFalse(TEXT("Insufficient credits reject upgrade"),Q->UpgradeFacility(ECampFacility::Storage));
+    TGuardValue<FCampUpgradeCosts> ShopCosts(Settings->ShopCosts,{});
+    TGuardValue<FCampUpgradeCosts> CraftCosts(Settings->CraftCosts,{});
+    TGuardValue<FCampUpgradeCosts> StorageCosts(Settings->StorageCosts,{});
+    Settings->ShopCosts.Level2.Add(Cost.Item,11);
+    Settings->CraftCosts.Level2.Add(Cost.Item,1);
+    Settings->StorageCosts.Level2.Add(Cost.Item,1);
+    Settings->StorageCosts.Level3.Add(Cost.Item,1);
+    Q->State->Credits=1000;
+    Settings->ShopCosts.Level2.Add(TEXT("SunSigil"),1);
+    Test->TestFalse(TEXT("Missing second ingredient cancels upgrade"),Q->UpgradeFacility(ECampFacility::Shop));
+    Test->TestTrue(TEXT("Failed upgrade leaves materials and wallet intact"),Q->Warehouse->FindItem(First,Remaining) && Remaining.StackCount==10 && Q->State->Credits==1000);
+    Settings->ShopCosts.Level2.Remove(TEXT("SunSigil"));
+    Q->State->WarehouseRows=Q->Warehouse->GridHeight;
+    auto ClickUpgrade=[&](const TCHAR* Path, ECampAction Action){
+        auto* Screen=OpenScreen(Path,Action);
+        auto* Button=Screen?Cast<UButton>(Screen->GetWidgetFromName(TEXT("UpgradeButton"))):nullptr;
+        if(Test->TestNotNull(TEXT("Designer upgrade button"),Button)) Button->OnClicked.Broadcast();
+    };
+    ClickUpgrade(TEXT("/Game/UI/Inventory/WBP_CampShop.WBP_CampShop_C"),ECampAction::Buy);
+    Test->TestEqual(TEXT("Shop button upgrades facility"),Q->State->ShopLevel,2);
+    Test->TestTrue(TEXT("Materials drawn across both stacks"),!Q->Warehouse->FindItem(First,Remaining) && Q->Warehouse->FindItem(Second,Remaining) && Remaining.StackCount==3);
+    Order.Action=ECampAction::Sell;Order.Index=0;Order.Quantity=2;Order.UID=Second;
+    Test->TestEqual(TEXT("Higher payout on selected stack"),Q->QuoteCamp(Order).Credits,Q->State->Credits+10);
+    ClickUpgrade(TEXT("/Game/UI/Inventory/WBP_CampCraft.WBP_CampCraft_C"),ECampAction::Craft);
+    Test->TestEqual(TEXT("Craft button upgrades facility"),Q->State->CraftLevel,2);
+    Order.Action=ECampAction::Craft;Order.Quantity=1;
+    Test->TestEqual(TEXT("Craft spends four instead of five"),Q->IngredientCount(5),4);
+    Test->TestTrue(TEXT("Storage upgrade"),Q->UpgradeFacility(ECampFacility::Storage));
+    Test->TestTrue(TEXT("Last storage expansion"),Q->UpgradeFacility(ECampFacility::Storage));
+    Test->TestFalse(TEXT("Cap prevents another charge"),Q->UpgradeFacility(ECampFacility::Storage));
+    Saved=Cast<URuinsQuestSave>(UGameplayStatics::LoadGameFromSlot(Slot,0));
+    Test->TestTrue(TEXT("Upgrades and cost persist"),Saved && Saved->StorageLevel==3 && Saved->WarehouseRows==17 && Saved->CraftLevel==2 && Saved->ShopLevel==2 && Saved->Credits==500);
     UGameplayStatics::DeleteGameInSlot(Slot,0);
     return true;
 }
@@ -134,6 +167,8 @@ bool FCampCommerceTest::RunTest(const FString&)
     return true;
 }
 #endif
+
+
 
 
 

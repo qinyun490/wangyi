@@ -40,7 +40,8 @@ public:
     UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UWidget> DropZone;
     UPROPERTY(meta=(BindWidget)) TObjectPtr<UTextBlock> SourceTitle;
     UPROPERTY(meta=(BindWidget)) TObjectPtr<UTextBlock> HintText;
-    FSimpleDelegate CloseAction,DepositAction;
+    FSimpleDelegate CloseAction,DepositAction,UpgradeAction;
+    UFUNCTION() void UpgradeClicked(){UpgradeAction.ExecuteIfBound();}
     virtual void NativeOnInitialized()override;
 private:
     UFUNCTION() void CloseClicked(){CloseAction.ExecuteIfBound();}

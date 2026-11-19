@@ -1,3 +1,4 @@
+#include "Components/Button.h"
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 #include "Tests/AutomationEditorCommon.h"
 #include "Tests/AutomationCommon.h"
@@ -47,6 +48,16 @@ bool FArrangeInventoryDesign::Update()
         if(It->InteractionSurface && It->InteractionSurface->GetContent()==Fixture->Grid){Fixture->Screen=*It;break;}
     auto* Screen=Fixture->Screen.Get();
     if(!Test->TestNotNull(TEXT("Real designer blueprint owns interaction surface"),Screen))return true;
+    Q->State->Credits=100;
+    auto* Settings=GetMutableDefault<UCampCommerceSettings>();
+    TGuardValue<FCampUpgradeCosts> Costs(Settings->StorageCosts,{});
+    Settings->StorageCosts.Level2.Add(TEXT("RuinsShard"),3);
+    Q->Warehouse->AddItemAuto(TEXT("RuinsShard"),3);
+    auto* Upgrade=Cast<UButton>(Screen->GetWidgetFromName(TEXT("UpgradeButton")));
+    if(Test->TestNotNull(TEXT("Storage upgrade button"),Upgrade)) Upgrade->OnClicked.Broadcast();
+    Test->TestEqual(TEXT("Storage button expands live warehouse"),Q->Warehouse->GridHeight,40);
+    auto* ScrollHost=Cast<UNativeWidgetHost>(Screen->GetWidgetFromName(TEXT("WarehouseScrollBar")));
+    Test->TestTrue(TEXT("Warehouse scrollbar mounted"),ScrollHost && ScrollHost->GetContent().IsValid());
     auto* Slot=CastChecked<UCanvasPanelSlot>(Screen->PackRegion->Slot);
     Slot->SetPosition({60,80});Slot->SetSize({144,144});
     return true;
@@ -85,5 +96,6 @@ bool FDesignerInventoryTest::RunTest(const FString&)
     return true;
 }
 #endif
+
 
 

@@ -31,6 +31,16 @@ struct FCampPrice
     UPROPERTY(EditAnywhere, meta=(ClampMin="1")) int32 Sell = 1;
 };
 
+enum class ECampFacility : uint8 { Shop, Craft, Storage };
+
+USTRUCT()
+struct FCampUpgradeCosts
+{
+    GENERATED_BODY()
+    UPROPERTY(EditAnywhere,meta=(DisplayName="升至 2 级（物品 ID → 数量）")) TMap<FName,int32> Level2;
+    UPROPERTY(EditAnywhere,meta=(DisplayName="升至 3 级（物品 ID → 数量）")) TMap<FName,int32> Level3;
+};
+
 UCLASS(Config=Game, DefaultConfig, meta=(DisplayName="营地合成与商店"))
 class WANGYI_API UCampCommerceSettings : public UDeveloperSettings
 {
@@ -39,6 +49,15 @@ public:
     virtual FName GetCategoryName() const override { return TEXT("Game"); }
     UPROPERTY(EditAnywhere,Config,Category="合成台",meta=(TitleProperty="Product")) TArray<FCampRecipe> Recipes;
     UPROPERTY(EditAnywhere,Config,Category="商店",meta=(TitleProperty="Item")) TArray<FCampPrice> Prices;
+    UPROPERTY(EditAnywhere,Config,Category="设施升级",meta=(DisplayName="商店升级材料")) FCampUpgradeCosts ShopCosts;
+    UPROPERTY(EditAnywhere,Config,Category="设施升级",meta=(DisplayName="合成台升级材料")) FCampUpgradeCosts CraftCosts;
+    UPROPERTY(EditAnywhere,Config,Category="设施升级",meta=(DisplayName="仓库升级材料")) FCampUpgradeCosts StorageCosts;
+
+    const TMap<FName,int32>& UpgradeMaterials(ECampFacility Facility,int32 Level) const
+    {
+        const auto& Costs=Facility==ECampFacility::Shop?ShopCosts:Facility==ECampFacility::Craft?CraftCosts:StorageCosts;
+        return Level==1?Costs.Level2:Costs.Level3;
+    }
 };
 
 UENUM(BlueprintType)

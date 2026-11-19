@@ -34,7 +34,7 @@ FCampQuote URuinsQuests::QuoteCamp(const FCampOrder& Order) const
         for(const auto& Cost:Recipe.Materials)
         {
             if(Cost.Count<1 || !Warehouse->GetDefinition(Cost.Item)) return Fail(TEXT("配方材料配置无效"));
-            int64 Need=int64(Cost.Count)*Order.Quantity;
+            int64 Need=int64(IngredientCount(Cost.Count))*Order.Quantity;
             TArray<int32> Candidates;
             for(int32 I=0;I<Q.Items.Num();++I)
                 if(Q.Items[I].ItemID==Cost.Item && Q.Items[I].StackCount>0) Candidates.Add(I);
@@ -65,7 +65,7 @@ FCampQuote URuinsQuests::QuoteCamp(const FCampOrder& Order) const
         {
             auto* Stack=Q.Items.FindByPredicate([&](const auto& I){return I.UID==Order.UID && I.ItemID==Product;});
             if(!Stack || Stack->StackCount<Order.Quantity) return Fail(TEXT("选中堆叠的数量不足"));
-            const int64 Balance=int64(Q.Credits)+int64(Price.Sell)*Order.Quantity;
+            const int64 Balance=int64(Q.Credits)+int64(UnitSalePrice(Price.Sell))*Order.Quantity;
             if(Balance>MAX_int32) return Fail(TEXT("余额达到上限"));
             Q.Credits=Balance;
             Stack->StackCount-=Order.Quantity;
@@ -128,3 +128,88 @@ bool URuinsQuests::ConfirmCamp(const FCampOrder& Order,const FCampQuote& Display
     return true;
 }
 
+
+int32 URuinsQuests::FacilityLevel(ECampFacility Facility) const
+{
+    if (Facility == ECampFacility::Craft) return State->CraftLevel;
+    if (Facility == ECampFacility::Shop) return State->ShopLevel;
+    return State->StorageLevel;
+}
+
+int32 URuinsQuests::UnitSalePrice(int32 Base) const
+{
+    // Round the upgraded price up so low-value salvage also benefits.
+    return FMath::Min<int64>(MAX_int32, (int64(Base)*(100+10*(State->ShopLevel-1))+99)/100);
+}
+
+int32 URuinsQuests::IngredientCount(int32 Base) const
+{
+    return FMath::Max(1, Base-(State->CraftLevel-1));
+}
+
+FString URuinsQuests::UpgradeLabel(ECampFacility Facility) const
+{
+    const int32 Level=FacilityLevel(Facility);
+    const TCHAR* Effect=Facility==ECampFacility::Shop ? TEXT("回收价 +10%") :
+        Facility==ECampFacility::Craft ? TEXT("每种材料少 1 个，最低 1 个") : TEXT("仓库 +8 行");
+    if (Level>=3) return FString::Printf(TEXT("Lv.%d · 已满级"),Level);
+    return FString::Printf(TEXT("Lv.%d → %d · %d 币 · %s"),Level,Level+1,100*Level,Effect);
+}
+
+FString URuinsQuests::UpgradeRequirements(ECampFacility Facility) const
+{
+    const int32 Level=FacilityLevel(Facility);
+    if(Level>=3)return UpgradeLabel(Facility);
+    const auto& Costs=GetDefault<UCampCommerceSettings>()->UpgradeMaterials(Facility,Level);
+    TArray<FString> Lines{UpgradeLabel(Facility),TEXT("仓库材料（持有 / 需要）")};
+    TArray<FName> Keys;
+    Costs.GetKeys(Keys);
+    Keys.Sort(FNameLexicalLess());
+    for(FName ID:Keys){
+        const auto* Def=Warehouse->GetDefinition(ID);
+        const FString Name=Def && !Def->DisplayName.IsEmpty()?Def->DisplayName.ToString():ID.ToString();
+        int64 Have=0;
+        for(const auto& Stack:Warehouse->Contents())if(Stack.ItemID==ID)Have+=Stack.StackCount;
+        Lines.Add(FString::Printf(TEXT("%s  %lld / %d"),*Name,Have,Costs[ID]));
+    }
+    if(Costs.IsEmpty())Lines.Add(TEXT("尚未配置升级材料"));
+    return FString::Join(Lines,TEXT("\n"));
+}
+
+bool URuinsQuests::UpgradeFacility(ECampFacility Facility)
+{
+    if (!Hub() || !State || !Warehouse) { Error=TEXT("请返回营地"); return false; }
+    const int32 Level=FacilityLevel(Facility);
+    if (Level>=3) { Error=TEXT("设施已满级"); return false; }
+    if (State->Credits<100*Level) { Error=TEXT("委托币不足"); return false; }
+    const auto& Costs=GetDefault<UCampCommerceSettings>()->UpgradeMaterials(Facility,Level);
+    if(Costs.IsEmpty()){Error=TEXT("尚未配置升级材料");return false;}
+    auto Items=Warehouse->Contents();
+    for(const auto& Cost:Costs){
+        const auto* Def=Warehouse->GetDefinition(Cost.Key);
+        if(Cost.Key.IsNone() || Cost.Value<=0 || !Def){Error=TEXT("升级材料配置无效");return false;}
+        int32 Need=Cost.Value;
+        for(auto& Stack:Items){
+            if(Stack.ItemID!=Cost.Key || Stack.StackCount<=0)continue;
+            const int32 Take=FMath::Min(Need,Stack.StackCount);
+            Stack.StackCount-=Take;
+            Need-=Take;
+            if(!Need)break;
+        }
+        if(Need){Error=FString::Printf(TEXT("仓库材料不足：%s 还差 %d 个"),*Def->DisplayName.ToString(),Need);return false;}
+    }
+    Items.RemoveAll([](const FInventoryItem& Stack){return Stack.StackCount==0;});
+    auto* Next=DuplicateObject(State.Get(),this);
+    Next->WarehouseItems=Items;
+    Next->Credits-=100*Level;
+    switch (Facility)
+    {
+    case ECampFacility::Shop: ++Next->ShopLevel; break;
+    case ECampFacility::Craft: ++Next->CraftLevel; break;
+    case ECampFacility::Storage: ++Next->StorageLevel; Next->WarehouseRows+=8; break;
+    }
+    if (!Commit(Next)) return false;
+    Warehouse->GridHeight=Next->WarehouseRows;
+    Warehouse->LoadContents(Items);
+    return true;
+}

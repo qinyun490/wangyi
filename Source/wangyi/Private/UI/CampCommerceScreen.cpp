@@ -23,6 +23,7 @@ void UCampCommerceEntry::Display(const FString& Label,int32 Delta)
 void UCampCommerceScreen::NativeOnInitialized()
 {
     Super::NativeOnInitialized();
+    if(auto* UpgradeButton=Cast<UButton>(GetWidgetFromName(TEXT("UpgradeButton")))) UpgradeButton->OnClicked.AddDynamic(this,&UCampCommerceScreen::Upgrade);
     CloseButton->OnClicked.AddDynamic(this,&UCampCommerceScreen::Back);
     ConfirmButton->OnClicked.AddDynamic(this,&UCampCommerceScreen::Confirm);
     PreviewButton->OnClicked.AddDynamic(this,&UCampCommerceScreen::PreviewLayout);
@@ -61,6 +62,19 @@ void UCampCommerceScreen::ChangeMode(ECampAction Action)
         }
         if(Count)Order.Index=0;
     }
+    else {
+        for(const auto& Stack:Profile->Warehouse->GetGridItems()){
+            int32 I=Settings->Prices.IndexOfByPredicate([&](const FCampPrice& P){return P.Item==Stack.ItemID;});
+            if(I==INDEX_NONE)continue;
+            auto* Entry=CreateWidget<UCampCommerceEntry>(this,ListEntryClass);
+            if(!Entry)continue;
+            Entry->Display(FString::Printf(TEXT("%s ×%d · %d 币/个"),*NameFor(Stack.ItemID),Stack.StackCount,Profile->UnitSalePrice(Settings->Prices[I].Sell)));
+            Entry->SelectAction=FSimpleDelegate::CreateUObject(this,&UCampCommerceScreen::Select,I,Stack.UID);
+            CatalogList->AddChildToVerticalBox(Entry);
+        }
+    }
+    if(auto* Heading=Cast<UTextBlock>(GetWidgetFromName(TEXT("CatalogHeading"))))
+        Heading->SetText(FText::FromString(Craft?TEXT("配方"):Action==ECampAction::Sell?TEXT("可出售的堆叠"):TEXT("可购买商品")));
     if(ModeText)ModeText->SetText(FText::FromString(Action==ECampAction::Sell?TEXT("切换到购买"):TEXT("切换到出售")));
     ConfirmText->SetText(FText::FromString(Craft?TEXT("确认合成"):After?TEXT("确认购买"):TEXT("确认出售")));
     NoticeText->SetText(FText::GetEmpty());
@@ -87,21 +101,31 @@ void UCampCommerceScreen::PreviewLayout(){After=!After;UpdateQuote();}
 void UCampCommerceScreen::Confirm()
 {
     const bool Saved=Profile->ConfirmCamp(Order,Quote);
+    if(Saved && Order.Action==ECampAction::Sell)ChangeMode(ECampAction::Sell);
     NoticeText->SetText(FText::FromString(Saved?TEXT("已结算并保存"):Profile->Error));
     UpdateQuote();
 }
+void UCampCommerceScreen::Upgrade()
+{
+    const bool Saved=Profile->UpgradeFacility(Order.Action==ECampAction::Craft?ECampFacility::Craft:ECampFacility::Shop);
+    if(Saved)ChangeMode(Order.Action);
+    NoticeText->SetText(FText::FromString(Saved?TEXT("设施已升级并保存"):Profile->Error));
+}
 void UCampCommerceScreen::UpdateQuote()
 {
+    auto Facility=Order.Action==ECampAction::Craft?ECampFacility::Craft:ECampFacility::Shop;
+    if(auto* Label=Cast<UTextBlock>(GetWidgetFromName(TEXT("UpgradeText"))))Label->SetText(FText::FromString(Profile->UpgradeLabel(Facility)));
+    if(auto* Button=Cast<UButton>(GetWidgetFromName(TEXT("UpgradeButton")))){Button->SetIsEnabled(Profile->FacilityLevel(Facility)<3); Button->SetToolTipText(FText::FromString(Profile->UpgradeRequirements(Facility)));}
     Quote=Profile->QuoteCamp(Order);
     const auto* Settings=GetDefault<UCampCommerceSettings>();
     FString Detail;
     if(Order.Action==ECampAction::Craft && Settings->Recipes.IsValidIndex(Order.Index)){
         const auto& R=Settings->Recipes[Order.Index];
         Detail=TEXT("制作：")+NameFor(R.Product);
-        for(const auto& Cost:R.Materials)Detail+=FString::Printf(TEXT("\n%s × %lld"),*NameFor(Cost.Item),int64(Cost.Count)*Order.Quantity);
+        for(const auto& Cost:R.Materials)Detail+=FString::Printf(TEXT("\n%s × %lld"),*NameFor(Cost.Item),int64(Profile->IngredientCount(Cost.Count))*Order.Quantity);
     }else if(Settings->Prices.IsValidIndex(Order.Index) && Order.Action!=ECampAction::Craft){
         const auto& P=Settings->Prices[Order.Index];bool Sell=Order.Action==ECampAction::Sell;
-        Detail=FString::Printf(TEXT("%s %s  ·  %lld 委托币"),Sell?TEXT("出售"):TEXT("购买"),*NameFor(P.Item),int64(Sell?P.Sell:P.Buy)*Order.Quantity);
+        Detail=FString::Printf(TEXT("%s %s  ·  %lld 委托币"),Sell?TEXT("出售"):TEXT("购买"),*NameFor(P.Item),int64(Sell?Profile->UnitSalePrice(P.Sell):P.Buy)*Order.Quantity);
     }else if(Order.Action==ECampAction::Sell)Detail=TEXT("请在仓库现状中点选要出售的物品。");
     DetailText->SetText(FText::FromString(Detail));
     WalletText->SetText(FText::FromString(FString::Printf(TEXT("委托币  %d"),Profile->State->Credits)));

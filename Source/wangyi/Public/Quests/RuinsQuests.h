@@ -63,6 +63,9 @@ public:
  UPROPERTY(BlueprintReadOnly,Category="Tasks") TSet<FName> Completed;
  UPROPERTY(BlueprintReadOnly,Category="Tasks") TMap<FName,int32> Stash; // Legacy count-only profiles, cleared after migration.
  UPROPERTY() int32 GridVersion=0;
+ UPROPERTY() int32 ShopLevel=1;
+ UPROPERTY() int32 CraftLevel=1;
+ UPROPERTY() int32 StorageLevel=1;
  UPROPERTY() int32 WarehouseRows=32;
  UPROPERTY() TArray<FInventoryItem> WarehouseItems;
  UPROPERTY() TArray<FInventoryItem> SafeItems;
@@ -89,6 +92,12 @@ public:
  UPROPERTY(BlueprintReadOnly,Category="Inventory") TObjectPtr<UInventoryComponent> CampPack;
  UFUNCTION(BlueprintCallable,Category="Inventory") bool TransferItem(UInventoryComponent* From,int32 UID,UInventoryComponent* To,bool Rotated,FIntPoint Cell,int32 Slot);
  UFUNCTION(BlueprintCallable,Category="Inventory") bool DepositAll();
+ int32 FacilityLevel(ECampFacility Facility) const;
+ FString UpgradeRequirements(ECampFacility Facility) const;
+ FString UpgradeLabel(ECampFacility Facility) const;
+ bool UpgradeFacility(ECampFacility Facility);
+ int32 UnitSalePrice(int32 Base) const;
+ int32 IngredientCount(int32 Base) const;
  FCampQuote QuoteCamp(const FCampOrder& Order) const;
  bool ConfirmCamp(const FCampOrder& Order, const FCampQuote& Displayed);
  private:

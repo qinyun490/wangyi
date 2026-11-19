@@ -18,6 +18,7 @@ TSharedRef<SWidget> UStorageRegion::RebuildWidget()
 void UStorageScreen::NativeOnInitialized()
 {
     Super::NativeOnInitialized();
+    if(auto* B=Cast<UButton>(GetWidgetFromName(TEXT("UpgradeButton"))))B->OnClicked.AddDynamic(this,&UStorageScreen::UpgradeClicked);
     if(CloseButton)CloseButton->OnClicked.AddDynamic(this,&UStorageScreen::CloseClicked);
     if(DepositButton)DepositButton->OnClicked.AddDynamic(this,&UStorageScreen::DepositClicked);
 }

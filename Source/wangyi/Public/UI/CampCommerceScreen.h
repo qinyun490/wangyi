@@ -68,6 +68,7 @@ private:
     void UpdateQuote();
     void PaintGrid(bool Preview);
     UFUNCTION() void Back(){ReturnAction.ExecuteIfBound();}
+    UFUNCTION() void Upgrade();
     UFUNCTION() void Confirm();
     UFUNCTION() void PreviewLayout();
     UFUNCTION() void UseSmaller();

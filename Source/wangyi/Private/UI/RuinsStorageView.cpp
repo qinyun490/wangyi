@@ -10,6 +10,8 @@
 #include "Quests/RuinsQuests.h"
 #include "Inventory/InventoryComponent.h"
 #include "Widgets/SLeafWidget.h"
+#include "Widgets/Layout/SScrollBar.h"
+#include "Components/Button.h"
 #include "Widgets/Layout/SScaleBox.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SOverlay.h"
@@ -64,11 +66,29 @@ public:
     for(int i=0;i<Pack->Slots.Num();++i)
         EquipmentRegions.Add(InDesign->GetWidgetFromName(FName(*FString::Printf(TEXT("Equip%d"),i))));
     InDesign->DepositAction=FSimpleDelegate::CreateSP(this,&SStorageGrid::Deposit);
+    if(bAtCamp){
+        InDesign->UpgradeAction=FSimpleDelegate::CreateSP(this,&SStorageGrid::UpgradeStorage);
+        if(auto* Host=Cast<UNativeWidgetHost>(InDesign->GetWidgetFromName(TEXT("WarehouseScrollBar")))){
+            Host->SetContent(SAssignNew(Bar,SScrollBar).AlwaysShowScrollbar(true).OnUserScrolled(this,&SStorageGrid::ScrollTo));
+        }
+    }
     RefreshCaption();
+ }
+ void UpgradeStorage()
+ {
+    bool Saved=Profile->UpgradeFacility(ECampFacility::Storage);
+    Design->HintText->SetText(FText::FromString(Saved?TEXT("扩建成功，新增 8 行已可使用"):Profile->Error));
+    RefreshCaption();
+ }
+ void ScrollTo(float Offset)
+ {
+    Scroll=FMath::Clamp(FMath::RoundToInt(Offset*Profile->Warehouse->GridHeight),0,FMath::Max(0,Profile->Warehouse->GridHeight-VisibleRows));
+    RefreshCaption();Invalidate(EInvalidateWidgetReason::Paint);
  }
  void Deposit()
  {
     bool Saved=Profile->DepositAll();
+    RefreshCaption();
     Message=Saved?(Pack->GetGridItems().IsEmpty()?TEXT("已全部入库"):TEXT("剩余物品没有合适的空位")):Profile->Error;
     if(Design.IsValid())Design->HintText->SetText(FText::FromString(Message));
     Invalidate(EInvalidateWidgetReason::Paint);
@@ -76,6 +96,12 @@ public:
  void RefreshCaption()
  {
     if(!Design.IsValid())return;
+    if(bAtCamp){
+        const float Rows=FMath::Max(1,Profile->Warehouse->GridHeight);
+        if(Bar)Bar->SetState(Scroll/Rows,FMath::Min(1.f,VisibleRows/Rows));
+        if(auto* Label=Cast<UTextBlock>(Design->GetWidgetFromName(TEXT("UpgradeText"))))Label->SetText(FText::FromString(Profile->UpgradeLabel(ECampFacility::Storage)));
+        if(auto* Button=Cast<UButton>(Design->GetWidgetFromName(TEXT("UpgradeButton")))){Button->SetIsEnabled(Profile->FacilityLevel(ECampFacility::Storage)<3); Button->SetToolTipText(FText::FromString(Profile->UpgradeRequirements(ECampFacility::Storage)));}
+    }
     FString S=SourceCaption;
     if(bAtCamp)S+=FString::Printf(TEXT("   %d–%d / %d"),Scroll+1,FMath::Min(Scroll+VisibleRows,Profile->Warehouse->GridHeight),Profile->Warehouse->GridHeight);
     else if(Player.IsValid())if(auto Chest=Player->SearchedChest.Get())S=Chest->LootLabel();
@@ -230,6 +256,7 @@ public:
         if(Player.IsValid() && DropHit(Pointer)){
             if(!Player->DropAtFeet(Source.Get(),Item.UID))Message=TEXT("无法丢弃此物品");
         }else if(Valid && !Profile->TransferItem(Source.Get(),Item.UID,Last.Bag,Rotated,Last.Slot==-1?Last.Cell-Grip:FIntPoint::ZeroValue,Last.Slot))Message=Profile->Error;
+        if(bAtCamp)RefreshCaption();
         if(Design.IsValid() && !Message.IsEmpty())Design->HintText->SetText(FText::FromString(Message));
         return Cancel();
     }
@@ -365,6 +392,7 @@ private:
  FGridHit Last;
  FIntPoint Grip=FIntPoint::ZeroValue;
  FVector2D Pointer{};
+ TSharedPtr<SScrollBar> Bar;
  int Scroll=0;
  bool Rotated=false,Manual=false,Valid=false,bAtCamp=false;
  FString Message;
