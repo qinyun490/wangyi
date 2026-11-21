@@ -9,16 +9,16 @@ tools=u.AssetToolsHelpers.get_asset_tools()
 lib=u.EditorAssetLibrary
 old=u.load_asset('/Game/RuinsItemKit/DT_RuinsItems')
 rows={r['Name']:r for r in json.loads(u.DataTableFunctionLibrary.export_data_table_to_json_string(old))}
-categories={'drop_shapes':'MonsterDrops','armor_shapes':'Armor','region_shapes':'RegionRelics'}
+categories={'drop_shapes':'怪物掉落','armor_shapes':'护甲','region_shapes':'地区藏品'}
 keys={'Guard_Key','Solar_Seal','Pump_Valve','Market_Key','Chapel_Seal','Astral_Key','RareCache_Key'}
 def category(group,key):
-    if key in keys:return 'Keys'
-    if key in ('Gold','Credits'):return 'Currency'
-    if key in ('SurveyBlade','SunMaul','LanternCaster','ScoutBow'):return 'Weapons'
-    if key in ('GlowRound','StoneBolt'):return 'Ammo'
-    if key=='StoneVest':return 'Armor'
-    if key in ('FieldKit','FieldWrap','FocusTonic','TrailChalk','PatrolLampOil'):return 'Supplies'
-    return categories.get(group,'Relics')
+    if key in keys:return '钥匙'
+    if key in ('Gold','Credits'):return '货币'
+    if key in ('SurveyBlade','SunMaul','LanternCaster','ScoutBow'):return '武器'
+    if key in ('GlowRound','StoneBolt'):return '弹药'
+    if key=='StoneVest':return '护甲'
+    if key in ('FieldKit','FieldWrap','FocusTonic','TrailChalk','PatrolLampOil'):return '补给'
+    return categories.get(group,'遗物')
 
 for record in sorted(items.glob('*/dimensions.json')):
     data=json.loads(record.read_text('utf8'))
@@ -32,12 +32,12 @@ for record in sorted(items.glob('*/dimensions.json')):
     if key in ('SunSigil','AltarCrystal','RuinsShard'):
         row.update(Type='Relic',SizeY=2 if key=='AltarCrystal' else 1,ExtractionValue={'SunSigil':20,'AltarCrystal':55,'RuinsShard':5}[key],MaxStackSize=10 if key=='RuinsShard' else 1)
     for mesh in (True,False):
-        name=('SM_' if mesh else 'T_')+key
-        folder=root+'/'+cat+('/Meshes' if mesh else '/Icons')
+        name=data['name'].removesuffix('（提案）')
+        folder=root+'/'+cat+('/模型' if mesh else '/图标')
         path=folder+'/'+name
         if not lib.does_asset_exist(path):
             task=u.AssetImportTask()
-            task.filename=str(project/'Saved/ItemArtFBX'/(name+'.fbx') if mesh else record.parent/'Preview.png')
+            task.filename=str(project/'Saved/ItemArtFBX'/('SM_'+key+'.fbx') if mesh else record.parent/'Preview.png')
             task.destination_name=name
             task.destination_path=folder
             task.automated=True
