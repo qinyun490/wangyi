@@ -114,6 +114,7 @@ public:
 	const FItemDefinition* GetDefinition(FName ItemID) const;
 
     // Addresses use a grid coordinate or one equipment slot. INDEX_NONE selects the grid.
+    bool ConsumeOne(FName ID);
     int32 ReceiveLoot(FName ID,int32 Requested);
     bool MoveLootStack(UInventoryComponent* From,int32 UID,bool Rotated,FIntPoint Cell,int32 Slot);
     int32 StackRoom(UInventoryComponent* From,int32 UID,FIntPoint Cell)const;

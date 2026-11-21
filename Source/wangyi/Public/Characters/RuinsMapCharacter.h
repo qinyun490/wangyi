@@ -53,6 +53,10 @@ private:
     void MapStopJump();
     void MapInteract();
 
+    float ShotReady=0.f, Stamina=100.f, HealAt=0.f;
+    FName PendingMedical;
+    void Bandage(); void FirstAid(); void Tonic();
+    void BeginMedicine(FName ID,float Seconds);
     void MapFire();
     void MapStopFire();
     void MapReload();

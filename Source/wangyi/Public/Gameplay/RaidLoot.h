@@ -34,12 +34,30 @@ struct FRaidLootPool
     UPROPERTY(EditAnywhere,meta=(TitleProperty="Item")) TArray<FLootChoice> Choices;
     void Roll(UInventoryComponent* Grid,FRandomStream& Random,bool Single=false) const;
 };
+USTRUCT()
+struct FMonsterMaterialDrop
+{
+    GENERATED_BODY()
+    UPROPERTY(EditAnywhere) FName Item;
+    UPROPERTY(EditAnywhere,meta=(ClampMin="0",ClampMax="1")) float Chance=1;
+    UPROPERTY(EditAnywhere,meta=(ClampMin="1",ClampMax="99")) int32 MinCount=1;
+    UPROPERTY(EditAnywhere,meta=(ClampMin="1",ClampMax="99")) int32 MaxCount=1;
+};
+USTRUCT()
+struct FMonsterLootProfile
+{
+    GENERATED_BODY()
+    UPROPERTY(EditAnywhere) TSoftClassPtr<AActor> Monster;
+    UPROPERTY(EditAnywhere,meta=(TitleProperty="Item")) TArray<FMonsterMaterialDrop> Materials;
+};
 UCLASS(Config=Game,DefaultConfig,meta=(DisplayName="遗迹搜刮与地面掉落"))
 class WANGYI_API URaidLootSettings:public UDeveloperSettings
 {
     GENERATED_BODY()
 public:
     virtual FName GetCategoryName()const override{return TEXT("Game");}
+    UPROPERTY(Config,EditAnywhere,Category="怪物死亡掉落",meta=(TitleProperty="Monster")) TArray<FMonsterLootProfile> MonsterDrops;
+    void DropFor(AActor* Enemy) const;
     UPROPERTY(Config,EditAnywhere,Category="刷新",meta=(TitleProperty="ID")) TArray<FRaidLootPool> Pools;
     UPROPERTY(Config,EditAnywhere,Category="搜索",meta=(ClampMin="1")) float SearchRadius=250;
     UPROPERTY(Config,EditAnywhere,Category="搜索",meta=(ClampMin="1")) float SearchHeight=130;

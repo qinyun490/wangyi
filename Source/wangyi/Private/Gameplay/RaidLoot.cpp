@@ -110,3 +110,47 @@ void URaidLootSettings::PostEditChangeProperty(FPropertyChangedEvent& Change)
     Super::PostEditChangeProperty(Change);
 }
 #endif
+
+void URaidLootSettings::DropFor(AActor* Enemy) const
+{
+    if (!IsValid(Enemy) || !Enemy->HasAuthority()) return;
+    const FMonsterLootProfile* Profile=nullptr;
+    for (auto* Class=Enemy->GetClass(); Class && !Profile; Class=Class->GetSuperClass())
+        Profile=MonsterDrops.FindByPredicate([Class](const auto& P){return P.Monster.ToSoftObjectPath()==FSoftObjectPath(Class);});
+    if (!Profile) return;
+    UE_LOG(LogTemp,Verbose,TEXT("MaterialDrops %s: %d entries"),*Enemy->GetName(),Profile->Materials.Num());
+    auto* World=Enemy->GetWorld();
+    auto* GI=World->GetGameInstance();
+    auto* Quest=GI?GI->GetSubsystem<URuinsQuests>():nullptr;
+    if (!Quest || !Quest->Warehouse) return;
+    auto* State=World->GetSubsystem<URaidLootState>();
+    auto Random=State->Stream(FGuid::NewGuid().ToString());
+    const FVector Origin=Enemy->GetActorLocation();
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(MaterialDrop),false,Enemy);
+    for (const auto& Row:Profile->Materials)
+    {
+        if (Row.MinCount<1 || Row.MinCount>99 || Row.MaxCount<Row.MinCount || !Quest->Warehouse->GetDefinition(Row.Item)
+            || Random.FRand()>=FMath::Clamp(Row.Chance,0.f,1.f)) continue;
+        int32 Left=Random.RandRange(Row.MinCount,FMath::Min(Row.MaxCount,99));
+        while (Left>0)
+        {
+            const int32 Count=FMath::Min(Left,FMath::Max(1,Quest->Warehouse->GetItemMaxStack(Row.Item)));
+            Left-=Count;
+            FVector At=Origin;
+            FHitResult Floor;
+            const FVector Side=Origin+FVector(Random.FRandRange(-42,42),Random.FRandRange(-42,42),0);
+            const bool Free=!World->LineTraceTestByChannel(Origin,Side,ECC_Visibility,Query);
+            if (!World->LineTraceSingleByChannel(Floor,Free?Side:Origin,(Free?Side:Origin)-FVector(0,0,1000),ECC_Visibility,Query))
+                continue;
+            At=Floor.ImpactPoint+FVector(0,0,3);
+            FTransform T(At);
+            auto* Ground=World->SpawnActorDeferred<ARaidGroundLoot>(ARaidGroundLoot::StaticClass(),T);
+            if(!Ground)continue;
+            Ground->PointID=FGuid::NewGuid().ToString();
+            auto& Record=State->Records.FindOrAdd(Ground->PointID);
+            FInventoryItem Item; Item.UID=1; Item.ItemID=Row.Item; Item.StackCount=Count;
+            Record.Items={Item};Record.Searched=true;
+            Ground->FinishSpawning(T);
+        }
+    }
+}

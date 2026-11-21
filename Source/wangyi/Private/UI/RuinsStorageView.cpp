@@ -314,7 +314,12 @@ public:
                 auto& I=Items[0];auto D=Pack->GetDefinition(I.ItemID);
                 FVector2D P=Right.Origin+FVector2D(0,Row*RowHeight);
                 Box(P,{Right.Extent.X,FMath::Max(1.,RowHeight-2)},FLinearColor(.09,.14,.15,1),1);
-                Text(P+FVector2D(7,8),FString::Printf(TEXT("%s  ×%d     %.1f m"),D?*D->DisplayName.ToString():*I.ItemID.ToString(),I.StackCount,Ground->GetDistanceTo(Player.Get())*.01),12,2);
+                const double Side=FMath::Clamp(RowHeight-4.,1.,40.);
+                if(D && D->Icon){
+                    FSlateBrush Brush;Brush.SetResourceObject(D->Icon);
+                    FSlateDrawElement::MakeBox(Out,L+2,Geo(P+FVector2D(3,2),FVector2D(Side)),&Brush);
+                }
+                Text(P+FVector2D(D && D->Icon?Side+7:7,8),FString::Printf(TEXT("%s  ×%d     %.1f m"),D?*D->DisplayName.ToString():*I.ItemID.ToString(),I.StackCount,Ground->GetDistanceTo(Player.Get())*.01),12,2);
             }
         }
         if(!Design.IsValid()){Box({520,505},{350,40},FLinearColor(.17,.105,.07,1),1);Text({535,513},TEXT("拖到这里 · 丢到脚边"),13,2);}
@@ -330,7 +335,7 @@ public:
         const auto* D=Bag->GetDefinition(I.ItemID);
         if(D && D->Icon){
           FSlateBrush Brush;Brush.SetResourceObject(D->Icon);Brush.DrawAs=ESlateBrushDrawType::Image;
-          FVector2D ImageSize=R?FVector2D(S.Y,S.X):S;
+          FVector2D ImageSize=FVector2D(FMath::Min(S.X,S.Y));
           FSlateDrawElement::MakeRotatedBox(Out,L+Layer+1,Geo(P+(S-ImageSize)*.5,ImageSize),&Brush,ESlateDrawEffect::None,R?HALF_PI:0.f);
         }
         else

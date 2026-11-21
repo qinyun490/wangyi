@@ -78,6 +78,8 @@ bool AExtractionChest::Open(ACombatCharacter* Player)
  if(auto* Bag=Player->FindComponentByClass<UInventoryComponent>())Loot->ItemTable=Bag->ItemTable;
  auto Random=GetWorld()->GetSubsystem<URaidLootState>()->Stream(PointID);
  Loot->GridWidth=FMath::Clamp(P->Width,1,8);Loot->GridHeight=FMath::Clamp(P->Height,1,9);
+ if(ChainGroup=="Market_Key")Loot->ReceiveLoot("TaxSilver",1);
+ if(ChainGroup=="Astral_Key")Loot->ReceiveLoot("StarRubbing",1);
  if(!RelicID.IsNone())Loot->ReceiveLoot(RelicID,1);
  P->Roll(Loot,Random);
  bOpened=true;SyncLoot();Mode->AddGold(GoldReward);
@@ -114,7 +116,9 @@ void AExtractionFogZone::Tick(float DeltaSeconds)
  if (bActive && !bSafe && ContainsPlayer(Player)) UGameplayStatics::ApplyDamage(Player,FMath::Max(0.f,DamagePerSecond)*DeltaSeconds,nullptr,this,nullptr);
  if (bActive && !bTreasureSpawned && TreasureClass && Mode->Elapsed>=TreasureAt)
  {
-  if (GetWorld()->SpawnActor<AExtractionChest>(TreasureClass,GetActorTransform())) bTreasureSpawned=true;
+  if(auto* Treasure=GetWorld()->SpawnActor<AExtractionChest>(TreasureClass,GetActorTransform())){
+      Treasure->RelicID="MistPearl";bTreasureSpawned=true;
+  }
  }
 }
 

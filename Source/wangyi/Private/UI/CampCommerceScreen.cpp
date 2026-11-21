@@ -52,6 +52,8 @@ void UCampCommerceScreen::ChangeMode(ECampAction Action)
     if(Action!=ECampAction::Sell){
         int32 Count=Craft?Settings->Recipes.Num():Settings->Prices.Num();
         for(int32 I=0;I<Count;++I){
+            if(!Craft && Settings->Prices[I].bSellOnly)continue;
+            if(Order.Index==INDEX_NONE)Order.Index=I;
             auto* Entry=CreateWidget<UCampCommerceEntry>(this,ListEntryClass);
             if(!Entry)continue;
             FString Label=Craft?FString::Printf(TEXT("%s × %d"),*NameFor(Settings->Recipes[I].Product),Settings->Recipes[I].Yield)
@@ -60,7 +62,7 @@ void UCampCommerceScreen::ChangeMode(ECampAction Action)
             Entry->SelectAction=FSimpleDelegate::CreateUObject(this,&UCampCommerceScreen::Select,I,int32(INDEX_NONE));
             CatalogList->AddChildToVerticalBox(Entry);
         }
-        if(Count)Order.Index=0;
+
     }
     else {
         for(const auto& Stack:Profile->Warehouse->GetGridItems()){

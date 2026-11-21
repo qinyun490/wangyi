@@ -59,6 +59,7 @@ FCampQuote URuinsQuests::QuoteCamp(const FCampOrder& Order) const
     {
         if(!Catalog->Prices.IsValidIndex(Order.Index)) return Fail(TEXT("请选择商品"));
         const auto& Price=Catalog->Prices[Order.Index];
+        if(Price.bSellOnly && Order.Action==ECampAction::Buy)return Fail(TEXT("仅回收"));
         Product=Price.Item;
         if(Price.Buy<1 || Price.Sell<1 || !Warehouse->GetDefinition(Product)) return Fail(TEXT("商品配置无效"));
         if(Order.Action==ECampAction::Sell)

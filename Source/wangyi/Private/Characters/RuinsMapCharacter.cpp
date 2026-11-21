@@ -1,4 +1,5 @@
 #include "Characters/RuinsMapCharacter.h"
+#include "Kismet/GameplayStatics.h"
 #include "Quests/RuinsQuests.h"
 #include "Engine/GameInstance.h"
 #include "Gameplay/RuinsMapDoor.h"
@@ -72,6 +73,9 @@ void ARuinsMapCharacter::SetupPlayerInputComponent(UInputComponent* Input)
     Input->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &ARuinsMapCharacter::MapFire);
     Input->BindKey(EKeys::LeftMouseButton, IE_Released, this, &ARuinsMapCharacter::MapStopFire);
     Input->BindKey(EKeys::R, IE_Pressed, this, &ARuinsMapCharacter::MapReload);
+    Input->BindKey(EKeys::Three,IE_Pressed,this,&ARuinsMapCharacter::Bandage);
+    Input->BindKey(EKeys::Four,IE_Pressed,this,&ARuinsMapCharacter::FirstAid);
+    Input->BindKey(EKeys::Five,IE_Pressed,this,&ARuinsMapCharacter::Tonic);
     Input->BindKey(EKeys::One, IE_Pressed, this, &ARuinsMapCharacter::BuySpeed);
     Input->BindKey(EKeys::Two, IE_Pressed, this, &ARuinsMapCharacter::BuyHealth);
 }
@@ -91,6 +95,15 @@ void ARuinsMapCharacter::Tick(float DeltaSeconds)
         NoticeRemaining -= DeltaSeconds;
         if (NoticeRemaining <= 0.f) Notice.Empty();
     }
+    if(!PendingMedical.IsNone()){
+        if(!CanControl() || bInventoryOpen || GetVelocity().SizeSquared()>100)PendingMedical=NAME_None;
+        else if(GetWorld()->GetTimeSeconds()>=HealAt){
+            if(Health<MaxHealth && InventoryComponent->ConsumeOne(PendingMedical)){
+                Health=FMath::Min(MaxHealth,Health+(PendingMedical=="FieldKit"?55.f:20.f));RefreshHUD();
+            }
+            PendingMedical=NAME_None;
+        }
+    }
     if (!CanControl()) { if(StoragePanel) CloseStorage(); InteractionPrompt.Empty(); return; }
     if (APlayerController* PC = Cast<APlayerController>(GetController()))
     {
@@ -103,7 +116,10 @@ void ARuinsMapCharacter::Tick(float DeltaSeconds)
             const FRotator Yaw(0.f, PC->GetControlRotation().Yaw, 0.f);
             AddMovementInput(FRotationMatrix(Yaw).GetUnitAxis(EAxis::X), Axis.Y);
             AddMovementInput(FRotationMatrix(Yaw).GetUnitAxis(EAxis::Y), Axis.X);
-            GetCharacterMovement()->MaxWalkSpeed = PC->IsInputKeyDown(EKeys::LeftShift) ? SprintSpeed : WalkSpeed;
+            const bool Sprint=PC->IsInputKeyDown(EKeys::LeftShift) && !Axis.IsNearlyZero() && Stamina>0.f;
+            bool Heavy=false;for(const auto& Slot:InventoryComponent->Slots)Heavy|=Slot.Item.ItemID=="WardenPlate";
+            Stamina=FMath::Clamp(Stamina+DeltaSeconds*(Sprint?-14.f:(PC->IsInputKeyDown(EKeys::LeftShift)?0.f:(Heavy?6.f:10.f))),0.f,100.f);
+            GetCharacterMovement()->MaxWalkSpeed=Sprint?SprintSpeed:WalkSpeed;
         }
     }
     if(StoragePanel && !SearchedChest.IsExplicitlyNull() && (!SearchedChest.IsValid() || !SearchedChest->CanSearch(this)))CloseStorage();
@@ -127,12 +143,35 @@ float ARuinsMapCharacter::TakeDamage(float Damage,const FDamageEvent& Event,ACon
                 if(const auto* D=InventoryComponent->GetDefinition(S.Item.ItemID)) Damage*=D->DamageTakenScale;
     return Super::TakeDamage(Damage,Event,InstigatorController,Causer);
 }
+void ARuinsMapCharacter::Bandage(){BeginMedicine("FieldWrap",2.f);}
+void ARuinsMapCharacter::FirstAid(){BeginMedicine("FieldKit",4.f);}
+void ARuinsMapCharacter::BeginMedicine(FName ID,float Seconds){
+    if(!CanControl() || bInventoryOpen || Health>=MaxHealth)return;
+    if(!InventoryComponent->GetGridItems().ContainsByPredicate([ID](const auto& I){return I.ItemID==ID;})){ShowNotice(TEXT("背包中没有该药品"));return;}
+    PendingMedical=ID;HealAt=GetWorld()->GetTimeSeconds()+Seconds;ShowNotice(TEXT("正在治疗，移动会中断"));
+}
+void ARuinsMapCharacter::Tonic(){
+    if(CanControl() && !bInventoryOpen && Stamina<100 && InventoryComponent->ConsumeOne("FocusTonic")){
+        Stamina=FMath::Min(100.f,Stamina+35.f);ShowNotice(TEXT("体力已恢复"));
+    }
+}
 void ARuinsMapCharacter::MapFire()
 {
     if(!CanControl() || bInventoryOpen)return;
     for(const auto& S:InventoryComponent->Slots)
     {
-        if(S.Item.ItemID!=TEXT("SurveyBlade"))continue;
+        const FName ID=S.Item.ItemID;
+        PendingMedical=NAME_None;
+        if(ID=="ScoutBow" || ID=="LanternCaster"){
+            float Now=GetWorld()->GetTimeSeconds();if(Now<ShotReady)return;
+            if(!InventoryComponent->ConsumeOne(ID=="ScoutBow"?FName("StoneBolt"):FName("GlowRound"))){ShowNotice(TEXT("背包弹药不足"));return;}
+            ShotReady=Now+(ID=="ScoutBow"?.85f:.55f);
+            FVector Eye;FRotator Aim;GetActorEyesViewPoint(Eye,Aim);FHitResult Hit;
+            if(GetWorld()->LineTraceSingleByChannel(Hit,Eye,Eye+GetControlRotation().Vector()*6500,ECC_Visibility,FCollisionQueryParams(SCENE_QUERY_STAT(RuinsRanged),false,this)))
+                UGameplayStatics::ApplyDamage(Hit.GetActor(),ID=="ScoutBow"?30.f:45.f,GetController(),this,nullptr);
+            return;
+        }
+        if(ID!="SurveyBlade" && ID!="SunMaul")continue;
         if(!IsValid(Blade)){
             FActorSpawnParameters Params;Params.Owner=this;
             Blade=GetWorld()->SpawnActor<AWeapon_Melee>(AWeapon_Melee::StaticClass(),GetActorTransform(),Params);
@@ -140,6 +179,9 @@ void ARuinsMapCharacter::MapFire()
             Blade->WeaponData=NewObject<UWeapon_DataAsset>(Blade);
             Blade->WeaponData->MaxRange=185;Blade->WeaponData->RateOfFire=2;
         }
+        Blade->WeaponData->Damage=ID=="SunMaul"?65.f:GetDefault<UWeapon_DataAsset>()->Damage;
+        Blade->WeaponData->MeleeRadius=ID=="SunMaul"?85.f:40.f;
+        Blade->WeaponData->RateOfFire=ID=="SunMaul"?.8f:2.f;
         FVector Eye;FRotator Aim;GetActorEyesViewPoint(Eye,Aim);
         Blade->Fire(Eye,GetControlRotation().Vector());return;
     }

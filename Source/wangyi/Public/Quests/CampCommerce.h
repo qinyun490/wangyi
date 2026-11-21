@@ -27,6 +27,7 @@ struct FCampPrice
 {
     GENERATED_BODY()
     UPROPERTY(EditAnywhere) FName Item;
+    UPROPERTY(EditAnywhere) bool bSellOnly=false;
     UPROPERTY(EditAnywhere, meta=(ClampMin="1")) int32 Buy = 1;
     UPROPERTY(EditAnywhere, meta=(ClampMin="1")) int32 Sell = 1;
 };
