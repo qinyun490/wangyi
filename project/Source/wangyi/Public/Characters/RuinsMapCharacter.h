@@ -1,4 +1,4 @@
-// 系统：角色 / 职责：秘境地图探索角色，自包含控制，无需外部输入资产 / 信号：无 / 方法：GrantKey, HasKey, GetKeyCount, ShowNotice, SetupPlayerInputComponent, BuySpeed, BuyHealth, 以及私有输入回调 / 依赖：AMyCharacter, UStaticMeshComponent
+// 系统：角色 / 职责：秘境地图探索角色，自包含控制（含按住右键瞄准），无需外部输入资产 / 信号：无 / 方法：GrantKey, HasKey, GetKeyCount, ShowNotice, SetupPlayerInputComponent, BuySpeed, BuyHealth, 以及私有输入回调 / 依赖：AMyCharacter, UStaticMeshComponent
 // 挂载场景：秘境地图探索模式
 #pragma once
 
@@ -46,6 +46,9 @@ private:
     void MapFire();
     void MapStopFire();
     void MapReload();
+    // 按住右键进入瞄准（只有手持远程武器时生效，判据在 AMyCharacter::SetAiming → CanAim）
+    void MapAimStart();
+    void MapAimStop();
     void BuySpeed();
     void BuyHealth();
     void RefreshInteraction();

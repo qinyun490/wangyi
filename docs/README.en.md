@@ -41,13 +41,13 @@ automatic switching code is not wired up yet — see [map partition notes](Docs/
 ## Controls
 
 WASD to move, mouse to look, Left Shift to sprint, Space to jump, left mouse button to fire,
-R to reload, E to interact, Tab to toggle the inventory, and `1` / `2` to buy movement / health
-upgrades. After the match is settled, press R to restart.
+**hold the right mouse button to aim** (only while holding a ranged weapon), R to reload, E to
+interact, Tab to toggle the inventory, and `1` / `2` to buy movement / health upgrades. After the
+match is settled, press R to restart.
 
 > Bindings follow the input path the default map actually runs (`ARuinsMapCharacter`'s raw key
-> bindings — see `Agent/05_角色操作定义.md` §8.3, Chinese only). Note that the "right mouse to aim"
-> entry in that document's §1 table is **not bound** on this path; aiming only exists as an
-> `IA_Aim` declaration on the Enhanced Input path.
+> bindings — see `Agent/05_角色操作定义.md` §8.3, Chinese only). Right-mouse aim **is** bound on this
+> path; pressing it while holding a melee weapon or a throwable does nothing, by design.
 
 ## Current scope of this upload
 

@@ -35,11 +35,22 @@ void AWeapon_Shooting::Tick(float DeltaTime)
 
 	if (!bIsFiring)
 	{
-		if (CurrentSpread > WeaponData->BaseSpread)
+		const float Floor = GetSpreadFloor();
+		if (CurrentSpread > Floor)
 		{
-			CurrentSpread = FMath::Max(CurrentSpread - WeaponData->SpreadRecoverySpeed * DeltaTime, WeaponData->BaseSpread);
+			CurrentSpread = FMath::Max(CurrentSpread - WeaponData->SpreadRecoverySpeed * DeltaTime, Floor);
 		}
 	}
+}
+
+float AWeapon_Shooting::GetSpreadFloor() const
+{
+	if (!WeaponData)
+	{
+		return 0.f;
+	}
+	// 瞄准时收紧：AimSpreadScale 默认 0.35，也就是瞄准期间最紧只有基础扩散的 35%
+	return bIsAiming ? WeaponData->BaseSpread * WeaponData->AimSpreadScale : WeaponData->BaseSpread;
 }
 
 int32 AWeapon_Shooting::GetMagazineSize() const
@@ -64,7 +75,7 @@ void AWeapon_Shooting::Fire(FVector StartLocation, FVector AimDirection)
 	const FVector Start = StartLocation;
 	const FVector End = Start + SpreadDirection * WeaponData->MaxRange;
 
-	CurrentSpread += WeaponData->BaseSpread;
+	CurrentSpread += WeaponData->BaseSpread * (bIsAiming ? WeaponData->AimSpreadScale : 1.f);
 
 	FHitResult Hit;
 	FCollisionQueryParams Params;
@@ -104,6 +115,16 @@ void AWeapon_Shooting::Reload()
 
 void AWeapon_Shooting::AimDownSights()
 {
+	if (!WeaponData || bIsAiming) return;
+	bIsAiming = true;
+	// 按下右键的瞬间就收一截，不用等 Tick 慢慢恢复——手感上要"一按就准"
+	CurrentSpread = FMath::Min(CurrentSpread, GetSpreadFloor());
+}
+
+void AWeapon_Shooting::StopAimDownSights()
+{
+	// 松开右键只是回到普通扩散地板；已经涨上去的扩散照旧由 Tick 按恢复速度收回
+	bIsAiming = false;
 }
 
 void AWeapon_Shooting::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const

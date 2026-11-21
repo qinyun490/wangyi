@@ -45,6 +45,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Movement")
 	float SprintSpeed = 950.f;             // 奔跑移速（units/s）
 
+	// ==== 瞄准（按住右键）====
+	// 只有"手持远程武器"时才能进入瞄准；数值放这里，策划改表即可调手感。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aim")
+	float AimArmLength = 160.f;            // 瞄准时弹簧臂长度（厘米），越小镜头越贴角色
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Aim")
+	float AimFOV = 55.f;                   // 瞄准时相机视野（度），越小放大倍率越高
+
 	// ==== 刷怪参数 ====
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tide")
 	int32 MaxAliveEnemies = 12;            // 最大存活敌人数量

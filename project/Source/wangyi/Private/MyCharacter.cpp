@@ -68,6 +68,17 @@ void AMyCharacter::BeginPlay()
 
 	GetCharacterMovement()->MaxWalkSpeed = WalkSpeed;
 
+	// 缓存"非瞄准"档的相机基准值：退出瞄准要还原回去。
+	// 取在配置覆盖之后，基准就是最终真正生效的那一档（不是构造函数里的临时值）。
+	if (CameraBoom)
+	{
+		DefaultArmLength = CameraBoom->TargetArmLength;
+	}
+	if (FollowCamera)
+	{
+		DefaultFOV = FollowCamera->FieldOfView;
+	}
+
 	// 如果没有配置 InputMappingContext，自动创建并绑定默认按键
 	if (bUseEnhancedInput && !InventoryMappingContext)
 	{
@@ -211,6 +222,11 @@ void AMyCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompone
 	}
 }
 
+// ==== 瞄准（ADS）====
+// Tick（瞄准期间的自动退出）、CanAim、SetAiming、ApplyAimCamera 拆在 MyCharacter_Aim.cpp：
+// 它们整体只服务"瞄准"一件事，而且宿主文件加上那段会超过 §4.10 的 400 行上限（闸门会 FAIL）。
+// 仓库里 InventoryComponent_Ops.cpp / InventoryComponent_Grid.cpp 是同样的做法（§3.2 宿主名 + 下划线 + 模块名）。
+
 // ==== 输入回调 ====
 
 void AMyCharacter::Move(const FInputActionValue& Value)
@@ -274,15 +290,15 @@ void AMyCharacter::FireReleased()
 
 void AMyCharacter::AimPressed()
 {
-	if (!bInventoryOpen)
-	{
-		OnAimStart();
-	}
+	// 只有"手持远程武器"才进瞄准；背包开着 / 已死 / 手里是近战或投掷物都会被 CanAim 挡掉。
+	// 原来这里只调 OnAimStart()（蓝图钩子），C++ 里没有任何瞄准状态——相机因此从来不动。
+	SetAiming(true);
 }
 
 void AMyCharacter::AimReleased()
 {
-	OnAimEnd();
+	// 松开右键无条件退出，避免卡在瞄准姿态里
+	SetAiming(false);
 }
 
 void AMyCharacter::ReloadPressed()
@@ -317,6 +333,8 @@ void AMyCharacter::ToggleInventoryPressed()
 	bInventoryOpen = !bInventoryOpen;
 	if (bInventoryOpen)
 	{
+		// 背包打开 → 退出瞄准（05 §7 状态冲突表：背包打开时移动/射击/跳跃一律禁止）
+		SetAiming(false);
 		FireReleased();
 		StopSprint();
 		OnInventoryOpened();

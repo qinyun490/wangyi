@@ -1,4 +1,4 @@
-// 系统：角色 / 职责：玩家角色，第三人称相机+Enhanced Input操作定义+背包组件，战斗/交互玩法用蓝图事件钩子 / 信号：OnFire, OnAimStart, OnAimEnd, OnReload, OnInteract, OnInventoryOpened, OnInventoryClosed / 方法：Move, Look, StartSprint, StopSprint, FirePressed, FireReleased, AimPressed, AimReleased, ReloadPressed, InteractPressed, ToggleInventoryPressed / 依赖：ACombatCharacter, UInventoryComponent, UInputAction, UInputMappingContext, USpringArmComponent, UCameraComponent
+// 系统：角色 / 职责：玩家角色，第三人称相机+Enhanced Input操作定义+背包组件，战斗/交互玩法用蓝图事件钩子；按住右键进入瞄准状态（仅手持远程武器） / 信号：OnFire, OnAimStart, OnAimEnd, OnReload, OnInteract, OnInventoryOpened, OnInventoryClosed / 方法：Move, Look, StartSprint, StopSprint, FirePressed, FireReleased, AimPressed, AimReleased, ReloadPressed, InteractPressed, ToggleInventoryPressed, SetAiming, CanAim, IsAiming / 依赖：ACombatCharacter, UInventoryComponent, UInputAction, UInputMappingContext, USpringArmComponent, UCameraComponent
 // 挂载场景：玩家Pawn蓝图
 #pragma once
 
@@ -85,9 +85,39 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input")
 	bool bUseEnhancedInput = true;
 
+	// ==== 瞄准（ADS）====
+	// 按住右键 → 进入瞄准状态：弹簧臂拉近 + FOV 收窄（数值在 UMJGameConfigData），
+	// 并且只有"手持远程武器"才允许（判据是 AWeapon_Base::IsRangedWeapon）。
+	// 两条输入路径都汇到 SetAiming()：Enhanced Input 走 AimPressed/AimReleased；
+	// 原生按键路径（ARuinsMapCharacter）自己绑右键、再调这两个回调。
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Aim")
+	bool bIsAiming = false;
+
+	// 现在能不能"进入"瞄准：背包开着 / 已死 / 手里不是远程武器 都不行
+	UFUNCTION(BlueprintPure, Category = "Combat|Aim")
+	virtual bool CanAim() const;
+
+	// 进入/退出瞄准状态的唯一入口。退出永远放行（否则松开右键后可能卡在瞄准里）。
+	UFUNCTION(BlueprintCallable, Category = "Combat|Aim")
+	virtual void SetAiming(bool bNewAiming);
+
+	UFUNCTION(BlueprintPure, Category = "Combat|Aim")
+	bool IsAiming() const { return bIsAiming; }
+
+	// Tick 保持 public（与 AActor::Tick 一致）：瞄准期间的"条件失效自动退出"在这里，
+	// 自动化测试要能直接驱一帧来验证这条兜底。
+	virtual void Tick(float DeltaSeconds) override;
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
+
+	// 按 bIsAiming 把相机切到瞄准/常规档位（数值取自配置资产，取不到就用兜底默认）
+	void ApplyAimCamera();
+
+	// "非瞄准"档的相机基准值，BeginPlay 里缓存；退出瞄准要还原回去
+	float DefaultArmLength = 300.f;
+	float DefaultFOV = 90.f;
 
 	// 输入回调
 	void Move(const FInputActionValue& Value);

@@ -365,6 +365,60 @@
                                "checkTarget":  "project/Source/wangyi/Private/Tests/EnemyControllerTests.cpp",
                                "symbol":  "Wangyi.AI.EnemyController",
                                "status":  "ok"
+                           },
+                           {
+                               "id":  "AIM-01",
+                               "doc":  "docs/Agent/05_角色操作定义.md §3",
+                               "designPoint":  "瞄准状态唯一入口：进入要过 CanAim，退出永远放行（避免卡在瞄准姿态）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/MyCharacter_Aim.cpp",
+                               "symbol":  "AMyCharacter::SetAiming",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "AIM-02",
+                               "doc":  "docs/Agent/05_角色操作定义.md §3",
+                               "designPoint":  "“手持远程武器”判据在武器类上（枪械 true，近战/投掷物 false）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Public/Weapons/Weapon_Shooting.h",
+                               "symbol":  "IsRangedWeapon() const override { return true; }",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "AIM-03",
+                               "doc":  "docs/Agent/05_角色操作定义.md §3",
+                               "designPoint":  "瞄准时扩散收紧（地板与每发涨幅都按 AimSpreadScale 缩放）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/Weapons/Weapon_Shooting.cpp",
+                               "symbol":  "GetSpreadFloor",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "AIM-04",
+                               "doc":  "docs/Agent/05_角色操作定义.md §3",
+                               "designPoint":  "瞄准相机数值进配置表（AimArmLength / AimFOV）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Public/Systems/MJGameConfigData.h",
+                               "symbol":  "AimArmLength",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "INPUT-04",
+                               "doc":  "docs/Agent/05_角色操作定义.md §8.3",
+                               "designPoint":  "右键瞄准在默认地图实际跑的原生按键路径上已绑定",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/Characters/RuinsMapCharacter.cpp",
+                               "symbol":  "EKeys::RightMouseButton",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "AIM-05",
+                               "doc":  "docs/Agent/05_角色操作定义.md §3",
+                               "designPoint":  "瞄准状态回归测试（守卫 / 相机切档与还原 / 扩散收紧）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/Tests/AimStateTests.cpp",
+                               "symbol":  "Wangyi.Aim.AdsState",
+                               "status":  "ok"
                            }
                        ],
     "openQuestions":  [

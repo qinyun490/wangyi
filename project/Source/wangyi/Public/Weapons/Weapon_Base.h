@@ -48,6 +48,19 @@ public:
 	// 不做这个区分的话，近战型怪会一直卡在"没子弹 → 换弹 → 返回"，永远轮不到 Fire。
 	virtual bool UsesAmmo() const { return false; }
 
+	// 是不是"远程武器"。玩家按住右键要进入瞄准状态，前提就是手里这把算远程。
+	// 默认 false；AWeapon_Shooting 及其子类（含霰弹枪）覆写成 true，近战/投掷物保持 false。
+	// 为什么按武器类判定、而不是按 WeaponData->bCanAimDownSights：
+	//   那是"这一份数据允不允许开镜"的开关，而玩家侧的武器目前根本没有数据资产
+	//   （演示武器是运行时造的），按开关判定会导致永远开不了镜。
+	//   需求口径是"手持远程武器"——那是类的属性。
+	virtual bool IsRangedWeapon() const { return false; }
+
+	// 进入/退出瞄准姿态。基类空实现（近战、投掷物对瞄准没有反应）；
+	// 枪械层覆写成"收紧扩散"。由玩家角色的瞄准状态机调用，武器自己不需要知道相机怎么动。
+	virtual void AimDownSights() {}
+	virtual void StopAimDownSights() {}
+
 	virtual void Tick(float DeltaTime) override;
 
 protected:

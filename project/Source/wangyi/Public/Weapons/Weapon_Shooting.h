@@ -35,7 +35,16 @@ public:
 	// 枪械需要弹药（行为树据此决定要不要做弹药/换弹检查）
 	virtual bool UsesAmmo() const override { return true; }
 
-	virtual void AimDownSights();
+	// 枪械算"远程武器"：玩家按住右键就能进入瞄准状态（近战/投掷物不算）
+	virtual bool IsRangedWeapon() const override { return true; }
+
+	// 瞄准姿态：收紧扩散（地板与每发涨幅都按 WeaponData->AimSpreadScale 缩放）
+	virtual void AimDownSights() override;
+	virtual void StopAimDownSights() override;
+
+	// 瞄准是否生效（供 HUD 显示准星用）
+	UFUNCTION(BlueprintPure, Category = "Weapon")
+	bool IsAimingDownSights() const { return bIsAiming; }
 
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
@@ -58,4 +67,11 @@ protected:
 	// 是否允许开火(单发武器开一枪后置 false,松扳机恢复)
 	UPROPERTY()
 	bool bIsAttacking = true;
+
+	// 是否处于瞄准姿态（由玩家角色的瞄准状态机置位）
+	UPROPERTY()
+	bool bIsAiming = false;
+
+	// 当前扩散的"地板"：瞄准时收紧，不瞄准时就是基础扩散
+	float GetSpreadFloor() const;
 };

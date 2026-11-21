@@ -53,6 +53,11 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Weapon", meta = (DisplayName = "可开镜"))
 	bool bCanAimDownSights = false;
 
+	/** 瞄准时扩散收紧比例:瞄准期间扩散的"地板"与每发涨幅都按它缩放(0.35 = 收紧到 35%)。
+	 *  小于 1 才有意义;1 = 瞄准不影响精度。 */
+	UPROPERTY(EditAnywhere, Category = "Weapon", meta = (DisplayName = "瞄准扩散缩放", ClampMin = 0.05, ClampMax = 1))
+	float AimSpreadScale = 0.35f;
+
 	/** 霰弹枪每枪的弹丸数(其他枪械忽略此字段) */
 	UPROPERTY(EditAnywhere, Category = "Weapon", meta = (DisplayName = "弹丸数", ClampMin = 1))
 	int32 PelletCount = 8;

@@ -65,8 +65,26 @@ void ARuinsMapCharacter::SetupPlayerInputComponent(UInputComponent* Input)
     Input->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &ARuinsMapCharacter::MapFire);
     Input->BindKey(EKeys::LeftMouseButton, IE_Released, this, &ARuinsMapCharacter::MapStopFire);
     Input->BindKey(EKeys::R, IE_Pressed, this, &ARuinsMapCharacter::MapReload);
+    // 右键瞄准：本路径原本完全没绑右键（05 文档里写了这个操作、但实机做不到）。
+    // 按下/松开都接上，按住期间保持瞄准姿态。
+    Input->BindKey(EKeys::RightMouseButton, IE_Pressed, this, &ARuinsMapCharacter::MapAimStart);
+    Input->BindKey(EKeys::RightMouseButton, IE_Released, this, &ARuinsMapCharacter::MapAimStop);
     Input->BindKey(EKeys::One, IE_Pressed, this, &ARuinsMapCharacter::BuySpeed);
     Input->BindKey(EKeys::Two, IE_Pressed, this, &ARuinsMapCharacter::BuyHealth);
+
+    // 自证：把这条路径**实际**绑上的键打出来（读的是 InputComponent，不是写死一句声明）。
+    // 输入绑定属于"运行时接线"：编译期、裸世界单测都看不出漏绑——
+    // 05 文档 §1 写了"鼠标右键 瞄准"，但这条路径此前压根没绑右键，只有真按下去才发现没反应。
+    FString Bound;
+    for (const FInputKeyBinding& Binding : Input->KeyBindings)
+    {
+        Bound += Binding.Chord.Key.GetDisplayName().ToString() + TEXT(" ");
+    }
+    for (const FInputAxisKeyBinding& Binding : Input->AxisKeyBindings)
+    {
+        Bound += Binding.AxisKey.GetDisplayName().ToString() + TEXT(" ");
+    }
+    UE_LOG(LogTemp, Display, TEXT("[Input] RuinsMapCharacter 实际绑定: %s"), *Bound);
 }
 
 bool ARuinsMapCharacter::CanControl() const
@@ -116,6 +134,10 @@ void ARuinsMapCharacter::MapStopJump() { StopJumping(); }
 void ARuinsMapCharacter::MapFire() { if (CanControl()) FirePressed(); }
 void ARuinsMapCharacter::MapStopFire() { FireReleased(); }
 void ARuinsMapCharacter::MapReload() { if (CanControl()) ReloadPressed(); }
+// 按下：走 AimPressed → SetAiming(true)。手上不是远程武器时会被 CanAim 挡掉，右键就是没反应。
+void ARuinsMapCharacter::MapAimStart() { if (CanControl()) AimPressed(); }
+// 松开：无条件退出。这里若也查 CanControl，扣血到 0 或结算瞬间松手就会卡在瞄准姿态里。
+void ARuinsMapCharacter::MapAimStop() { AimReleased(); }
 void ARuinsMapCharacter::MapInventory()
 {
     if (!CanControl()) return;
