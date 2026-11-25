@@ -572,6 +572,33 @@
                                "checkTarget":  "project/Source/wangyi/Private/AI/RuinsPatrolGuard.cpp",
                                "symbol":  "战斗前置",
                                "status":  "ok"
+                           },
+                           {
+                               "id":  "PATROL-04",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.10",
+                               "designPoint":  "卡死绕行：朝目标做横向偏移并投影到导航网格，得到可通行绕行点",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/AI/RuinsPatrolGuard.cpp",
+                               "symbol":  "ComputeDetourPoint",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "PATROL-05",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.10",
+                               "designPoint":  "开 RVO 避让：两只守卫迎头相遇时互相绕行，不再硬顶（本工程此前从未开过）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/AI/RuinsPatrolGuard.cpp",
+                               "symbol":  "bUseRVOAvoidance",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "PATROL-06",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.10",
+                               "designPoint":  "卡死检测：只在巡逻态检测「想走速度却为 0」，战斗态不打断",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/AI/RuinsPatrolGuard.cpp",
+                               "symbol":  "UpdateStuckDetour",
+                               "status":  "ok"
                            }
                        ],
     "openQuestions":  [

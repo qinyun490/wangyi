@@ -9,6 +9,8 @@
 #include "Components/CapsuleComponent.h"
 #include "Engine/Level.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "NavigationSystem.h"
+#include "Navigation/PathFollowingComponent.h"
 #include "Weapons/Weapon_Shooting.h"
 
 ARuinsPatrolGuard::ARuinsPatrolGuard()
@@ -28,6 +30,15 @@ ARuinsPatrolGuard::ARuinsPatrolGuard()
     if (!WeaponClass)
     {
         WeaponClass = AWeapon_Shooting::StaticClass();
+    }
+
+    // 守卫之间迎头相遇会互相顶死：以前双方都只会硬挤，谁也不让。
+    // 开 RVO 避让让它们在移动中互相绕行（引擎给这类"两个 mover 迎头相遇"的标准解法）。
+    // 本工程此前从未开过避让，所以"两只面对面卡住"是必然出现的，不是偶发。
+    if (UCharacterMovementComponent* Move = GetCharacterMovement())
+    {
+        Move->bUseRVOAvoidance = true;
+        Move->AvoidanceConsiderationRadius = 220.f;
     }
 }
 
@@ -121,6 +132,74 @@ void ARuinsPatrolGuard::Tick(float DeltaSeconds)
     Super::Tick(DeltaSeconds);
     GetMesh()->SetPlayRate(FMath::Clamp(GetVelocity().Size2D()/145.f,0.f,1.5f));
     UpdateCombat(DeltaSeconds);
+    UpdateStuckDetour(DeltaSeconds);
+}
+
+bool ARuinsPatrolGuard::ComputeDetourPoint(const FVector& Target, FVector& OutPoint) const
+{
+    const FVector From = GetActorLocation();
+    FVector ToTarget = Target - From;
+    ToTarget.Z = 0.f;
+    if (ToTarget.SizeSquared() < 1.f)
+    {
+        return false;
+    }
+
+    const FVector Forward = ToTarget.GetSafeNormal();
+    const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward).GetSafeNormal();
+    // 按 UniqueID 取左/右：相遇的两只守卫 ID 不同 → 各自往相反方向让，打破对称
+    const float Side = (GetUniqueID() % 2 == 0) ? 1.f : -1.f;
+    const FVector Candidate = From + Forward * DetourLateralDistance + Right * (Side * DetourLateralDistance);
+
+    if (const UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld()))
+    {
+        FNavLocation Projected;
+        if (Nav->ProjectPointToNavigation(Candidate, Projected, FVector(120.f, 120.f, 240.f)))
+        {
+            OutPoint = Projected.Location;
+            return true;
+        }
+    }
+    return false;
+}
+
+void ARuinsPatrolGuard::UpdateStuckDetour(float DeltaSeconds)
+{
+    if (DetourCooldown > 0.f)
+    {
+        DetourCooldown -= DeltaSeconds;
+    }
+
+    // 只管"该在巡逻"的时候：战斗树在跑时站住不动是正常的（在开火/瞄准），不要去绕行打断它
+    ARuinsPatrolPoint* Target = bCombatTreeActive ? nullptr : GetPatrolTarget();
+    AAIController* AI = Cast<AAIController>(GetController());
+    const bool bMoving = GetVelocity().Size2D() >= StuckSpeedThreshold;
+    // 2026-11-25 修的一个重要误判：巡逻树里有 BTTask_Wait，守卫**到点停下等待**时速度也是 0。
+    // 只看速度会把它当成"被挡住"，实测 90 秒空绕 559 次（每 1.5 秒冷却一到就绕一次）。
+    // 真正的判据是"路径跟随认为自己在移动、而实际位移≈0"——那才是被挡住。
+    const bool bPathMoving = AI && AI->GetMoveStatus() == EPathFollowingStatus::Moving;
+    if (!Target || !AI || bMoving || !bPathMoving)
+    {
+        StuckTimer = 0.f;
+        return;
+    }
+
+    StuckTimer += DeltaSeconds;
+    if (StuckTimer < StuckSeconds || DetourCooldown > 0.f)
+    {
+        return;
+    }
+
+    FVector Detour;
+    if (!ComputeDetourPoint(Target->GetActorLocation(), Detour))
+    {
+        return;   // 投影不出可通行点就继续等，别乱走
+    }
+
+    AI->MoveToLocation(Detour, 60.f);
+    StuckTimer = 0.f;
+    DetourCooldown = DetourCooldownSeconds;
+    UE_LOG(LogTemp, Display, TEXT("[Patrol] %s 被挡住 → 绕行到 %s"), *GetName(), *Detour.ToCompactString());
 }
 
 void ARuinsPatrolGuard::UpdateCombat(float DeltaSeconds)

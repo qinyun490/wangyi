@@ -34,6 +34,22 @@ public:
     // 由 UBTTask_RuinsPatrolPoint 每次运行时向黑板写入 PatrolTarget，不在黑板里持久保存。
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat") TObjectPtr<UBehaviorTree> CombatTree;
 
+    // ==== 卡死绕行（2026-11-25）====
+    // 两只守卫迎头相遇时会互相顶住、谁都走不动（双方都在"挤"，谁也不让）。
+    // 三层处理：
+    //   ① 构造函数开 RVO 避让（bUseRVOAvoidance）——引擎给"两个 mover 迎头相遇"的标准解法，
+    //      本工程此前从没开过，所以两边只会硬挤；
+    //   ② 本类在 Tick 里检测"想走但速度≈0"，超时就找一条最近的横向可通行点绕过去；
+    //   ③ 横向量按 UniqueID 取左/右——相遇的两只 ID 不同，会各自往相反方向让，打破对称，不会继续顶死。
+    UPROPERTY(EditAnywhere, Category="Patrol", meta = (ClampMin = "0")) float StuckSpeedThreshold = 12.f;
+    UPROPERTY(EditAnywhere, Category="Patrol", meta = (ClampMin = "0")) float StuckSeconds = 0.7f;
+    UPROPERTY(EditAnywhere, Category="Patrol", meta = (ClampMin = "0")) float DetourLateralDistance = 160.f;
+    UPROPERTY(EditAnywhere, Category="Patrol", meta = (ClampMin = "0")) float DetourCooldownSeconds = 1.5f;
+
+    // 算一个"绕开挡路者"的落脚点：从当前位置朝目标方向横向偏移，再投影到导航网格上。
+    // 投影失败（该点不在导航网格上 / 没有导航数据）返回 false，调用方这次就放弃绕行，不要乱走。
+    bool ComputeDetourPoint(const FVector& Target, FVector& OutPoint) const;
+
 private:
     UPROPERTY() TArray<TObjectPtr<ARuinsPatrolPoint>> Points;
     int32 NextPoint = 0;
@@ -51,4 +67,9 @@ private:
 
     // 感知到玩家 → 切战斗树；目标消失满宽限 → 切回巡逻树
     void UpdateCombat(float DeltaSeconds);
+
+    // 卡死绕行：想走却没动 → 绕一个横向可通行点
+    void UpdateStuckDetour(float DeltaSeconds);
+    float StuckTimer = 0.f;
+    float DetourCooldown = 0.f;
 };
