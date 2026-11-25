@@ -599,6 +599,24 @@
                                "checkTarget":  "project/Source/wangyi/Private/AI/RuinsPatrolGuard.cpp",
                                "symbol":  "UpdateStuckDetour",
                                "status":  "ok"
+                           },
+                           {
+                               "id":  "PATROL-07",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.10",
+                               "designPoint":  "守卫的枪必须有 WeaponData（为空则弹药恒 0、永远卡在换弹，不开火）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/AI/RuinsPatrolGuard.cpp",
+                               "symbol":  "Gun->WeaponData = LoadObject<UWeapon_DataAsset>",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "PATROL-08",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.10",
+                               "designPoint":  "开火自证日志：只有真的调用到 Fire() 才打（打在 Fire 之后，不能打在入口）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/AI/BTTaskNode_Fire.cpp",
+                               "symbol":  "[Fire] %s 开火",
+                               "status":  "ok"
                            }
                        ],
     "openQuestions":  [

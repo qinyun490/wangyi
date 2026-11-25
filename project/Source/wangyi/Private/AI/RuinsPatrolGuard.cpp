@@ -11,6 +11,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "NavigationSystem.h"
 #include "Navigation/PathFollowingComponent.h"
+#include "Weapons/Weapon_DataAsset.h"
 #include "Weapons/Weapon_Shooting.h"
 
 ARuinsPatrolGuard::ARuinsPatrolGuard()
@@ -61,13 +62,36 @@ void ARuinsPatrolGuard::BeginPlay()
         AICharacterAsset = LoadObject<UAIDataAsset>(nullptr, TEXT("/Game/Data/DA_AI_Basic.DA_AI_Basic"));
     }
 
+    // ★ 守卫的枪必须带 WeaponData，否则整条攻击链断在这一层（2026-11-25 补）：
+    //   AWeapon_Shooting::BeginPlay 第一句就是 `if (!WeaponData) return;` → CurrentAmmo 永远停在 0；
+    //   然后 BTTaskNode_Fire 每帧走"没子弹 → Reload()"，而 Reload() 也因 WeaponData 为空直接返回，
+    //   于是**永远不会调用 Fire()** —— 表现就是"发现了玩家、也切了战斗树，但就是不开枪"。
+    //   5 种怪靠 AMJEnemyBase::ApplyEnemyData 灌 WeaponData，守卫（AEnemyCharacter 直系）没有这条路。
+    if (AWeapon_Shooting* Gun = Cast<AWeapon_Shooting>(CurrentWeapon))
+    {
+        if (!Gun->WeaponData)
+        {
+            Gun->WeaponData = LoadObject<UWeapon_DataAsset>(nullptr, TEXT("/Game/Quests/DA_ExplorerSidearm.DA_ExplorerSidearm"));
+            if (!Gun->WeaponData)
+            {
+                // 连资产都没有就用类默认值兜底：宁可数值朴素，也不能没数据（没数据 = 不开火）
+                Gun->WeaponData = NewObject<UWeapon_DataAsset>(Gun);
+            }
+            // BeginPlay 早就跑过了（那时还没有数据），弹药得手工补满
+            Gun->CurrentAmmo = Gun->WeaponData->MagazineSize;
+        }
+    }
+
     // 自证日志：这一整条链是"运行时接线"，缺任何一环都只在真机上表现为"看到玩家没反应"，
-    // 编译与单测都看不出来（就是这次踩的坑）。所以把四个前置直接打出来。
-    UE_LOG(LogTemp, Display, TEXT("[Patrol] %s 战斗前置: 巡逻树=%s 战斗树=%s 武器=%s AI参数=%s"),
+    // 编译与单测都看不出来（就是这次踩的坑）。把五个前置直接打出来，含弹药与武器数据。
+    const AWeapon_Shooting* GunForLog = Cast<AWeapon_Shooting>(CurrentWeapon);
+    UE_LOG(LogTemp, Display, TEXT("[Patrol] %s 战斗前置: 巡逻树=%s 战斗树=%s 武器=%s 武器数据=%s 弹药=%d AI参数=%s"),
         *GetName(),
         PatrolTree ? TEXT("有") : TEXT("<无>"),
         CombatTree ? TEXT("有") : TEXT("<无>"),
         CurrentWeapon ? *CurrentWeapon->GetName() : TEXT("<无>"),
+        (GunForLog && GunForLog->WeaponData) ? TEXT("有") : TEXT("<无>"),
+        GunForLog ? GunForLog->GetCurrentAmmo() : -1,
         AICharacterAsset ? TEXT("有") : TEXT("<无>"));
 }
 

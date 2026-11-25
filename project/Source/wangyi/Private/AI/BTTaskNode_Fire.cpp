@@ -92,6 +92,11 @@ void UBTTaskNode_Fire::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* NodeMe
 		Weapon->Fire(StartLocation, AimDirection);
 		Weapon->StopFire();   
 
+		// 自证日志：只有"真的走到 Fire()"才会打。2026-11-25 加——
+		// 之前守卫会"发现玩家 → 切战斗树"，但 WeaponData 为空导致弹药恒为 0，
+		// 一直卡在"没子弹 → 换弹"，从来没到过这一行，而静态检查完全看不出来。
+		UE_LOG(LogTemp, Display, TEXT("[Fire] %s 开火 → %s"), *Character->GetName(), *Enemy->GetName());
+
 		Character->BurstShotsFired++;
 	}
 	else
