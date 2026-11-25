@@ -29,6 +29,7 @@ public:
  UPROPERTY(VisibleAnywhere,Category="Loot") TObjectPtr<class UInventoryComponent> Loot;
  bool CanSearch(const AActor* Player)const;
  void SyncLoot();
+ bool UnlockLinkedChests();
  FString LootLabel()const;
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Chest") int32 GoldReward=20;
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Chest") FName ChainGroup;

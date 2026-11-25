@@ -14,6 +14,7 @@ ARuinsMapGameMode::ARuinsMapGameMode()
     static ConstructorHelpers::FClassFinder<ARuinsPatrolGuard> M02(TEXT("/Game/AI/BP_TombGuard"));
     SurfaceGuard = M01.Class;
     UndergroundGuard = M02.Class;
+    MaxAliveEnemies = 32;
     DefaultPawnClass = ARuinsMapCharacter::StaticClass();
     HUDClass = ARuinsMapHUD::StaticClass();
 }
@@ -30,22 +31,26 @@ void ARuinsMapGameMode::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
     PatrolLevelCheck -= DeltaSeconds;
-    if (PatrolLevelCheck <= 0.f)
+    if (IsRunning() && PatrolLevelCheck <= 0.f)
     {
         PatrolLevelCheck = 1.f;
-        for (const ULevelStreaming* Stream : GetWorld()->GetStreamingLevels())
+        const auto& Streams = GetWorld()->GetStreamingLevels();
+        int32 Budget = FMath::Clamp(SpawnBudgetPerSecond,1,8);
+        for (int32 Offset = 0; Offset < Streams.Num() && Budget > 0; ++Offset)
         {
+            const ULevelStreaming* Stream = Streams[(NextPatrolLevel+Offset)%Streams.Num()];
             if (!Stream || !Stream->IsLevelVisible()) continue;
             ULevel* Level = Stream->GetLoadedLevel();
-            if (!Level || PopulatedPatrolLevels.Contains(Level)) continue;
+            if (!Level) continue;
             const FString Name = Stream->GetWorldAssetPackageName();
             const bool bDungeon = Name.EndsWith(TEXT("L_Underground"));
             if (bDungeon || Name.EndsWith(TEXT("L_Surface")))
             {
-                PopulatedPatrolLevels.Add(Level);
-                ARuinsPatrolGuard::Populate(Level, bDungeon ? UndergroundGuard : SurfaceGuard);
+                Budget -= ARuinsPatrolGuard::Populate(Level, bDungeon ? UndergroundGuard : SurfaceGuard,
+                    this, Budget, MaxEnemiesPerLevel, AmbushRoutes);
             }
         }
+        NextPatrolLevel = Streams.IsEmpty() ? 0 : (NextPatrolLevel+1)%Streams.Num();
     }
     if (Result == EExtractionResult::Waiting || IsRunning() || bReturningToCamp) return;
     if (Result == EExtractionResult::Extracted) ExtractionResultSeconds += DeltaSeconds;

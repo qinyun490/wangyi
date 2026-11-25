@@ -1,6 +1,6 @@
+#include "Quests/CampResident.h"
 #include "Kismet/GameplayStatics.h"
 #include "Quests/CampStation.h"
-#include "Quests/CampResident.h"
 #include "Quests/RuinsQuests.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"

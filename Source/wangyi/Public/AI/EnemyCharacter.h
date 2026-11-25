@@ -65,6 +65,7 @@ private:
     double DeathStart = -1.0;
     UFUNCTION() void OnRep_DeathStart();
     FTimerHandle DeathFinishTimer;
+    double DeathCleanupDeadline = 0.0;
     void CheckDeathPlayback();
 public:
 	AEnemyCharacter();
