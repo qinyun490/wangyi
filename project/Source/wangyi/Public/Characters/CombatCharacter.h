@@ -65,7 +65,20 @@ public:
 	virtual float TakeDamage(float DamageAmount, FDamageEvent const& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
 	
 	virtual void RefreshHUD();
-	
+
+	// ==== 战斗态（被怪物发现）====
+	// 玩法层只维护"有没有怪发现我"这一个状态，颜色/位置/画法全由 UI 层决定
+	// （通用规范：玩法层只喂数值，UI 层只画）。
+	UPROPERTY(BlueprintReadOnly, Category = "Combat")
+	bool bInCombat = false;
+
+	// 由怪物在感知到/失去玩家时调用。用集合而不是计数器：同一只怪重复报告不会累加，
+	// 怪被销毁后弱引用自动失效，不会把玩家永久钉在战斗态。
+	void NotifyDetectedBy(AActor* Detector, bool bDetected);
+
+	UFUNCTION(BlueprintPure, Category = "Combat")
+	bool IsInCombat() const { return bInCombat; }
+
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps ) const override;
 	
 	UFUNCTION()
@@ -73,4 +86,17 @@ public:
 	
 	UFUNCTION()
 	void OnRep_CurrentWeapon();
+
+private:
+	// 正在感知到我的怪（弱引用：怪被销毁后自动失效）
+	TSet<TWeakObjectPtr<AActor>> CombatDetectors;
+
+	// 最后一个怪失去目标后，还要等多久才脱战。写在 Tick 里倒数、而不是挂 timer：
+	// 这样自动化测试可以直接 Tick(10.f) 把时间推过去，不必真等 3 秒。
+	// 留宽限是为了避免"怪眨眼丢掉视野"导致血条颜色来回闪。
+	UPROPERTY(EditAnywhere, Category = "Combat", meta = (ClampMin = "0"))
+	float CombatExitGraceSeconds = 3.f;
+
+	// 当前宽限剩余（仅在没有任何怪盯着我时倒数）
+	float CombatExitCountdown = 0.f;
 };

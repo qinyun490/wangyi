@@ -509,6 +509,42 @@
                                "checkTarget":  "project/Source/wangyi/Private/Game/RuinsMapGameMode.cpp",
                                "symbol":  "L_QuestHub",
                                "status":  "ok"
+                           },
+                           {
+                               "id":  "HUD-01",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.9",
+                               "designPoint":  "左上角生命条：圆圈 + 长方形血条 + 条上黑字血量",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/UI/RuinsMapHUD.cpp",
+                               "symbol":  "FCanvasNGonItem",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "HUD-02",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.9",
+                               "designPoint":  "战斗态：被怪物发现后血条（与圆圈）由绿变红",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Public/Characters/CombatCharacter.h",
+                               "symbol":  "IsInCombat",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "HUD-03",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.9",
+                               "designPoint":  "怪物感知上报：AI 感知回调把「发现玩家」报给玩家自己",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/AI/EnemyCharacter.cpp",
+                               "symbol":  "NotifyDetectedBy",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "HUD-04",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.9",
+                               "designPoint":  "战斗态回归测试（多怪只算一次 / 宽限退出 / 重复报告不累加）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/Tests/CombatStateTests.cpp",
+                               "symbol":  "Wangyi.UI.CombatState",
+                               "status":  "ok"
                            }
                        ],
     "openQuestions":  [

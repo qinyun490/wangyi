@@ -49,6 +49,31 @@ void ACombatCharacter::BeginPlay()
 void ACombatCharacter::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+
+	// 战斗态：所有怪都失去目标之后，按宽限倒数退出（HUD 血条随之变回绿色）。
+	// 写在 Tick 而不是挂 timer —— 自动化测试可以直接 Tick(10.f) 把时间推过去，不必真等 3 秒。
+	if (!bInCombat) return;
+
+	for (auto It = CombatDetectors.CreateIterator(); It; ++It)
+	{
+		if (!It->IsValid())
+		{
+			It.RemoveCurrent();   // 怪已被销毁，不能算它还在盯着我
+		}
+	}
+
+	if (CombatDetectors.Num() > 0)
+	{
+		CombatExitCountdown = CombatExitGraceSeconds;   // 还有怪盯着，宽限补满
+		return;
+	}
+
+	CombatExitCountdown -= DeltaTime;
+	if (CombatExitCountdown <= 0.f)
+	{
+		bInCombat = false;
+		RefreshHUD();
+	}
 }
 
 void ACombatCharacter::Died()
@@ -105,4 +130,32 @@ void ACombatCharacter::OnRep_Health()
 void ACombatCharacter::OnRep_CurrentWeapon()
 {
 	RefreshHUD();
+}
+
+// ==== 战斗态（被怪物发现）====
+
+void ACombatCharacter::NotifyDetectedBy(AActor* Detector, bool bDetected)
+{
+	if (!HasAuthority() || !Detector) return;
+
+	if (bDetected)
+	{
+		CombatDetectors.Add(Detector);
+		CombatExitCountdown = CombatExitGraceSeconds;   // 有怪盯着我 → 宽限补满
+		if (!bInCombat)
+		{
+			bInCombat = true;
+			RefreshHUD();
+		}
+		return;
+	}
+
+	CombatDetectors.Remove(Detector);
+	if (CombatDetectors.Num() > 0) return;   // 还有别的怪盯着我 → 不脱战
+
+	// 最后一个怪失去目标：开始走宽限（Tick 里倒数），而不是立刻脱战
+	if (CombatExitCountdown <= 0.f)
+	{
+		CombatExitCountdown = CombatExitGraceSeconds;
+	}
 }

@@ -187,7 +187,15 @@ void AEnemyCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 void AEnemyCharacter::OnPerceptionUpdated(AActor* Actor, FAIStimulus Stimulus)
 {
 	if (!Actor || !Cast<APawn>(Actor) || !Cast<APawn>(Actor)->IsPlayerControlled()) return;
-	if (Stimulus.WasSuccessfullySensed())
+	const bool bSensed = Stimulus.WasSuccessfullySensed();
+	// 2026-11-25：把"这只怪是否感知到玩家"报给玩家自己，供 HUD 显示战斗态（血条变红）。
+	// 挂在感知回调而不是 UpdateCurrentEnemy：需求口径是"被怪物发现"，
+	// 而 CurrentEnemy 是"最近的攻击目标"，两者不等价（支援型不攻击但会吹号报点）。
+	if (ACombatCharacter* PlayerCharacter = Cast<ACombatCharacter>(Actor))
+	{
+		PlayerCharacter->NotifyDetectedBy(this, bSensed);
+	}
+	if (bSensed)
 	{
 		PerceivedEnemies.Add(Actor);
 	}
