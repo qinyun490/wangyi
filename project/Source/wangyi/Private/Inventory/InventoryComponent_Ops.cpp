@@ -49,9 +49,13 @@ int32 UInventoryComponent::AddItemAuto(FName ItemID, int32 StackCount)
 	int32 X = 0, Y = 0;
 	if (!FindFirstFit(Probe, X, Y))
 	{
-		return -1;
+		Probe.bRotated = true;
+		if (!FindFirstFit(Probe, X, Y))
+		{
+			return INDEX_NONE;
+		}
 	}
-	return AddItemToGrid(ItemID, X, Y, StackCount, false);
+	return AddItemToGrid(ItemID, X, Y, StackCount, Probe.bRotated);
 }
 
 bool UInventoryComponent::PlaceItem(int32 UID, int32 X, int32 Y)

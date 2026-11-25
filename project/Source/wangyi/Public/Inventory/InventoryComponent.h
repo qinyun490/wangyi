@@ -120,7 +120,21 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	void EnsureDefaultItemTable() const;
 
+	// ==== 营地枢纽 / 格子仓库 / 容器搬运（自 main 并入，实现见 Private/Inventory/GridTransfer.cpp） ====
+    // Addresses use a grid coordinate or one equipment slot. INDEX_NONE selects the grid.
+    bool ConsumeOne(FName ID);
+    int32 ReceiveLoot(FName ID,int32 Requested);
+    bool MoveLootStack(UInventoryComponent* From,int32 UID,bool Rotated,FIntPoint Cell,int32 Slot);
+    int32 StackRoom(UInventoryComponent* From,int32 UID,FIntPoint Cell)const;
+    int32 GetNextItemUID() const { return NextUID; }
+    void ReserveItemUIDsBelow(int32 FirstFree) { NextUID=FMath::Max(NextUID,FirstFree); }
+    bool CanTransfer(const UInventoryComponent* Source,int32 UID,bool Rotated,FIntPoint Cell,int32 Slot) const;
+    bool Transfer(UInventoryComponent* Source,int32 UID,bool Rotated,FIntPoint Cell,int32 Slot);
+    bool AutoTransfer(UInventoryComponent* Source,int32 UID);
+    TArray<FInventoryItem> Contents() const;
+    void LoadContents(const TArray<FInventoryItem>& Items);
 protected:
+    bool FitsGrid(FName ID,bool Rotated,int32 X,int32 Y,int32 IgnoreUID) const;
 	// 当前在主网格里的物品
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory")
 	TArray<FInventoryItem> GridItems;
@@ -154,3 +168,5 @@ protected:
 	// 把物品恢复到它原来记录的容器/位置（回滚用，不再校验）
 	void RestoreItem(const FInventoryItem& Item);
 };
+
+

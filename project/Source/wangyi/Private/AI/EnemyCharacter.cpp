@@ -2,6 +2,7 @@
 
 
 #include "AI/EnemyCharacter.h"
+#include "Gameplay/RaidLoot.h"
 #include "UI/EnemyHealthWidget.h"
 #include "Perception/AIPerceptionComponent.h"
 #include "Perception/AISenseConfig_Sight.h"
@@ -120,6 +121,7 @@ void AEnemyCharacter::Died()
 	if (!HasAuthority() || DeathStart >= 0.0) return;
     const AGameStateBase* State = GetWorld()->GetGameState();
     DeathStart = State ? State->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+    GetDefault<URaidLootSettings>()->DropFor(this);
     AAIController* AI = Cast<AAIController>(GetController());
     if (AI)
     {

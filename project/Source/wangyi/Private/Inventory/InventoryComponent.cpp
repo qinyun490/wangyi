@@ -56,11 +56,34 @@ const FItemDefinition* UInventoryComponent::GetDefinition(FName ItemID) const
 	// 遍历 DataTable，按 ItemID 字段匹配（比按行名 FindRow 更不容易出错）
 	for (const auto& Pair : ItemTable->GetRowMap())
 	{
-		const FItemDefinition* Row = reinterpret_cast<const FItemDefinition*>(Pair.Value);
-		if (Row && Row->ItemID == ItemID)
-		{
-			return Row;
-		}
+		const auto* Row = reinterpret_cast<const FItemDefinition*>(Pair.Value);
+		if (Row && Row->ItemID == ItemID) return Row;
+	}
+	static const TArray<FItemDefinition> Gear=[]{
+        TArray<FItemDefinition> Entries;
+        auto Add=[&](FName ID,const TCHAR* Name,int W,int H,EItemType Type){
+            FItemDefinition D;D.ItemID=ID;D.DisplayName=FText::FromString(Name);D.SizeX=W;D.SizeY=H;D.Type=Type;Entries.Add(D);
+        };
+        Add(TEXT("SurveyBlade"),TEXT("勘探短剑"),1,3,EItemType::Weapon);
+        Add(TEXT("StoneVest"),TEXT("石纹护甲"),2,2,EItemType::Equipment);
+        Entries.Last().RequiredSlot=TEXT("Armor");Entries.Last().DamageTakenScale=.85f;
+        Add(TEXT("SunSigil"),TEXT("日轮徽记"),1,1,EItemType::Relic);Entries.Last().ExtractionValue=20;
+        Add(TEXT("AltarCrystal"),TEXT("祭坛晶核"),1,2,EItemType::Relic);Entries.Last().ExtractionValue=55;
+        return Entries;
+    }();
+    for(const auto& D:Gear) if(D.ItemID==ItemID) return &D;
+    if (ItemID == TEXT("RuinsShard"))
+	{
+		static const FItemDefinition Shard = [] {
+			FItemDefinition Definition;
+			Definition.ItemID = TEXT("RuinsShard");
+			Definition.DisplayName = FText::FromString(TEXT("遗迹残片"));
+			Definition.Type = EItemType::Relic;
+			Definition.MaxStackSize = 10;
+			Definition.ExtractionValue = 5;
+			return Definition;
+		}();
+		return &Shard;
 	}
 	return nullptr;
 }
@@ -315,4 +338,44 @@ void UInventoryComponent::RestoreItem(const FInventoryItem& Item)
 	}
 }
 
+// ==== 放置判定 ====
+// 自 main 并入：CanPlaceInGrid 只做转调，重叠/边界判定统一在 FitsGrid 里（多一个 IgnoreUID，
+// 供 GridTransfer.cpp 的搬运/交换判定把自己排除掉）。develop 侧 CanPlaceInGrid 原实现已由 FitsGrid 覆盖。
+
+bool UInventoryComponent::CanPlaceInGrid(FName ItemID, bool bRotated, int32 X, int32 Y) const
+{
+	return FitsGrid(ItemID,bRotated,X,Y,INDEX_NONE);
+}
+
+bool UInventoryComponent::FitsGrid(FName ItemID,bool bRotated,int32 X,int32 Y,int32 IgnoreUID) const
+{
+    const FItemDefinition* Def = GetDefinition(ItemID);
+	if (!Def)
+	{
+		return false;
+	}
+	int32 W = bRotated ? Def->SizeY : Def->SizeX;
+	int32 H = bRotated ? Def->SizeX : Def->SizeY;
+
+	// 边界检查
+	if (W <= 0 || H <= 0 || X < 0 || Y < 0 || X > GridWidth-W || Y > GridHeight-H)
+	{
+		return false;
+	}
+
+	// 重叠检查：与每个已放物品的矩形比对
+	for (const FInventoryItem& Other : GridItems)
+	{
+		if(Other.UID==IgnoreUID) continue;
+		int32 OW = 0, OH = 0;
+		GetEffectiveSize(Other, OW, OH);
+		if (RectOverlap(X, Y, W, H, Other.GridX, Other.GridY, OW, OH))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+// ==== 操作 ====
 

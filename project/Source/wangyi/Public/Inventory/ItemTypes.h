@@ -45,6 +45,14 @@ struct FItemDefinition : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item")
 	UTexture2D* Icon = nullptr;
 
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Loot")
+    TSoftObjectPtr<UStaticMesh> GroundMesh;
+
+	UPROPERTY(EditAnywhere,BlueprintReadOnly,Category="Equipment")
+	FName RequiredSlot;
+	UPROPERTY(EditAnywhere,BlueprintReadOnly,Category="Equipment",meta=(ClampMin="0",ClampMax="1"))
+	float DamageTakenScale=1.f;
+
 	// 占格尺寸（宽 x 高）
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item")
 	int32 SizeX = 1;
@@ -126,3 +134,4 @@ struct FInventorySlot
 	UPROPERTY(BlueprintReadOnly, Category = "Slot")
 	FInventoryItem Item;
 };
+

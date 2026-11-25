@@ -1,5 +1,7 @@
-﻿#include "Gameplay/ExtractionActors.h"
+#include "Gameplay/ExtractionActors.h"
+#include "Gameplay/RaidLoot.h"
 #include "Components/BoxComponent.h"
+#include "Characters/RuinsMapCharacter.h"
 #include "Components/SceneComponent.h"
 #include "Characters/CombatCharacter.h"
 #include "Game/SurvivalGameMode.h"
@@ -20,7 +22,13 @@ bool AExtractionZone::ContainsPlayer(const AActor* Player) const
  const FVector Local=Bounds->GetComponentTransform().InverseTransformPosition(Player->GetActorLocation());
  return FBox(-Bounds->GetUnscaledBoxExtent(),Bounds->GetUnscaledBoxExtent()).IsInsideOrOn(Local);
 }
-AExtractionChest::AExtractionChest() { RootComponent=CreateDefaultSubobject<USceneComponent>(TEXT("Root")); }
+AExtractionChest::AExtractionChest()
+{
+ RootComponent=CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+ Loot=CreateDefaultSubobject<UInventoryComponent>(TEXT("Loot"));Loot->Slots.Reset();
+}
+// 交互三件套保留 develop 这版：头文件里 IInteractableInterface 的三个 override 声明着，
+// 没有定义会链接期炸；main 侧改成了 CanSearch + 储物面板，但那三个 override 仍然要有人实现。
 bool AExtractionChest::CanInteract_Implementation(AActor* Interactor) const
 {
  if (!Interactor) return false;
@@ -43,25 +51,72 @@ void AExtractionChest::Interact_Implementation(AActor* Interactor)
  if (!Player) return;
  Open(Player);
 }
-
+void AExtractionChest::BeginPlay()
+{
+ Super::BeginPlay();
+ if(PointID.IsEmpty())PointID=GetPathName();
+ const bool Underground=GetLevel()->GetOutermost()->GetName().Contains(TEXT("Underground")) || GetActorLocation().Z < -2500;
+ if(LootPool.IsNone())LootPool=Underground?TEXT("Altar"):((FCrc::StrCrc32(*GetName())%3)==0?TEXT("Armory"):TEXT("Crate"));
+ auto* State=GetWorld()->GetSubsystem<URaidLootState>();
+ if(auto R=State->Records.Find(PointID)){
+    bOpened=R->Searched;if(R->Unlocked)bLocked=false;
+    if(auto Pool=GetDefault<URaidLootSettings>()->Find(LootPool)){
+        Loot->GridWidth=FMath::Clamp(Pool->Width,1,8);Loot->GridHeight=FMath::Clamp(Pool->Height,1,9);
+    }
+    Loot->LoadContents(R->Items);
+ }
+ if(!HasAuthority() || !bPlaceGroundPoint)return;
+ const FString GroundID=PointID+TEXT("/Ground");
+ for(TActorIterator<ARaidGroundLoot> It(GetWorld());It;++It)if(It->PointID==GroundID)return;
+ const FVector Start=GetActorTransform().TransformPositionNoScale(GroundOffset)+FVector(0,0,50);
+ FHitResult Floor;
+ if(!GetWorld()->LineTraceSingleByChannel(Floor,Start,Start-FVector(0,0,360),ECC_Visibility,FCollisionQueryParams(SCENE_QUERY_STAT(LootFloor),false,this)) || Floor.ImpactNormal.Z<.6f)return;
+ FActorSpawnParameters Params;Params.OverrideLevel=GetLevel();Params.bDeferConstruction=true;
+ FTransform T(Floor.ImpactPoint+FVector(0,0,14));
+ auto* Ground=GetWorld()->SpawnActor<ARaidGroundLoot>(ARaidGroundLoot::StaticClass(),T,Params);
+ if(Ground){Ground->PointID=GroundID;Ground->Pool=Underground?TEXT("DungeonGround"):TEXT("SurfaceGround");
+ Ground->AppearanceChance=GetDefault<URaidLootSettings>()->GroundChance;Ground->FinishSpawning(T);}
+}
+FString AExtractionChest::LootLabel()const
+{
+ auto P=GetDefault<URaidLootSettings>()->Find(LootPool);return P?P->Label:TEXT("容器");
+}
+void AExtractionChest::SyncLoot()
+{
+ auto& Record=GetWorld()->GetSubsystem<URaidLootState>()->Records.FindOrAdd(PointID);
+ Record.Items=Loot->GetGridItems();Record.Searched=bOpened;
+}
+bool AExtractionChest::CanSearch(const AActor* Player)const
+{
+ if(!IsValid(Player)||bLocked||GetDistanceTo(Player)>200.f)return false;
+ FHitResult Hit;FVector End=GetActorLocation()+FVector(0,0,35);
+ return !GetWorld()->LineTraceSingleByChannel(Hit,Player->GetActorLocation()+FVector(0,0,35),End,ECC_Visibility,FCollisionQueryParams(SCENE_QUERY_STAT(SearchChest),false,Player))
+ || Hit.GetActor()==this || (Hit.GetActor() && Hit.GetActor()->ActorHasTag(TEXT("RuinsLootVisual")) && FVector::Dist(Hit.ImpactPoint,End)<=100);
+}
 bool AExtractionChest::Open(ACombatCharacter* Player)
 {
- ASurvivalGameMode* Mode=GetWorld()->GetAuthGameMode<ASurvivalGameMode>();
- if (!HasAuthority() || !Mode || !Mode->IsRunning() || !Player || Player!=Mode->GetRunPlayer() || Player->Health<=0.f || bOpened || bLocked || GetDistanceTo(Player)>200.f) return false;
- if (!RelicID.IsNone())
- {
-  UInventoryComponent* Inventory=Player->FindComponentByClass<UInventoryComponent>();
-  if (!Inventory || !Inventory->GetDefinition(RelicID) || Inventory->AddItemAuto(RelicID)==INDEX_NONE) return false;
- }
- bOpened=true; Mode->AddGold(GoldReward);
+ auto* Mode=GetWorld()->GetAuthGameMode<ASurvivalGameMode>();
+ if(!HasAuthority() || !Mode || !Mode->IsRunning() || !Player || Player!=Mode->GetRunPlayer() || Player->Health<=0 || !CanSearch(Player))return false;
+ auto Show=[&](){if(auto* Explorer=Cast<ARuinsMapCharacter>(Player)){Explorer->CloseStorage();Explorer->SearchedChest=this;Explorer->ToggleStorage();}};
+ if(bOpened){Show();return true;}
+ auto P=GetDefault<URaidLootSettings>()->Find(LootPool);
+ if(!P)return false;
+ if(auto* Bag=Player->FindComponentByClass<UInventoryComponent>())Loot->ItemTable=Bag->ItemTable;
+ auto Random=GetWorld()->GetSubsystem<URaidLootState>()->Stream(PointID);
+ Loot->GridWidth=FMath::Clamp(P->Width,1,8);Loot->GridHeight=FMath::Clamp(P->Height,1,9);
+ if(ChainGroup=="Market_Key")Loot->ReceiveLoot("TaxSilver",1);
+ if(ChainGroup=="Astral_Key")Loot->ReceiveLoot("StarRubbing",1);
+ if(!RelicID.IsNone())Loot->ReceiveLoot(RelicID,1);
+ P->Roll(Loot,Random);
+ bOpened=true;SyncLoot();Mode->AddGold(GoldReward);
  if (bTriggersChain && !ChainGroup.IsNone())
  {
   for (TActorIterator<AExtractionChest> It(GetWorld()); It; ++It)
   {
-   if (*It!=this && It->ChainGroup==ChainGroup && It->bLocked) { It->bLocked=false; It->OnUnlocked(); }
+   if (*It!=this && It->ChainGroup==ChainGroup && It->bLocked) { It->bLocked=false; GetWorld()->GetSubsystem<URaidLootState>()->Records.FindOrAdd(It->PointID).Unlocked=true; It->OnUnlocked(); }
   }
  }
- OnOpened(); return true;
+ OnOpened();Show();return true;
 }
 AExtractionGold::AExtractionGold() { RootComponent=CreateDefaultSubobject<USceneComponent>(TEXT("Root")); }
 bool AExtractionGold::CanInteract_Implementation(AActor* Interactor) const
@@ -106,6 +161,11 @@ void AExtractionFogZone::Tick(float DeltaSeconds)
  if (bActive && !bSafe && ContainsPlayer(Player)) UGameplayStatics::ApplyDamage(Player,FMath::Max(0.f,DamagePerSecond)*DeltaSeconds,nullptr,this,nullptr);
  if (bActive && !bTreasureSpawned && TreasureClass && Mode->Elapsed>=TreasureAt)
  {
-  if (GetWorld()->SpawnActor<AExtractionChest>(TreasureClass,GetActorTransform())) bTreasureSpawned=true;
+  if(auto* Treasure=GetWorld()->SpawnActor<AExtractionChest>(TreasureClass,GetActorTransform())){
+      Treasure->RelicID="MistPearl";bTreasureSpawned=true;
+  }
  }
 }
+
+
+

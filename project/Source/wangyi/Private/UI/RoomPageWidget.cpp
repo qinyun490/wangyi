@@ -25,3 +25,7 @@ void URoomPageWidget::Demo() { if (Menu.IsValid()) Menu->LoadDemoRooms(); }
 void URoomPageWidget::Ready() { if (Menu.IsValid()) Menu->ToggleReady(); }
 void URoomPageWidget::Start() { if (Menu.IsValid()) Menu->StartGame(); }
 void URoomPageWidget::Leave() { if (Menu.IsValid()) Menu->LeaveRoom(); }
+void URoomPageWidget::SetMenu(URoomMenuWidget* InMenu)
+{
+    Menu = InMenu;
+}

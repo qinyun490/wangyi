@@ -15,6 +15,14 @@ class WANGYI_API ARuinsMapCharacter : public AMyCharacter
 
 public:
     ARuinsMapCharacter();
+    UFUNCTION(BlueprintCallable,Category="Inventory") void ToggleStorage();
+    UFUNCTION(BlueprintCallable,Category="Inventory") void CloseStorage();
+    TWeakObjectPtr<class AExtractionChest> SearchedChest;
+    bool CanUseLoot(class UInventoryComponent* Container)const;
+    bool DropAtFeet(UInventoryComponent* From,int32 UID);
+    void PickupGround(class ARaidGroundLoot* Ground);
+    virtual float TakeDamage(float Damage,const FDamageEvent& Event,AController* InstigatorController,AActor* Causer) override;
+    virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     virtual void Tick(float DeltaSeconds) override;
 
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Map") TObjectPtr<UStaticMeshComponent> ExplorerBody;
@@ -36,13 +44,20 @@ private:
     TWeakObjectPtr<AActor> InteractionTarget;
     float NoticeRemaining = 0.f;
     float InteractionRefresh = 0.f;
+    UPROPERTY() TObjectPtr<class AWeapon_Melee> Blade;
+    TSharedPtr<SWidget> StoragePanel;
+    TWeakObjectPtr<APlayerController> StorageController;
     bool CanControl() const;
     void MouseYaw(float Value);
     void MousePitch(float Value);
     void MapJump();
     void MapStopJump();
     void MapInteract();
-    void MapInventory();
+
+    float ShotReady=0.f, Stamina=100.f, HealAt=0.f;
+    FName PendingMedical;
+    void Bandage(); void FirstAid(); void Tonic();
+    void BeginMedicine(FName ID,float Seconds);
     void MapFire();
     void MapStopFire();
     void MapReload();
@@ -53,3 +68,4 @@ private:
     void BuyHealth();
     void RefreshInteraction();
 };
+

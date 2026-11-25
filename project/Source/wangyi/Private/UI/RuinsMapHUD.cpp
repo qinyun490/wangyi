@@ -1,4 +1,6 @@
 #include "UI/RuinsMapHUD.h"
+#include "Quests/RuinsQuests.h"
+#include "Engine/GameInstance.h"
 #include "Characters/RuinsMapCharacter.h"
 #include "Game/SurvivalGameMode.h"
 #include "Gameplay/ExtractionActors.h"
@@ -52,9 +54,28 @@ void ARuinsMapHUD::DrawHUD()
             DrawRect(FLinearColor(0.f, 0.f, 0.f, .85f), Width * .5f - 240.f, Height * .4f, 480.f, 130.f);
             DrawText(Outcome, Gold, Width * .5f - 215.f, Height * .4f + 16.f, Font, 1.6f);
             DrawText(FString::Printf(TEXT("Score %d   Gold %d   Extracted value %d"), Mode->Score, Mode->Gold, Mode->ExtractedValue), White, Width * .5f - 215.f, Height * .4f + 56.f, Font, 1.f);
-            DrawText(TEXT("Press R to start a new run"), Aqua, Width * .5f - 215.f, Height * .4f + 92.f, Font, 1.1f);
+            DrawText(Mode->Result == EExtractionResult::Extracted ? TEXT("即将返回营地 · 按 R 立即返回") : TEXT("按 R 返回营地"), Aqua, Width * .5f - 215.f, Height * .4f + 92.f, Font, 1.1f);
         }
     }
+    auto* Quest=GetGameInstance()->GetSubsystem<URuinsQuests>();
+    const FString Tracking=Quest->Track(Player?Player->InventoryComponent:nullptr);
+    if (!Tracking.IsEmpty())
+    {
+        float TextWidth=0.f, TextHeight=0.f;
+        GetTextSize(Tracking, TextWidth, TextHeight, Font, 1.f);
+        const float X=FMath::Max(16.f,Width-TextWidth-40.f);
+        const float Y=X<760.f ? 156.f : 24.f;
+        DrawRect(FLinearColor(0.f,0.f,0.f,.72f),X-8.f,Y-6.f,TextWidth+16.f,TextHeight+12.f);
+        DrawText(Tracking,Gold,X,Y,Font);
+        if (Player && Quest->SitePending())
+        {
+            const FVector Site=Quest->Active()->Site;
+            FVector2D Screen;
+            if (PlayerOwner->ProjectWorldLocationToScreen(Site,Screen) && Screen.X>16.f && Screen.X<Width-90.f && Screen.Y>110.f && Screen.Y<Height-80.f)
+                DrawText(FString::Printf(TEXT("调查点  %.0fm"),FVector::Dist(Player->GetActorLocation(),Site)/100.f),Gold,Screen.X,Screen.Y,Font);
+        }
+    }
+    if (!Quest->Error.IsEmpty()) DrawText(Quest->Error,FLinearColor::Red,30.f,178.f,Font,1.f);
     if (!Player) return;
     if (!Player->InteractionPrompt.IsEmpty())
     {
@@ -62,14 +83,5 @@ void ARuinsMapHUD::DrawHUD()
         DrawText(Player->InteractionPrompt, Gold, Width * .5f - 215.f, Height * .7f + 9.f, Font, 1.1f);
     }
     if (!Player->Notice.IsEmpty()) DrawText(Player->Notice, Aqua, 30.f, 132.f, Font, 1.15f);
-    if (Player->bInventoryOpen && Player->InventoryComponent)
-    {
-        const TArray<FInventoryItem> Items = Player->InventoryComponent->GetGridItems();
-        DrawRect(FLinearColor(0.f, 0.f, 0.f, .85f), Width * .5f - 220.f, 175.f, 440.f, 300.f);
-        DrawText(TEXT("INVENTORY  -  Tab to close"), Gold, Width * .5f - 200.f, 190.f, Font, 1.3f);
-        DrawText(FString::Printf(TEXT("%d items   Relic value %d   Keys %d"), Items.Num(), Player->InventoryComponent->GetRelicValue(), Player->GetKeyCount()), White, Width * .5f - 200.f, 225.f, Font, 1.f);
-        for (int32 Index = 0; Index < FMath::Min(Items.Num(), 8); ++Index)
-            DrawText(FString::Printf(TEXT("%s  x%d"), *Items[Index].ItemID.ToString(), Items[Index].StackCount), White, Width * .5f - 200.f, 255.f + Index * 24.f, Font, 1.f);
-        if (Items.IsEmpty()) DrawText(TEXT("Search chests to collect gold and keys."), White, Width * .5f - 200.f, 260.f, Font, 1.f);
-    }
 }
+

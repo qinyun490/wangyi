@@ -70,9 +70,18 @@ void ARuinsMapGameMode::Tick(float DeltaSeconds)
             }
         }
     }
-
-    // The original extraction mode disables pawn input on completion, so restart belongs to the mode.
+    // develop：结算后按 R 立刻重开本局（原对局模式在结算瞬间禁用了 pawn 输入，重启只能由 GameMode 负责）
     if (Result != EExtractionResult::Waiting && !IsRunning())
         if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
-            if (PC->WasInputKeyJustPressed(EKeys::R)) RestartRun();
+            if (PC->WasInputKeyJustPressed(EKeys::R)) { RestartRun(); return; }
+
+    // main：结算画面停留 3 秒后自动回营地枢纽（L_QuestHub）；上面那句已经吃掉了"结算后按 R"，这里只管计时
+    if (Result == EExtractionResult::Waiting || IsRunning() || bReturningToCamp) return;
+    if (Result == EExtractionResult::Extracted) ExtractionResultSeconds += DeltaSeconds;
+    if (ExtractionResultSeconds >= 3.f)
+    {
+        bReturningToCamp = true;
+        UGameplayStatics::OpenLevel(this,TEXT("/Game/Quests/L_QuestHub"));
+    }
+
 }
