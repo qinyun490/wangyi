@@ -83,6 +83,8 @@ class WANGYI_API URaidLootState:public UWorldSubsystem
 public:
     int32 Seed=FMath::Rand();
     TMap<FString,FLootRecord> Records;
+    // Group state survives unloading a streamed level for the duration of this run.
+    TSet<FName> UnlockedChains;
     FRandomStream Stream(const FString& Key)const{return FRandomStream(HashCombine(Seed,GetTypeHash(Key)));}
 };
 UCLASS()

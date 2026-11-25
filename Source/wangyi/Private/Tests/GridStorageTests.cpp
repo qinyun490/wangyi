@@ -26,6 +26,46 @@ bool FGridStorageTest::RunTest(const FString&)
     const int V=Q->Safe->AddItemToGrid(Vest,1,0);
     TestFalse(TEXT("Vest rejected from helmet"),Bag->CanTransfer(Q->Safe,V,false,{},3));
     TestTrue(TEXT("Vest fits armor"),Bag->CanTransfer(Q->Safe,V,false,{},2));
+
+    // A relic fragment keeps its per-cell cap of 10.  A partial merge still
+    // fills the target first, while the overflow becomes a second stack.
+    auto* FragmentSource=NewObject<UInventoryComponent>(Q);
+    auto* FragmentDest=NewObject<UInventoryComponent>(Q);
+    FInventoryItem Target,Overflow;
+    FragmentSource->GridWidth=FragmentDest->GridWidth=3;
+    FragmentSource->GridHeight=FragmentDest->GridHeight=1;
+    const int32 SourceUID=FragmentSource->AddItemToGrid(TEXT("RuinsShard"),0,0,7);
+    const int32 DestUID=FragmentDest->AddItemToGrid(TEXT("RuinsShard"),0,0,8);
+    auto* UnderSource=NewObject<UInventoryComponent>(Q);
+    auto* UnderDest=NewObject<UInventoryComponent>(Q);
+    UnderSource->GridWidth=UnderDest->GridWidth=2;UnderSource->GridHeight=UnderDest->GridHeight=1;
+    const int32 UnderUID=UnderSource->AddItemToGrid(TEXT("RuinsShard"),0,0,1);
+    const int32 UnderTarget=UnderDest->AddItemToGrid(TEXT("RuinsShard"),0,0,8);
+    TestTrue(TEXT("Under-cap fragments remain mergeable"),UnderDest->Transfer(UnderSource,UnderUID,false,{0,0},INDEX_NONE));
+    TestTrue(TEXT("Under-cap merge preserves the combined count"),UnderDest->FindItem(UnderTarget,Target) && Target.StackCount==9);
+    const int32 ExactUID=UnderSource->AddItemToGrid(TEXT("RuinsShard"),0,0,1);
+    TestTrue(TEXT("Exact-cap fragments merge into one cell"),UnderDest->Transfer(UnderSource,ExactUID,false,{0,0},INDEX_NONE));
+    TestTrue(TEXT("Exact-cap merge keeps ten and removes the source"),UnderDest->FindItem(UnderTarget,Target)
+        && Target.StackCount==10 && UnderSource->Contents().IsEmpty() && UnderDest->Contents().Num()==1);
+    FragmentDest->GridWidth=1;
+    TestFalse(TEXT("No space rejects overflow preview"),FragmentDest->CanTransfer(FragmentSource,SourceUID,false,{0,0},INDEX_NONE));
+    TestFalse(TEXT("No space rejects overflow transfer"),FragmentDest->Transfer(FragmentSource,SourceUID,false,{0,0},INDEX_NONE));
+    TestTrue(TEXT("Rejected transfer preserves both stacks"),FragmentSource->FindItem(SourceUID,Overflow) && Overflow.StackCount==7
+        && FragmentDest->FindItem(DestUID,Target) && Target.StackCount==8);
+    FragmentDest->GridWidth=3;
+    TestTrue(TEXT("Overflow transfer is accepted"),FragmentDest->Transfer(FragmentSource,SourceUID,false,{0,0},INDEX_NONE));
+    TestTrue(TEXT("Target stack is filled to ten"),FragmentDest->FindItem(DestUID,Target) && Target.StackCount==10);
+    TestTrue(TEXT("Overflow occupies another insurance cell"),FragmentDest->GetGridItems().Num()==2
+        && FragmentDest->GetGridItems()[1].StackCount==5);
+    TestTrue(TEXT("Source stack is consumed after cross-container split"),FragmentSource->GetGridItems().IsEmpty());
+
+    auto* SameGrid=NewObject<UInventoryComponent>(Q);
+    SameGrid->GridWidth=3;SameGrid->GridHeight=1;
+    const int32 First=SameGrid->AddItemToGrid(TEXT("RuinsShard"),0,0,8);
+    const int32 Second=SameGrid->AddItemToGrid(TEXT("RuinsShard"),1,0,7);
+    TestTrue(TEXT("Same safe can split an over-cap merge"),SameGrid->Transfer(SameGrid,First,false,{1,0},INDEX_NONE));
+    TestTrue(TEXT("Same safe keeps five in the source cell"),SameGrid->FindItem(First,Overflow) && Overflow.StackCount==5);
+    TestTrue(TEXT("Same safe fills the target cell"),SameGrid->FindItem(Second,Target) && Target.StackCount==10);
     FStorageView Screen;
     auto Panel=Screen.Make(Q,Bag,FSimpleDelegate());
     auto Grid=Screen.FocusTarget.Pin();
