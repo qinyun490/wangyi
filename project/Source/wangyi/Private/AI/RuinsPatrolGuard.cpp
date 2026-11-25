@@ -2,12 +2,14 @@
 // 挂载场景：见头文件
 #include "AI/RuinsPatrolGuard.h"
 #include "AI/RuinsPatrolPoint.h"
+#include "AI/AIDataAsset.h"
 #include "AIController.h"
 #include "Animation/AnimSequence.h"
 #include "BehaviorTree/BehaviorTree.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/Level.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Weapons/Weapon_Shooting.h"
 
 ARuinsPatrolGuard::ARuinsPatrolGuard()
 {
@@ -18,6 +20,15 @@ ARuinsPatrolGuard::ARuinsPatrolGuard()
     GetCharacterMovement()->RotationRate.Yaw = 240;
     GetCharacterMovement()->MaxWalkSpeed = 145;
     GetMesh()->SetRelativeLocation(FVector(0,0,-GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight()));
+
+    // 守卫在 BP 里既没配 WeaponClass 也没配 AICharacterAsset（已核对 BP_MossGuard / BP_TombGuard 等）。
+    // 后果：就算给它跑战斗树，BTTaskNode_Fire 也会因为 AICharacterAsset 为空直接放弃、
+    // 或者因为 CurrentWeapon 为空直接判 Failed —— 这是"看到玩家毫无反应"的另一半原因。
+    // 这里做零资产兜底，和 5 种怪的 LoadTypeDefaults 同一个思路。
+    if (!WeaponClass)
+    {
+        WeaponClass = AWeapon_Shooting::StaticClass();
+    }
 }
 
 void ARuinsPatrolGuard::BeginPlay()
@@ -25,6 +36,28 @@ void ARuinsPatrolGuard::BeginPlay()
     Super::BeginPlay();
     if (MonsterMesh) GetMesh()->SetSkeletalMesh(MonsterMesh);
     if (WalkAnimation) GetMesh()->PlayAnimation(WalkAnimation, true);
+
+    // 战斗树与 AI 参数走零资产兜底：守卫 BP 里两者都是空的。
+    // BT_MJEnemy 就是 develop 那棵四段树（巡逻→警戒→追击→攻击），
+    // 它的 BTService_MJTarget 会把 AEnemyCharacter::CurrentEnemy 搬进黑板，
+    // 所以只要树在跑，感知到玩家就会自动进入追击/攻击分支，不需要我们另写战斗逻辑。
+    if (!CombatTree)
+    {
+        CombatTree = LoadObject<UBehaviorTree>(nullptr, TEXT("/Game/AI/BT_MJEnemy.BT_MJEnemy"));
+    }
+    if (!AICharacterAsset)
+    {
+        AICharacterAsset = LoadObject<UAIDataAsset>(nullptr, TEXT("/Game/Data/DA_AI_Basic.DA_AI_Basic"));
+    }
+
+    // 自证日志：这一整条链是"运行时接线"，缺任何一环都只在真机上表现为"看到玩家没反应"，
+    // 编译与单测都看不出来（就是这次踩的坑）。所以把四个前置直接打出来。
+    UE_LOG(LogTemp, Display, TEXT("[Patrol] %s 战斗前置: 巡逻树=%s 战斗树=%s 武器=%s AI参数=%s"),
+        *GetName(),
+        PatrolTree ? TEXT("有") : TEXT("<无>"),
+        CombatTree ? TEXT("有") : TEXT("<无>"),
+        CurrentWeapon ? *CurrentWeapon->GetName() : TEXT("<无>"),
+        AICharacterAsset ? TEXT("有") : TEXT("<无>"));
 }
 
 void ARuinsPatrolGuard::Populate(ULevel* Level, TSubclassOf<ARuinsPatrolGuard> GuardClass)
@@ -87,4 +120,50 @@ void ARuinsPatrolGuard::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
     GetMesh()->SetPlayRate(FMath::Clamp(GetVelocity().Size2D()/145.f,0.f,1.5f));
+    UpdateCombat(DeltaSeconds);
+}
+
+void ARuinsPatrolGuard::UpdateCombat(float DeltaSeconds)
+{
+    // 目标由 AEnemyCharacter 的感知链维护（OnPerceptionUpdated → PerceivedEnemies → UpdateCurrentEnemy），
+    // 这里只根据"手上有没有目标"决定跑哪棵树。
+    // 巡逻进度不受切树影响：它在 Points/NextPoint 里，不依赖黑板。
+    const bool bHasTarget = CurrentEnemy.IsValid();
+
+    if (bHasTarget)
+    {
+        CombatTreeExitCountdown = CombatTreeExitGraceSeconds;
+
+        if (bCombatTreeActive) return;
+
+        AAIController* AI = Cast<AAIController>(GetController());
+        if (AI && CombatTree && AI->RunBehaviorTree(CombatTree))
+        {
+            bCombatTreeActive = true;
+            UE_LOG(LogTemp, Display, TEXT("[Patrol] %s 发现玩家 → 切战斗树"), *GetName());
+        }
+        else if (!CombatTree && !bWarnedNoCombatTree)
+        {
+            // 没有战斗树就没法攻击——明确报出来，别静默地继续巡逻（这次踩的就是静默失败）
+            bWarnedNoCombatTree = true;
+            UE_LOG(LogTemp, Warning, TEXT("[Patrol] %s 发现玩家但没有战斗树，只会继续巡逻"), *GetName());
+        }
+        return;
+    }
+
+    if (!bCombatTreeActive) return;
+
+    // 目标消失：留一段宽限再回去巡逻，避免玩家一闪身就来回切树
+    CombatTreeExitCountdown -= DeltaSeconds;
+    if (CombatTreeExitCountdown > 0.f) return;
+
+    bCombatTreeActive = false;
+    if (AAIController* AI = Cast<AAIController>(GetController()))
+    {
+        if (PatrolTree)
+        {
+            AI->RunBehaviorTree(PatrolTree);
+            UE_LOG(LogTemp, Display, TEXT("[Patrol] %s 失去目标 → 回巡逻"), *GetName());
+        }
+    }
 }

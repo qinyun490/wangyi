@@ -545,6 +545,33 @@
                                "checkTarget":  "project/Source/wangyi/Private/Tests/CombatStateTests.cpp",
                                "symbol":  "Wangyi.UI.CombatState",
                                "status":  "ok"
+                           },
+                           {
+                               "id":  "PATROL-01",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.10",
+                               "designPoint":  "巡逻守卫感知到玩家后从巡逻树切到战斗树主动攻击",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/AI/RuinsPatrolGuard.cpp",
+                               "symbol":  "UpdateCombat",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "PATROL-02",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.10",
+                               "designPoint":  "守卫战斗前置零资产兜底（战斗树 BT_MJEnemy + DA_AI_Basic）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/AI/RuinsPatrolGuard.cpp",
+                               "symbol":  "BT_MJEnemy.BT_MJEnemy",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "PATROL-03",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.10",
+                               "designPoint":  "守卫战斗前置的运行时自证日志（漏一环就只表现为「看到玩家没反应」）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/AI/RuinsPatrolGuard.cpp",
+                               "symbol":  "战斗前置",
+                               "status":  "ok"
                            }
                        ],
     "openQuestions":  [

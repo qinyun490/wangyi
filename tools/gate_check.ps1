@@ -48,7 +48,7 @@ function Test-SymbolExists([string]$symbol, [string]$searchPath) {
     $items = Get-ChildItem -Path $searchPath -Recurse -File -Include *.h,*.cpp -ErrorAction SilentlyContinue
     foreach ($f in $items) {
         try {
-            $content = Get-Content -Path $f.FullName -Raw -ErrorAction SilentlyContinue
+            $content = Get-Content -Path $f.FullName -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
             if ($content -and $content -match [regex]::Escape($symbol)) {
                 return $true
             }
@@ -135,7 +135,7 @@ foreach ($rl in $redlines) {
         if ($inWhitelist) { continue }
 
         try {
-            $content = Get-Content -Path $f.FullName -Raw -ErrorAction SilentlyContinue
+            $content = Get-Content -Path $f.FullName -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
             if ($content -and $content -match $pattern) {
                 $matchedAny = $true
                 $sev = $rl.severity
