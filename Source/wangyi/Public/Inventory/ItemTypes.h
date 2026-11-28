@@ -54,6 +54,17 @@ struct FItemDefinition : public FTableRowBase
 	UPROPERTY(EditAnywhere,BlueprintReadOnly,Category="装备",meta=(DisplayName="承伤倍率", ToolTip="装备后承受的伤害倍率。1 表示原伤害，0.85 表示承受 85%。", ClampMin="0",ClampMax="1"))
 	float DamageTakenScale=1.f;
 
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="使用效果", meta=(DisplayName="恢复生命", ClampMin="0"))
+    float HealAmount = 0.f;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="使用效果", meta=(DisplayName="恢复体力", ClampMin="0"))
+    float StaminaAmount = 0.f;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="使用效果", meta=(DisplayName="使用时长（秒）", ClampMin="0"))
+    float UseSeconds = 0.f;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="装备", meta=(DisplayName="体力每秒恢复修正"))
+    float StaminaRegenBonus = 0.f;
+
+    bool IsUsable() const { return HealAmount > 0.f || StaminaAmount > 0.f; }
+
 	// 占格尺寸（宽 x 高）
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="物品", meta=(DisplayName="占格宽度", ToolTip="物品未旋转时横向占用的格数。"))
 	int32 SizeX = 1;

@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
 #include "Engine/World.h"
+#include "Engine/GameInstance.h"
 #include "Game/TeamMatchGameState.h"
 #include "Player/MatchPlayerState.h"
 #include "Characters/CombatCharacter.h"
@@ -16,6 +17,13 @@ bool FMatchStateTest::RunTest(const FString& Parameters)
     if (!TestNotNull(TEXT("Test world"), World)) return false;
 
 
+    // APawn::ShouldTakeDamage requires an authoritative game mode in UE 5.7.
+    World->SetGameInstance(NewObject<UGameInstance>());
+    FURL URL;
+    URL.AddOption(TEXT("game=/Script/Engine.GameModeBase"));
+    const bool bModeReady = World->SetGameMode(URL);
+    World->SetGameInstance(nullptr);
+    if (!TestTrue(TEXT("Authoritative damage world"), bModeReady)) { World->DestroyWorld(false); return false; }
     ATeamMatchGameState* State = World->SpawnActor<ATeamMatchGameState>();
     if (TestNotNull(TEXT("Match state"), State))
     {

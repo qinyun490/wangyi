@@ -43,11 +43,25 @@ FItemInk InkFor(EItemType Type)
     }
 }
 
+FString UsageInfo(const FItemDefinition& Def)
+{
+    TArray<FString> Parts;
+    if (Def.HealAmount > 0.f) Parts.Add(FString::Printf(TEXT("生命 +%g"), Def.HealAmount));
+    if (Def.StaminaAmount > 0.f) Parts.Add(FString::Printf(TEXT("体力 +%g"), Def.StaminaAmount));
+    if (Def.IsUsable()) Parts.Add(Def.UseSeconds > 0.f ? FString::Printf(TEXT("%.1f 秒"), Def.UseSeconds) : FString(TEXT("即时")));
+    if (Def.Type == EItemType::Equipment)
+        Parts.Add(FString::Printf(TEXT("减伤 %.0f%%"), (1.f-Def.DamageTakenScale)*100.f));
+    if (!FMath::IsNearlyZero(Def.StaminaRegenBonus))
+        Parts.Add(FString::Printf(TEXT("体力恢复 %+.0f/秒"), Def.StaminaRegenBonus));
+    return FString::Join(Parts,TEXT(" · "));
+}
+
 TSharedRef<SToolTip> ItemToolTip(const FString& Name, const FItemDefinition* Def, int32 Count, FIntPoint Size)
 {
     const auto Ink=InkFor(Def?Def->Type:EItemType::Other);
     FString Details=FString::Printf(TEXT("%s    %d × %d 格"),Ink.Category,Size.X,Size.Y);
     if(Def && Def->MaxStackSize>1) Details+=FString::Printf(TEXT("    堆叠 %d / %d"),Count,Def->MaxStackSize);
+    if (Def && !UsageInfo(*Def).IsEmpty()) Details += TEXT("\n") + UsageInfo(*Def);
     const FSlateBrush* Fill=FCoreStyle::Get().GetBrush("WhiteBrush");
     return SNew(SToolTip).BorderImage(Fill).TextMargin(0)
     [
@@ -303,6 +317,20 @@ public:
  FReply Cancel(){Source.Reset();Valid=false;Invalidate(EInvalidateWidgetReason::Paint);return FReply::Handled().ReleaseMouseCapture();}
  virtual FReply OnMouseButtonDown(const FGeometry& G,const FPointerEvent& E)override
  {
+    if (E.GetEffectingButton() == EKeys::RightMouseButton && !bAtCamp && Player.IsValid() && !Source.IsValid())
+    {
+        const FGridHit Cell = Hit(G.AbsoluteToLocal(E.GetScreenSpacePosition()));
+        FInventoryItem Stack;
+        if (Cell.Bag == Pack.Get() && Cell.Slot == INDEX_NONE && FindAt(Cell, Stack))
+        {
+            const auto* Def = Pack->GetDefinition(Stack.ItemID);
+            if (Def && Def->IsUsable())
+            {
+                if (!Player->UseInventoryStack(Stack.UID)) Message = TEXT("当前无法使用该物品");
+                return FReply::Handled();
+            }
+        }
+    }
     if(E.GetEffectingButton()!=EKeys::LeftMouseButton)return FReply::Unhandled();
     Pointer=G.AbsoluteToLocal(E.GetScreenSpacePosition());
     if(!Design.IsValid() && Inside(Pointer,{786,14},{95,45})){Close.ExecuteIfBound();return FReply::Handled();}
@@ -458,7 +486,12 @@ public:
         if(D && R.Extent.X>0 && R.Extent.Y>64){
             Text(R.Origin,D->DisplayName.ToString(),17,2);
             Box(R.Origin+FVector2D(0,32),{R.Extent.X,1},Brass*.56f,2);
-            const FVector2D Available(R.Extent.X,R.Extent.Y-62);
+            FString Info = UsageInfo(*D);
+            if (D->IsUsable() && !bAtCamp && InspectedBag == Pack)
+                Info += TEXT(" · 右键使用");
+            const float Extra = Info.IsEmpty() ? 0.f : 18.f;
+            if (Extra > 0.f) Label(R.Origin+FVector2D(0,R.Extent.Y-37),Info,10,2,Ivory);
+            const FVector2D Available(R.Extent.X,FMath::Max(1.,R.Extent.Y-62-Extra));
             if(D->Icon){
                 const FVector2D Pixels(D->Icon->GetSizeX(),D->Icon->GetSizeY());
                 const double Scale=FMath::Min(Available.X/FMath::Max(1.,Pixels.X),Available.Y/FMath::Max(1.,Pixels.Y));

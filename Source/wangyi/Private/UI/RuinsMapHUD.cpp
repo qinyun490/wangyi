@@ -20,13 +20,13 @@
 
 namespace
 {
-const FLinearColor Ink(.012f, .021f, .024f, .94f);
-const FLinearColor Edge(.28f, .22f, .13f);
-const FLinearColor Brass(.86f, .58f, .26f);
-const FLinearColor Ivory(.98f, .91f, .76f);
-const FLinearColor Muted(.60f, .66f, .62f);
-const FLinearColor Jade(.24f, .81f, .65f);
-const FLinearColor Ember(.94f, .25f, .15f);
+const FLinearColor HudInk(.012f, .021f, .024f, .94f);
+const FLinearColor HudEdge(.28f, .22f, .13f);
+const FLinearColor HudBrass(.86f, .58f, .26f);
+const FLinearColor HudIvory(.98f, .91f, .76f);
+const FLinearColor HudMuted(.60f, .66f, .62f);
+const FLinearColor HudJade(.24f, .81f, .65f);
+const FLinearColor HudEmber(.94f, .25f, .15f);
 
 FString ClockTime(float Seconds)
 {
@@ -69,7 +69,7 @@ struct FSurveyDisplay
         Line(X-R,Y,X,Y-R,Color); Line(X,Y-R,X+R,Y,Color);
         Line(X+R,Y,X,Y+R,Color); Line(X,Y+R,X-R,Y,Color);
     }
-    void Panel(float X, float Y, float W, float H, FLinearColor Accent = Brass) const
+    void Panel(float X, float Y, float W, float H, FLinearColor Accent = HudBrass) const
     {
         // Cut stone corners; a short gilded engraving marks the leading edge.
         const float Cut = 7.f;
@@ -83,15 +83,15 @@ struct FSurveyDisplay
             const auto Stone = [&](int32 Index)
             {
                 const float Taper=(P[Index].X-X)/W;
-                return FMath::Lerp(FLinearColor(.035f,.055f,.056f),Ink,Taper);
+                return FMath::Lerp(FLinearColor(.035f,.055f,.056f),HudInk,Taper);
             };
             T.V0_Color=Stone(0); T.V1_Color=Stone(I); T.V2_Color=Stone(I+1);
         }
         Canvas.K2_DrawTriangle(nullptr, MoveTemp(Tris));
         Line(X,Y+Cut,X+Cut,Y,Accent);
-        Line(X+Cut,Y,X+W,Y,Edge); Line(X+Cut,Y,X+FMath::Min(46.f,W*.30f),Y,Accent,1.5f);
-        Line(X+W,Y+H-Cut,X+W-Cut,Y+H,Edge);
-        Line(X,Y+H,X+W-Cut,Y+H,Edge);
+        Line(X+Cut,Y,X+W,Y,HudEdge); Line(X+Cut,Y,X+FMath::Min(46.f,W*.30f),Y,Accent,1.5f);
+        Line(X+W,Y+H-Cut,X+W-Cut,Y+H,HudEdge);
+        Line(X,Y+H,X+W-Cut,Y+H,HudEdge);
     }
     void Banner(const FString& Msg, float CenterX, float Y, FLinearColor Color, bool WithKey = false) const
     {
@@ -100,8 +100,8 @@ struct FSurveyDisplay
         Panel(X,Y,W,36,Color);
         if (WithKey)
         {
-            Fill(X+8,Y+6,25,23,Brass);
-            Text(TEXT("E"), X+20.5f,Y+5,13,Ink,true,true);
+            Fill(X+8,Y+6,25,23,HudBrass);
+            Text(TEXT("E"), X+20.5f,Y+5,13,HudInk,true,true);
         }
         Text(Msg, X+(WithKey ? 44 : 16), Y+5,13,Color,true);
     }
@@ -120,38 +120,38 @@ void DrawCompass(const FSurveyDisplay& D, float Center, float Yaw)
         const float X=Center+Offset;
         if (Tick % 9 == 0)
         {
-            D.Text(Points[((Tick/9)%8+8)%8],X,23,11,Ivory,true,true);
-            D.Line(X,45,X,50,Brass,1.5f);
+            D.Text(Points[((Tick/9)%8+8)%8],X,23,11,HudIvory,true,true);
+            D.Line(X,45,X,50,HudBrass,1.5f);
         }
         else
         {
             const bool Long = Tick % 3 == 0;
-            D.Line(X,Long?40:45,X,50,Long?Muted:Edge);
+            D.Line(X,Long?40:45,X,50,Long?HudMuted:HudEdge);
         }
     }
-    D.Line(Center-4,55,Center,51,Brass,2); D.Line(Center,51,Center+4,55,Brass,2);
+    D.Line(Center-4,55,Center,51,HudBrass,2); D.Line(Center,51,Center+4,55,HudBrass,2);
 }
 
 void DrawVitals(const FSurveyDisplay& D, float X, float Y, const ARuinsMapCharacter& Player, float Health, float Trail)
 {
     constexpr float W=251.f;
     const bool Danger=Health<=.25f;
-    D.Panel(X,Y,285,96,Danger?Ember:Brass);
-    D.Text(Danger?TEXT("生命危急"):TEXT("生命"),X+17,Y+12,11,Danger?Ember:Ivory,true);
+    D.Panel(X,Y,285,96,Danger?HudEmber:HudBrass);
+    D.Text(Danger?TEXT("生命危急"):TEXT("生命"),X+17,Y+12,11,Danger?HudEmber:HudIvory,true);
     const FString Value=FString::FromInt(FMath::Max(0,FMath::RoundToInt(Player.Health)));
     const FString Max=FString::Printf(TEXT("/ %d"), FMath::RoundToInt(Player.MaxHealth));
     const float MaxX=X+268-D.Width(Max,12);
-    D.Text(Max,MaxX,Y+12,12,Muted);
-    D.Text(Value,MaxX-D.Width(Value,19,true)-5,Y+3,19,Ivory,true);
+    D.Text(Max,MaxX,Y+12,12,HudMuted);
+    D.Text(Value,MaxX-D.Width(Value,19,true)-5,Y+3,19,HudIvory,true);
     D.Fill(X+17,Y+40,W,10,FLinearColor(.13,.055,.044));
-    D.Fill(X+17,Y+40,W*Trail,10,Brass);
-    D.Fill(X+17,Y+40,W*Health,10,Danger?Ember:FLinearColor(.73,.18,.11));
+    D.Fill(X+17,Y+40,W*Trail,10,HudBrass);
+    D.Fill(X+17,Y+40,W*Health,10,Danger?HudEmber:FLinearColor(.73,.18,.11));
     D.Fill(X+17,Y+40,W*Health,2,FLinearColor(1,.48,.31));
-    for (int32 I=1; I<4; ++I) D.Fill(X+17+W*I/4,Y+40,2,10,Ink);
+    for (int32 I=1; I<4; ++I) D.Fill(X+17+W*I/4,Y+40,2,10,HudInk);
 
-    D.Text(TEXT("体力"),X+17,Y+61,11,Muted);
+    D.Text(TEXT("体力"),X+17,Y+61,11,HudMuted);
     D.Fill(X+58,Y+70,W-41,5,FLinearColor(.07,.13,.13));
-    D.Fill(X+58,Y+70,(W-41)*FMath::Clamp(Player.GetStaminaFraction(),0.f,1.f),5,Jade);
+    D.Fill(X+58,Y+70,(W-41)*FMath::Clamp(Player.GetStaminaFraction(),0.f,1.f),5,HudJade);
 }
 
 void DrawQuest(const FSurveyDisplay& D, const FString& Task)
@@ -179,10 +179,10 @@ void DrawQuest(const FSurveyDisplay& D, const FString& Task)
     }
     constexpr float X=22, Top=108;
     D.Panel(X,Top,W,62+22*Lines.Num());
-    D.Text(TEXT("追踪委托"),X+17,Top+5,10,Brass,true);
-    D.Text(Title,X+17,Top+23,14,Ivory,true);
+    D.Text(TEXT("追踪委托"),X+17,Top+5,10,HudBrass,true);
+    D.Text(Title,X+17,Top+23,14,HudIvory,true);
     float Y=Top+55;
-    for (const FString& L : Lines) { D.Text(L,X+17,Y,12,Muted); Y+=22; }
+    for (const FString& L : Lines) { D.Text(L,X+17,Y,12,HudMuted); Y+=22; }
 }
 }
 
@@ -208,32 +208,32 @@ void ARuinsMapHUD::DrawHUD()
     {
         const bool Success=Mode->Result==EExtractionResult::Extracted;
         const TCHAR* Outcome=Success?TEXT("撤离成功"):Mode->Result==EExtractionResult::Dead?TEXT("探索者阵亡"):TEXT("探索超时");
-        const auto Accent=Success?Jade:Ember;
+        const auto Accent=Success?HudJade:HudEmber;
         D.Fill(0,0,W,H,FLinearColor(.007,.012,.015,.63));
         const float X=Mid-218, Y=H*.5f-96;
         D.Panel(X,Y,436,192,Accent);
-        D.Text(TEXT("本次探索"),Mid,Y+10,11,Brass,true,true);
+        D.Text(TEXT("本次探索"),Mid,Y+10,11,HudBrass,true,true);
         D.Text(Outcome,Mid,Y+29,26,Accent,true,true);
-        D.Line(X+25,Y+83,X+411,Y+83,Edge);
+        D.Line(X+25,Y+83,X+411,Y+83,HudEdge);
         const TCHAR* Labels[]={TEXT("得分"),TEXT("金币"),TEXT("撤出价值")};
         const int32 Values[]={Mode->Score,Mode->Gold,Mode->ExtractedValue};
         for(int32 I=0;I<3;++I)
         {
             const float CX=X+75+143*I;
-            D.Text(FString::FromInt(Values[I]),CX,Y+90,17,Ivory,true,true);
-            D.Text(Labels[I],CX,Y+121,11,Muted,false,true);
+            D.Text(FString::FromInt(Values[I]),CX,Y+90,17,HudIvory,true,true);
+            D.Text(Labels[I],CX,Y+121,11,HudMuted,false,true);
         }
-        D.Text(TEXT("R   返回营地"),Mid,Y+157,13,Ivory,true,true);
+        D.Text(TEXT("R   返回营地"),Mid,Y+157,13,HudIvory,true,true);
         return;
     }
     if (!Player || Player->bInventoryOpen || Player->IsTacticalMapOpen()) return;
 
     const bool IsLate=Mode->Remaining<=60.f;
-    D.Panel(22,22,208,72,IsLate?Ember:Brass);
+    D.Panel(22,22,208,72,IsLate?HudEmber:HudBrass);
     if (SunSeal) DrawTexture(SunSeal,32*S,32*S,50*S,50*S,0,0,1,1);
-    D.Line(92,35,92,81,Edge);
-    D.Text(TEXT("探索倒计时"),105,27,10,IsLate?Ember:Brass,true);
-    D.Text(ClockTime(Mode->Remaining),103,44,23,IsLate?Ember:Ivory,true);
+    D.Line(92,35,92,81,HudEdge);
+    D.Text(TEXT("探索倒计时"),105,27,10,IsLate?HudEmber:HudBrass,true);
+    D.Text(ClockTime(Mode->Remaining),103,44,23,IsLate?HudEmber:HudIvory,true);
     const float Yaw=PlayerOwner->PlayerCameraManager?PlayerOwner->PlayerCameraManager->GetCameraRotation().Yaw:PlayerOwner->GetControlRotation().Yaw;
     DrawCompass(D, Mid, Yaw);
 
@@ -251,18 +251,18 @@ void ARuinsMapHUD::DrawHUD()
     DrawVitals(D,22,H-118,*Player,Health,TrailingHealth);
 
     const float X=W-260, Y=H-118;
-    const FLinearColor ExitColor=Mode->bExitOpen?Jade:Brass;
+    const FLinearColor ExitColor=Mode->bExitOpen?HudJade:HudBrass;
     D.Panel(X,Y,238,96,ExitColor);
     D.Diamond(X+23,Y+23,6,ExitColor);
     D.Text(Mode->bExitOpen?TEXT("撤离门已开放"):TEXT("距撤离门开放"),X+39,Y+10,12,ExitColor,true);
     if (!Mode->bExitOpen)
     {
         const FString Unlock=ClockTime(Mode->ExitOpenTime-Mode->Elapsed);
-        D.Text(Unlock,X+221-D.Width(Unlock,13,true),Y+9,13,Ivory,true);
+        D.Text(Unlock,X+221-D.Width(Unlock,13,true),Y+9,13,HudIvory,true);
     }
-    D.Line(X+16,Y+44,X+221,Y+44,Edge);
-    D.Text(TEXT("金币"),X+16,Y+56,11,Muted); D.Text(FString::FromInt(Mode->Gold),X+56,Y+52,15,Ivory,true);
-    D.Text(TEXT("钥匙"),X+124,Y+56,11,Muted); D.Text(FString::FromInt(Player->GetKeyCount()),X+164,Y+52,15,Ivory,true);
+    D.Line(X+16,Y+44,X+221,Y+44,HudEdge);
+    D.Text(TEXT("金币"),X+16,Y+56,11,HudMuted); D.Text(FString::FromInt(Mode->Gold),X+56,Y+52,15,HudIvory,true);
+    D.Text(TEXT("钥匙"),X+124,Y+56,11,HudMuted); D.Text(FString::FromInt(Player->GetKeyCount()),X+164,Y+52,15,HudIvory,true);
 
     auto Marker=[&](FVector At,const TCHAR* Name,FLinearColor Color)
     {
@@ -273,7 +273,7 @@ void ARuinsMapHUD::DrawHUD()
         if (!PlayerOwner->ProjectWorldLocationToScreen(At,P,true)) return;
         P/=S;
         if(P.X<100 || P.X>W-100 || P.Y<125 || P.Y>H-140) return;
-        D.Diamond(P.X,P.Y,8,Ink); D.Diamond(P.X,P.Y,6,Color);
+        D.Diamond(P.X,P.Y,8,HudInk); D.Diamond(P.X,P.Y,6,Color);
         D.Text(FString::Printf(TEXT("%s  %.0f m"),Name,FVector::Dist(Player->GetActorLocation(),At)*.01),P.X,P.Y+9,11,Color,true,true);
     };
     if (Now>=NextMarkerScan)
@@ -289,22 +289,22 @@ void ARuinsMapHUD::DrawHUD()
     {
         const FString Task=Quests->Track(Player->InventoryComponent);
         if(!Task.IsEmpty()) DrawQuest(D,Task);
-        if(Quests->SitePending()) Marker(Quests->Active()->Site,TEXT("调查点"),Brass);
-        if(!Quests->Error.IsEmpty()) D.Banner(Quests->Error,Mid,H*.23f,Ember);
+        if(Quests->SitePending()) Marker(Quests->Active()->Site,TEXT("调查点"),HudBrass);
+        if(!Quests->Error.IsEmpty()) D.Banner(Quests->Error,Mid,H*.23f,HudEmber);
     }
     if(Mode->ExitProgress>0.f)
     {
         const float EY=H-114;
-        D.Panel(Mid-128,EY,256,53,Jade);
-        D.Text(FString::Printf(TEXT("正在撤离    %.1f 秒"),FMath::Max(0.f,Mode->ExtractionDuration-Mode->ExitProgress)),Mid,EY+4,14,Ivory,true,true);
-        D.Fill(Mid-110,EY+36,220,5,Edge);
-        D.Fill(Mid-110,EY+36,220*FMath::Clamp(Mode->ExitProgress/FMath::Max(.01f,Mode->ExtractionDuration),0.f,1.f),5,Jade);
+        D.Panel(Mid-128,EY,256,53,HudJade);
+        D.Text(FString::Printf(TEXT("正在撤离    %.1f 秒"),FMath::Max(0.f,Mode->ExtractionDuration-Mode->ExitProgress)),Mid,EY+4,14,HudIvory,true,true);
+        D.Fill(Mid-110,EY+36,220,5,HudEdge);
+        D.Fill(Mid-110,EY+36,220*FMath::Clamp(Mode->ExitProgress/FMath::Max(.01f,Mode->ExtractionDuration),0.f,1.f),5,HudJade);
     }
     if(!Player->InteractionPrompt.IsEmpty())
     {
         FString Prompt=Player->InteractionPrompt;
         const bool WithKey=Prompt.RemoveFromStart(TEXT("E  "));
-        D.Banner(Prompt,Mid,H*.70f,Ivory,WithKey);
+        D.Banner(Prompt,Mid,H*.70f,HudIvory,WithKey);
     }
-    if(!Player->Notice.IsEmpty()) D.Banner(Player->Notice,Mid,H*.16f,Jade);
+    if(!Player->Notice.IsEmpty()) D.Banner(Player->Notice,Mid,H*.16f,HudJade);
 }

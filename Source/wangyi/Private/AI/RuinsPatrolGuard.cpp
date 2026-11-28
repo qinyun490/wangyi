@@ -170,8 +170,7 @@ void ARuinsPatrolGuard::ConfigureEncounter(bool bInAmbush, bool bInElite)
     if (bElite && !bEliteApplied)
     {
         bEliteApplied = true;
-        MaxHealth *= 1.5f;
-        Health *= 1.5f;
+        ChangeHealthCapacity(MaxHealth * .5f, Health * .5f);
         MeleeDamage *= 1.25f;
         ChaseSpeed *= 1.15f;
         GoldReward = FMath::RoundToInt(GoldReward * 1.5f);

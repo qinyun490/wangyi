@@ -134,9 +134,9 @@ bool UInventoryComponent::AutoTransfer(UInventoryComponent* Source,int32 UID)
     }
     return Transfer(Source,UID,I.bRotated,{X,Y},INDEX_NONE);
 }
-bool UInventoryComponent::ConsumeOne(FName ID)
+bool UInventoryComponent::ConsumeOne(FName ID, int32 StackUID)
 {
-    int32 Index=GridItems.IndexOfByPredicate([ID](const auto& I){return I.ItemID==ID && I.StackCount>0;});
+    int32 Index=GridItems.IndexOfByPredicate([ID, StackUID](const auto& I){return I.ItemID==ID && I.StackCount>0 && (StackUID == INDEX_NONE || I.UID == StackUID);});
     if(Index==INDEX_NONE)return false;
     if(--GridItems[Index].StackCount==0)GridItems.RemoveAt(Index);
     OnInventoryChanged.Broadcast();return true;

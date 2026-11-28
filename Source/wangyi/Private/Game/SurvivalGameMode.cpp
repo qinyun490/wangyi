@@ -84,7 +84,7 @@ bool ASurvivalGameMode::BuyUpgrade(bool bSpeedUpgrade)
   if (AMyCharacter* ThirdPerson=Cast<AMyCharacter>(Player)) { ThirdPerson->WalkSpeed*=1.2f; ThirdPerson->SprintSpeed*=1.2f; }
   Player->GetCharacterMovement()->MaxWalkSpeed*=1.2f;
  }
- else { bHealthPurchased=true; Player->MaxHealth+=25.f; Player->Health=FMath::Min(Player->Health+25.f,Player->MaxHealth); Player->RefreshHUD(); }
+ else { bHealthPurchased=true; Player->ChangeHealthCapacity(25.f,25.f); }
  OnUpdated.Broadcast(); return true;
 }
 void ASurvivalGameMode::HandleDeath(AController* DeadController,AController* AttackController)

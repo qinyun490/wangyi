@@ -4,7 +4,11 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
+#include "AbilitySystemInterface.h"
 #include "CombatCharacter.generated.h"
+
+class URuinsAttributes;
+struct FOnAttributeChangeData;
 
 class AWeapon_Base;
 class UAIPerceptionStimuliSourceComponent;
@@ -15,7 +19,7 @@ class AController;
  * 玩家独有部分见 ACombatPlayerCharacter,AI 独有部分见 AEnemyCharacter。
  */
 UCLASS(meta=(DisplayName="战斗角色"))
-class WANGYI_API ACombatCharacter : public ACharacter
+class WANGYI_API ACombatCharacter : public ACharacter, public IAbilitySystemInterface
 {
 	GENERATED_BODY()
 
@@ -42,7 +46,7 @@ public:
 	UPROPERTY(EditAnywhere, Category="数值", ReplicatedUsing = OnRep_Health, meta=(DisplayName="当前生命值"))
 	float Health = 100.0f;
 
-	UPROPERTY(EditAnywhere, Category="数值", meta=(DisplayName="生命上限"))
+	UPROPERTY(EditAnywhere, Category="数值", ReplicatedUsing=OnRep_Health, meta=(DisplayName="生命上限"))
 	float MaxHealth = 100.0f;
 
  	UPROPERTY()
@@ -52,7 +56,19 @@ public:
 	float RespawnDelay = 2.0f; 
 
 public:
-	ACombatCharacter();
+    ACombatCharacter();
+    UAbilitySystemComponent* GetAbilitySystemComponent() const override { return AbilitySystem; }
+    const URuinsAttributes* GetVitals() const { return Vitals; }
+    void ChangeHealthCapacity(float MaxDelta, float HealthDelta);
+protected:
+    virtual void PostInitializeComponents() override;
+private:
+    UPROPERTY(VisibleAnywhere, Category="技能系统") TObjectPtr<UAbilitySystemComponent> AbilitySystem;
+    UPROPERTY() TObjectPtr<URuinsAttributes> Vitals;
+    bool bVitalsInitialized = false;
+    void InitializeVitals();
+    void OnLifeChanged(const FOnAttributeChangeData& Change);
+    void OnMaxLifeChanged(const FOnAttributeChangeData& Change);
 
 protected:
 	virtual void BeginPlay() override;

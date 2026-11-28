@@ -1,4 +1,5 @@
 #include "Quests/CampResident.h"
+#include "Characters/ExplorerLocomotion.h"
 #include "Kismet/GameplayStatics.h"
 #include "Quests/CampStation.h"
 #include "Quests/RuinsQuests.h"
@@ -11,6 +12,8 @@
 ACampResident::ACampResident()
 {
     GetCapsuleComponent()->InitCapsuleSize(32,84);
+    UExplorerLocomotion::ConfigureBody(*this, true);
+    CreateDefaultSubobject<UExplorerLocomotion>(TEXT("ExplorerLocomotion"));
     auto* Eye=CreateDefaultSubobject<UCameraComponent>(TEXT("Eyes"));
     Eye->SetupAttachment(GetCapsuleComponent());Eye->SetRelativeLocation(FVector(0,0,65));
     Eye->bUsePawnControlRotation=true;Eye->FieldOfView=85;
@@ -22,8 +25,16 @@ void ACampResident::SetupPlayerInputComponent(UInputComponent* Input)
     Super::SetupPlayerInputComponent(Input);
     Input->BindAxisKey(EKeys::MouseX).AxisDelegate.GetDelegateForManualSet().BindLambda([this](float V){AddControllerYawInput(V);});
     Input->BindAxisKey(EKeys::MouseY).AxisDelegate.GetDelegateForManualSet().BindLambda([this](float V){AddControllerPitchInput(V);});
+    Input->BindKey(EKeys::SpaceBar, IE_Pressed, this, &ACampResident::CampJump);
+    Input->BindKey(EKeys::SpaceBar, IE_Released, this, &ACharacter::StopJumping);
     Input->BindKey(EKeys::E,IE_Pressed,this,&ACampResident::Interact);
 }
+void ACampResident::CampJump()
+{
+    const auto* Hub = GetWorld()->GetAuthGameMode<AQuestHubMode>();
+    if (Hub && !Hub->HasCampPanel()) Jump();
+}
+
 void ACampResident::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);

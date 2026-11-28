@@ -2,7 +2,11 @@
 
 #include "CoreMinimal.h"
 #include "MyCharacter.h"
+#include "GameplayEffectTypes.h"
+#include "GameplayAbilitySpecHandle.h"
 #include "RuinsMapCharacter.generated.h"
+
+struct FInventoryItem;
 
 class UStaticMeshComponent;
 class UTexture2D;
@@ -16,7 +20,8 @@ class WANGYI_API ARuinsMapCharacter : public AMyCharacter
 
 public:
     ARuinsMapCharacter();
-    float GetStaminaFraction() const { return Stamina / 100.f; }
+    float GetStaminaFraction() const;
+    UFUNCTION(BlueprintCallable, Category="背包", meta=(DisplayName="使用背包中的物品")) bool UseInventoryStack(int32 UID);
     UFUNCTION(BlueprintCallable,Category="背包", meta=(DisplayName="切换背包")) void ToggleStorage();
     UFUNCTION(BlueprintCallable,Category="背包", meta=(DisplayName="关闭背包")) void CloseStorage();
     UFUNCTION(BlueprintCallable,Category="地图|测绘",meta=(DisplayName="开关遗迹地图")) void ToggleTacticalMap();
@@ -27,12 +32,9 @@ public:
     bool CanUseLoot(class UInventoryComponent* Container)const;
     bool DropAtFeet(UInventoryComponent* From,int32 UID);
     void PickupGround(class ARaidGroundLoot* Ground);
-    virtual float TakeDamage(float Damage,const FDamageEvent& Event,AController* InstigatorController,AActor* Causer) override;
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     virtual void Tick(float DeltaSeconds) override;
 
-    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="地图", meta=(DisplayName="探索者身体")) TObjectPtr<UStaticMeshComponent> ExplorerBody;
-    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="地图", meta=(DisplayName="探索者头部")) TObjectPtr<UStaticMeshComponent> ExplorerHead;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="地图|操作", meta=(DisplayName="鼠标灵敏度")) float MouseSensitivity = 1.f;
     UPROPERTY(BlueprintReadOnly, Category="地图|交互", meta=(DisplayName="交互提示")) FString InteractionPrompt;
     UPROPERTY(BlueprintReadOnly, Category="地图|交互", meta=(DisplayName="提示信息")) FString Notice;
@@ -43,6 +45,7 @@ public:
     UFUNCTION(BlueprintCallable, Category="地图|交互", meta=(DisplayName="显示提示")) void ShowNotice(UPARAM(DisplayName="提示文字") const FString& Text);
 
 protected:
+    virtual void PostInitializeComponents() override;
     virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
     virtual void UnPossessed() override;
 
@@ -74,10 +77,22 @@ private:
     void MapStopJump();
     void MapInteract();
 
-    float ShotReady=0.f, Stamina=100.f, HealAt=0.f;
-    FName PendingMedical;
+    friend class URuinsUseItemAbility;
+    float ShotReady=0.f;
+    FGameplayAbilitySpecHandle UseAbility;
+    int32 RequestedStackUID = INDEX_NONE;
+    struct FEquippedEffect
+    {
+        FName ItemID;
+        FActiveGameplayEffectHandle Handle;
+    };
+    TMap<int32, FEquippedEffect> EquippedEffects;
+    UFUNCTION() void RefreshArmorEffects();
+    void UseFirstStack(FName ID);
+    bool CanUseStack(int32 UID, FInventoryItem& Stack) const;
+    void CancelItemUse();
     void Bandage(); void FirstAid(); void Tonic();
-    void BeginMedicine(FName ID,float Seconds);
+
     void MapFire();
     void MapStopFire();
     void MapReload();

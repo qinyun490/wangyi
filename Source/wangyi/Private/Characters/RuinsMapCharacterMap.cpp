@@ -46,7 +46,7 @@ void ARuinsMapCharacter::ToggleTacticalMap()
 
     ChartController=PC;
     bCursorBeforeMap=PC->bShowMouseCursor;
-    PendingMedical=NAME_None;
+    CancelItemUse();
     FireReleased();
     StopSprint();
     StopJumping();

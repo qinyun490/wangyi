@@ -14,6 +14,7 @@ public:
 protected:
     virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
 private:
+    void CampJump();
     virtual void Tick(float DeltaSeconds) override;
 
 };
