@@ -82,7 +82,7 @@ bool FVerifyCampCommerce::Update()
     };
     Q->Warehouse->GridWidth=3;
     Q->Warehouse->AddItemAuto(Cost.Item,5);
-    if(auto* Craft=OpenScreen(TEXT("/Game/UI/Inventory/WBP_CampCraft.WBP_CampCraft_C"),ECampAction::Craft)){
+    if(auto* Craft=OpenScreen(TEXT("/Game/界面/营地/WBP_合成台.WBP_合成台_C"),ECampAction::Craft)){
         auto* Rows=CastChecked<UVerticalBox>(Craft->GetWidgetFromName(TEXT("CatalogList")));
         Test->TestEqual(TEXT("Recipe list populated from settings"),Rows->GetChildrenCount(),1);
         auto* Grid=CastChecked<UGridPanel>(Craft->GetWidgetFromName(TEXT("WarehouseGrid")));
@@ -96,7 +96,7 @@ bool FVerifyCampCommerce::Update()
     First=Q->Warehouse->AddItemToGrid(Cost.Item,0,0,8);
     Second=Q->Warehouse->AddItemToGrid(Cost.Item,1,0,3);
     Q->State->Credits=40;
-    if(auto* Shop=OpenScreen(TEXT("/Game/UI/Inventory/WBP_CampShop.WBP_CampShop_C"),ECampAction::Buy)){
+    if(auto* Shop=OpenScreen(TEXT("/Game/界面/营地/WBP_商店.WBP_商店_C"),ECampAction::Buy)){
         auto* Rows=CastChecked<UVerticalBox>(Shop->GetWidgetFromName(TEXT("CatalogList")));
         auto* Product=Cast<UCampCommerceEntry>(Rows->GetChildAt(0));
         if(Product)Product->EntryButton->OnClicked.Broadcast();else Test->AddError(TEXT("Product row missing"));
@@ -139,12 +139,12 @@ bool FVerifyCampCommerce::Update()
         auto* Button=Screen?Cast<UButton>(Screen->GetWidgetFromName(TEXT("UpgradeButton"))):nullptr;
         if(Test->TestNotNull(TEXT("Designer upgrade button"),Button)) Button->OnClicked.Broadcast();
     };
-    ClickUpgrade(TEXT("/Game/UI/Inventory/WBP_CampShop.WBP_CampShop_C"),ECampAction::Buy);
+    ClickUpgrade(TEXT("/Game/界面/营地/WBP_商店.WBP_商店_C"),ECampAction::Buy);
     Test->TestEqual(TEXT("Shop button upgrades facility"),Q->State->ShopLevel,2);
     Test->TestTrue(TEXT("Materials drawn across both stacks"),!Q->Warehouse->FindItem(First,Remaining) && Q->Warehouse->FindItem(Second,Remaining) && Remaining.StackCount==3);
     Order.Action=ECampAction::Sell;Order.Index=0;Order.Quantity=2;Order.UID=Second;
     Test->TestEqual(TEXT("Higher payout on selected stack"),Q->QuoteCamp(Order).Credits,Q->State->Credits+10);
-    ClickUpgrade(TEXT("/Game/UI/Inventory/WBP_CampCraft.WBP_CampCraft_C"),ECampAction::Craft);
+    ClickUpgrade(TEXT("/Game/界面/营地/WBP_合成台.WBP_合成台_C"),ECampAction::Craft);
     Test->TestEqual(TEXT("Craft button upgrades facility"),Q->State->CraftLevel,2);
     Order.Action=ECampAction::Craft;Order.Quantity=1;
     Test->TestEqual(TEXT("Craft spends four instead of five"),Q->IngredientCount(5),4);
@@ -159,7 +159,7 @@ bool FVerifyCampCommerce::Update()
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCampCommerceTest,"Wangyi.Inventory.CampCommerce",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FCampCommerceTest::RunTest(const FString&)
 {
-    ADD_LATENT_AUTOMATION_COMMAND(FEditorLoadMap(TEXT("/Game/Quests/L_QuestHub")));
+    ADD_LATENT_AUTOMATION_COMMAND(FEditorLoadMap(TEXT("/Game/地图/营地/L_营地")));
     ADD_LATENT_AUTOMATION_COMMAND(FStartPIECommand(false));
     ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(1.f));
     ADD_LATENT_AUTOMATION_COMMAND(FVerifyCampCommerce(this));

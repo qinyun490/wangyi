@@ -15,28 +15,28 @@ class UAIPerceptionComponent;
 class UEnemyHealthWidget;
 class UAnimSequence;
 
-UCLASS()
+UCLASS(meta=(DisplayName="敌人角色"))
 class WANGYI_API AEnemyCharacter : public ACombatCharacter
 {
 	GENERATED_BODY()
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components", meta = (AllowPrivateAccess = true))
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="组件", meta = (DisplayName="感知组件", AllowPrivateAccess = true))
 	UAIPerceptionComponent* AIPerceptionComponent;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="组件", meta = (DisplayName="视觉感知配置", AllowPrivateAccess = "true"))
 	UAISenseConfig_Sight* SightConfig;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="组件", meta = (DisplayName="界面组件", AllowPrivateAccess = "true"))
 	UWidgetComponent* WidgetComponent;
 
 public:
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Loot")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="搜刮", meta=(DisplayName="金币奖励"))
 	int32 GoldReward = 10;
 
-	UPROPERTY(EditAnywhere, Category = "AI")
+	UPROPERTY(EditAnywhere, Category="人工智能", meta=(DisplayName="射击参数"))
 	UAIDataAsset* AICharacterAsset;
 
-	UPROPERTY(EditAnywhere, Category = "UI")
+	UPROPERTY(EditAnywhere, Category="界面", meta=(DisplayName="血条控件类"))
 	TSubclassOf<UEnemyHealthWidget> HealthBarWidgetClass;
 	
 	
@@ -54,7 +54,7 @@ public:
 	float BurstCooldownTimer = 0.0f;
 
 public:
-    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Death")
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="死亡", meta=(DisplayName="死亡动画"))
     TObjectPtr<UAnimSequence> DeathAnimation;
 
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;

@@ -10,7 +10,7 @@
 /**
  * 
  */
-UCLASS()
+UCLASS(meta=(DisplayName="已发现敌人"))
 class WANGYI_API UBTDecorator_HasEnemy : public UBTDecorator
 {
 	GENERATED_BODY()

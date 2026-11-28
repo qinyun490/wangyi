@@ -9,7 +9,7 @@
 class UWeapon_DataAsset;
 class AController;
 
-UCLASS()
+UCLASS(meta=(DisplayName="武器基类"))
 class WANGYI_API AWeapon_Base : public AActor
 {
 	GENERATED_BODY()
@@ -18,7 +18,7 @@ public:
 	AWeapon_Base();
 
 	// 武器数据资产(所有武器都有)
-	UPROPERTY(EditAnywhere, Category = "Weapon")
+	UPROPERTY(EditAnywhere, Category="武器", meta=(DisplayName="武器参数"))
 	UWeapon_DataAsset* WeaponData;
 
 	// 攻击/使用:由具体武器类实现(单发/霰弹/近战/投掷)。

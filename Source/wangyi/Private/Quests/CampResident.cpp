@@ -56,7 +56,7 @@ void ACampResident::Interact()
     GetCharacterMovement()->StopMovementImmediately();
     switch (Station->StationType)
     {
-    case ECampStationType::Departure: UGameplayStatics::OpenLevel(this,TEXT("/Game/Maps/L_Ruins_v009")); break;
+    case ECampStationType::Departure: UGameplayStatics::OpenLevel(this,TEXT("/Game/地图/遗迹/L_遗迹总图")); break;
     case ECampStationType::Board: Hub->ShowBoard(); break;
     case ECampStationType::Craft: Hub->OpenCommerce(ECampAction::Craft); break;
     case ECampStationType::Shop: Hub->OpenCommerce(ECampAction::Buy); break;
@@ -69,7 +69,16 @@ void ACampHouseHUD::DrawHUD()
     Super::DrawHUD();
     auto* Resident = Cast<ACampResident>(GetOwningPawn());
     if (!Canvas || !Resident) return;
+    if (auto* Hub = GetWorld()->GetAuthGameMode<AQuestHubMode>(); Hub && Hub->HasCampPanel()) return;
     if (auto* Station = Resident->FocusedStation())
-        DrawText(Station->StationType == ECampStationType::Departure ? FString(TEXT("E  出发前往遗迹")) : FString::Printf(TEXT("E  打开%s"), *Station->DisplayName()), FLinearColor(.98,.93,.79), 28, Canvas->SizeY-64, nullptr, 1.25f);
+    {
+        const float S = FMath::Min(Canvas->SizeX / 1280.f, Canvas->SizeY / 720.f);
+        const float X = Canvas->SizeX * .5f - 118*S, Y = Canvas->SizeY * .76f;
+        DrawRect(FLinearColor(.017,.025,.031,.92),X,Y,236*S,42*S);
+        DrawRect(FLinearColor(.65,.4,.14),X,Y,236*S,S);
+        DrawText(TEXT("E"),FLinearColor(1,.72,.31),X+15*S,Y+10*S,nullptr,1.1f*S);
+        const FString Action = Station->StationType == ECampStationType::Departure ? FString(TEXT("出发前往遗迹")) : FString::Printf(TEXT("打开%s"),*Station->DisplayName());
+        DrawText(Action,FLinearColor(.97,.86,.66),X+49*S,Y+10*S,nullptr,1.1f*S);
+    }
 }
 

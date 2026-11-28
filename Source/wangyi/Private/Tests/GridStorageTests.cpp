@@ -72,6 +72,19 @@ bool FGridStorageTest::RunTest(const FString&)
     const FGeometry G=FGeometry::MakeRoot(FVector2f(900,590),FSlateLayoutTransform());
     TSet<FKey> Buttons{EKeys::LeftMouseButton};
     auto Mouse=[&](FVector2D P){return FPointerEvent(0,P,P,Buttons,EKeys::LeftMouseButton,0,FModifierKeysState());};
+    const FName Shard = TEXT("RuinsShard");
+    const int32 FromUID = Bag->AddItemToGrid(Shard, 0, 0, 6);
+    const int32 ToUID = Bag->AddItemToGrid(Shard, 1, 0, 8);
+    FInventoryItem Stack;
+    Grid->OnMouseButtonDown(G, Mouse({231,120}));
+    Grid->OnMouseMove(G, Mouse({275,120}));
+    TestTrue(TEXT("Hover leaves both stacks unchanged"), Bag->FindItem(FromUID,Stack) && Stack.StackCount==6
+        && Bag->FindItem(ToUID,Stack) && Stack.StackCount==8);
+    Grid->OnMouseButtonUp(G, Mouse({275,120}));
+    TestTrue(TEXT("Partial drag keeps the source UID and cell"), Bag->FindItem(FromUID,Stack) && Stack.StackCount==4 && Stack.GridX==0);
+    TestTrue(TEXT("Partial drag tops up the target UID"), Bag->FindItem(ToUID,Stack) && Stack.StackCount==10);
+    TestFalse(TEXT("A full stack accepts nothing"), Bag->MoveDraggedItem(Bag,FromUID,false,{1,0},INDEX_NONE));
+    Bag->ClearInventory();
     auto Drag=[&](){
         Grid->OnMouseButtonDown(G,Mouse({45,405}));
         Grid->OnMouseMove(G,Mouse({231,120}));

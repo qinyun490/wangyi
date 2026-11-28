@@ -29,7 +29,7 @@ void AExtractionChest::BeginPlay()
 {
  Super::BeginPlay();
  if(PointID.IsEmpty())PointID=GetPathName();
- const bool Underground=GetLevel()->GetOutermost()->GetName().Contains(TEXT("Underground")) || GetActorLocation().Z < -2500;
+ const bool Underground=GetLevel()->GetOutermost()->GetName().EndsWith(TEXT("L_地下")) || GetActorLocation().Z < -2500;
  if(LootPool.IsNone())LootPool=Underground?TEXT("Altar"):((FCrc::StrCrc32(*GetName())%3)==0?TEXT("Armory"):TEXT("Crate"));
  auto* State=GetWorld()->GetSubsystem<URaidLootState>();
  if(!ChainGroup.IsNone() && State->UnlockedChains.Contains(ChainGroup))bLocked=false;

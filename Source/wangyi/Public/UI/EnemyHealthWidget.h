@@ -12,12 +12,12 @@ class UProgressBar;
  * 
  */
 
-UCLASS()
+UCLASS(meta=(DisplayName="敌人血条"))
 class WANGYI_API UEnemyHealthWidget : public UUserWidget
 {
 	GENERATED_BODY()
 
-	UPROPERTY(meta = (BindWidget))
+	UPROPERTY(meta = (DisplayName="生命进度条", BindWidget))
 	UProgressBar* HealthBar;
 
 public:

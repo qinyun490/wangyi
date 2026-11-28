@@ -1,87 +1,310 @@
 #include "UI/RuinsMapHUD.h"
-#include "Quests/RuinsQuests.h"
-#include "Engine/GameInstance.h"
+#include "CanvasItem.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Characters/RuinsMapCharacter.h"
-#include "Game/SurvivalGameMode.h"
-#include "Gameplay/ExtractionActors.h"
-#include "Inventory/InventoryComponent.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
+#include "Engine/Font.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Rendering/SlateRenderer.h"
+#include "Engine/GameInstance.h"
+#include "Engine/Texture2D.h"
 #include "EngineUtils.h"
+#include "Game/SurvivalGameMode.h"
 #include "GameFramework/PlayerController.h"
+#include "Gameplay/ExtractionActors.h"
+#include "Inventory/InventoryComponent.h"
+#include "Quests/RuinsQuests.h"
+#include "UObject/ConstructorHelpers.h"
+
+namespace
+{
+const FLinearColor Ink(.012f, .021f, .024f, .94f);
+const FLinearColor Edge(.28f, .22f, .13f);
+const FLinearColor Brass(.86f, .58f, .26f);
+const FLinearColor Ivory(.98f, .91f, .76f);
+const FLinearColor Muted(.60f, .66f, .62f);
+const FLinearColor Jade(.24f, .81f, .65f);
+const FLinearColor Ember(.94f, .25f, .15f);
+
+FString ClockTime(float Seconds)
+{
+    const int32 T = FMath::Max(0, FMath::CeilToInt(Seconds));
+    return FString::Printf(TEXT("%02d:%02d"), T / 60, T % 60);
+}
+
+// Coordinates and type sizes below are in a 1280 × 720 safe frame.
+struct FSurveyDisplay
+{
+    AHUD& HUD;
+    UCanvas& Canvas;
+    float S;
+    UFont* Font;
+    FSlateFontInfo Typeface(float Points, bool Bold) const
+    {
+        return FSlateFontInfo(Font,FMath::Max(1,FMath::RoundToInt(Points*S)),Bold?FName("Bold"):FName("Regular"));
+    }
+    float Width(const FString& Value, float Points, bool Bold = false) const
+    {
+        return FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Value,Typeface(Points,Bold)).X/S;
+    }
+    void Text(const FString& Value, float X, float Y, float Points, FLinearColor Color, bool Bold = false, bool Centered = false) const
+    {
+        FCanvasTextItem Item(FVector2D(FMath::RoundToFloat(X*S),FMath::RoundToFloat(Y*S)),FText::FromString(Value),Typeface(Points,Bold),Color);
+        Item.bCentreX=Centered;
+        Item.EnableShadow(FLinearColor(0,0,0,.7f),FVector2D(0,1));
+        Canvas.DrawItem(Item);
+    }
+    void Line(float X, float Y, float EX, float EY, FLinearColor Color, float Weight = 1.f) const
+    {
+        HUD.DrawLine(X*S, Y*S, EX*S, EY*S, Color, FMath::Max(1.f, Weight*S));
+    }
+    void Fill(float X, float Y, float Width, float Height, FLinearColor Color) const
+    {
+        if (Width > 0 && Height > 0) HUD.DrawRect(Color,X*S,Y*S,Width*S,Height*S);
+    }
+    void Diamond(float X, float Y, float R, FLinearColor Color) const
+    {
+        Line(X-R,Y,X,Y-R,Color); Line(X,Y-R,X+R,Y,Color);
+        Line(X+R,Y,X,Y+R,Color); Line(X,Y+R,X-R,Y,Color);
+    }
+    void Panel(float X, float Y, float W, float H, FLinearColor Accent = Brass) const
+    {
+        // Cut stone corners; a short gilded engraving marks the leading edge.
+        const float Cut = 7.f;
+        const FVector2D P[] = {{X+Cut,Y},{X+W,Y},{X+W,Y+H-Cut},{X+W-Cut,Y+H},{X,Y+H},{X,Y+Cut}};
+        TArray<FCanvasUVTri> Tris;
+        Tris.Reserve(4);
+        for (int32 I=1; I<5; ++I)
+        {
+            auto& T = Tris.AddDefaulted_GetRef();
+            T.V0_Pos=P[0]*S; T.V1_Pos=P[I]*S; T.V2_Pos=P[I+1]*S;
+            const auto Stone = [&](int32 Index)
+            {
+                const float Taper=(P[Index].X-X)/W;
+                return FMath::Lerp(FLinearColor(.035f,.055f,.056f),Ink,Taper);
+            };
+            T.V0_Color=Stone(0); T.V1_Color=Stone(I); T.V2_Color=Stone(I+1);
+        }
+        Canvas.K2_DrawTriangle(nullptr, MoveTemp(Tris));
+        Line(X,Y+Cut,X+Cut,Y,Accent);
+        Line(X+Cut,Y,X+W,Y,Edge); Line(X+Cut,Y,X+FMath::Min(46.f,W*.30f),Y,Accent,1.5f);
+        Line(X+W,Y+H-Cut,X+W-Cut,Y+H,Edge);
+        Line(X,Y+H,X+W-Cut,Y+H,Edge);
+    }
+    void Banner(const FString& Msg, float CenterX, float Y, FLinearColor Color, bool WithKey = false) const
+    {
+        const float W = Width(Msg,13,true) + (WithKey ? 64.f : 32.f);
+        const float X = CenterX-W*.5f;
+        Panel(X,Y,W,36,Color);
+        if (WithKey)
+        {
+            Fill(X+8,Y+6,25,23,Brass);
+            Text(TEXT("E"), X+20.5f,Y+5,13,Ink,true,true);
+        }
+        Text(Msg, X+(WithKey ? 44 : 16), Y+5,13,Color,true);
+    }
+};
+
+void DrawCompass(const FSurveyDisplay& D, float Center, float Yaw)
+{
+    constexpr float Span = 300.f, PixelPerDegree = 2.5f;
+    D.Panel(Center-Span*.5f,22,Span,34);
+    static const TCHAR* Points[] = {TEXT("北"),TEXT("东北"),TEXT("东"),TEXT("东南"),TEXT("南"),TEXT("西南"),TEXT("西"),TEXT("西北")};
+    const int32 CenterTick = FMath::FloorToInt(Yaw / 5.f);
+    for (int32 Tick=CenterTick-12; Tick<=CenterTick+12; ++Tick)
+    {
+        const float Offset=(Tick*5.f-Yaw)*PixelPerDegree;
+        if (FMath::Abs(Offset)>Span*.5f-13) continue;
+        const float X=Center+Offset;
+        if (Tick % 9 == 0)
+        {
+            D.Text(Points[((Tick/9)%8+8)%8],X,23,11,Ivory,true,true);
+            D.Line(X,45,X,50,Brass,1.5f);
+        }
+        else
+        {
+            const bool Long = Tick % 3 == 0;
+            D.Line(X,Long?40:45,X,50,Long?Muted:Edge);
+        }
+    }
+    D.Line(Center-4,55,Center,51,Brass,2); D.Line(Center,51,Center+4,55,Brass,2);
+}
+
+void DrawVitals(const FSurveyDisplay& D, float X, float Y, const ARuinsMapCharacter& Player, float Health, float Trail)
+{
+    constexpr float W=251.f;
+    const bool Danger=Health<=.25f;
+    D.Panel(X,Y,285,96,Danger?Ember:Brass);
+    D.Text(Danger?TEXT("生命危急"):TEXT("生命"),X+17,Y+12,11,Danger?Ember:Ivory,true);
+    const FString Value=FString::FromInt(FMath::Max(0,FMath::RoundToInt(Player.Health)));
+    const FString Max=FString::Printf(TEXT("/ %d"), FMath::RoundToInt(Player.MaxHealth));
+    const float MaxX=X+268-D.Width(Max,12);
+    D.Text(Max,MaxX,Y+12,12,Muted);
+    D.Text(Value,MaxX-D.Width(Value,19,true)-5,Y+3,19,Ivory,true);
+    D.Fill(X+17,Y+40,W,10,FLinearColor(.13,.055,.044));
+    D.Fill(X+17,Y+40,W*Trail,10,Brass);
+    D.Fill(X+17,Y+40,W*Health,10,Danger?Ember:FLinearColor(.73,.18,.11));
+    D.Fill(X+17,Y+40,W*Health,2,FLinearColor(1,.48,.31));
+    for (int32 I=1; I<4; ++I) D.Fill(X+17+W*I/4,Y+40,2,10,Ink);
+
+    D.Text(TEXT("体力"),X+17,Y+61,11,Muted);
+    D.Fill(X+58,Y+70,W-41,5,FLinearColor(.07,.13,.13));
+    D.Fill(X+58,Y+70,(W-41)*FMath::Clamp(Player.GetStaminaFraction(),0.f,1.f),5,Jade);
+}
+
+void DrawQuest(const FSurveyDisplay& D, const FString& Task)
+{
+    constexpr float W=326.f, BodyW=W-34;
+    FString Title, Body;
+    if (!Task.Split(TEXT("  |  "), &Title, &Body)) Title=Task;
+    TArray<FString> Lines;
+    while (!Body.IsEmpty())
+    {
+        int32 N=Body.Len();
+        if (D.Width(Body,12)>BodyW)
+        {
+            int32 Low=1,High=N;
+            while(Low<High)
+            {
+                const int32 Mid=(Low+High+1)/2;
+                if(D.Width(Body.Left(Mid),12)<=BodyW) Low=Mid;
+                else High=Mid-1;
+            }
+            N=Low;
+        }
+        Lines.Add(Body.Left(N));
+        Body.RightChopInline(N);
+    }
+    constexpr float X=22, Top=108;
+    D.Panel(X,Top,W,62+22*Lines.Num());
+    D.Text(TEXT("追踪委托"),X+17,Top+5,10,Brass,true);
+    D.Text(Title,X+17,Top+23,14,Ivory,true);
+    float Y=Top+55;
+    for (const FString& L : Lines) { D.Text(L,X+17,Y,12,Muted); Y+=22; }
+}
+}
+
+ARuinsMapHUD::ARuinsMapHUD()
+{
+    static ConstructorHelpers::FObjectFinder<UTexture2D> Seal(TEXT("/Game/界面/遗迹样式/T_日轮徽记.T_日轮徽记"));
+    SunSeal=Seal.Object;
+}
 
 void ARuinsMapHUD::DrawHUD()
 {
     Super::DrawHUD();
-    if (!Canvas || !PlayerOwner) return;
-    const ASurvivalGameMode* Mode = GetWorld()->GetAuthGameMode<ASurvivalGameMode>();
-    const ARuinsMapCharacter* Player = Cast<ARuinsMapCharacter>(PlayerOwner->GetPawn());
-    UFont* Font = GEngine ? GEngine->GetSmallFont() : nullptr;
-    const FLinearColor White(.93f, .94f, .91f);
-    const FLinearColor Gold(1.f, .78f, .25f);
-    const FLinearColor Aqua(.25f, .9f, 1.f);
-    const float Width = Canvas->SizeX;
-    const float Height = Canvas->SizeY;
-    DrawRect(FLinearColor(0.f, 0.f, 0.f, .65f), 16.f, 16.f, FMath::Min(Width - 32.f, 740.f), 100.f);
-    DrawText(TEXT("MYSTERY RUINS  |  Connected surface + dungeon"), Gold, 30.f, 26.f, Font, 1.2f);
-    DrawText(TEXT("WASD Move   Mouse Look   Shift Sprint   Space Jump   E Interact   Tab Inventory"), White, 30.f, 53.f, Font, 1.f);
-    if (Mode)
-    {
-        const int32 Seconds = FMath::Max(0, FMath::CeilToInt(Mode->Remaining));
-        DrawText(FString::Printf(TEXT("HP %.0f / %.0f    Gold %d    Time %02d:%02d    Keys %d"),
-            Player ? Player->Health : 0.f, Player ? Player->MaxHealth : 100.f, Mode->Gold, Seconds / 60, Seconds % 60,
-            Player ? Player->GetKeyCount() : 0), White, 30.f, 80.f, Font, 1.05f);
-        FString Exit = Mode->bExitOpen ? TEXT("Extraction OPEN - hold position inside the northeast portal for 8s")
-            : FString::Printf(TEXT("Extraction opens in %ds - explore and search chests"), FMath::Max(0, FMath::CeilToInt(Mode->ExitOpenTime - Mode->Elapsed)));
-        if (Mode->ExitProgress > 0.f) Exit = FString::Printf(TEXT("EXTRACTING  %.1f / %.1fs   |   1 Speed / 2 Health upgrade: 50 gold"), Mode->ExitProgress, Mode->ExtractionDuration);
-        DrawRect(FLinearColor(0.f, 0.f, 0.f, .6f), 16.f, Height - 70.f, FMath::Min(Width - 32.f, 800.f), 44.f);
-        DrawText(Exit, Aqua, 30.f, Height - 60.f, Font, 1.05f);
+    if (!Canvas || !PlayerOwner || !GEngine) return;
+    const auto* Mode=GetWorld()->GetAuthGameMode<ASurvivalGameMode>();
+    auto* Player=Cast<ARuinsMapCharacter>(PlayerOwner->GetPawn());
+    if (!Mode) return;
+    const float S=FMath::Min(Canvas->SizeX/1280.f,Canvas->SizeY/720.f);
+    if (S<=0) return;
+    const float W=Canvas->SizeX/S, H=Canvas->SizeY/S, Mid=W*.5f;
+    const FSurveyDisplay D{*this,*Canvas,S,GEngine->GetSmallFont()};
 
-        if (Player && Mode->IsRunning())
-        {
-            for (TActorIterator<AExtractionZone> It(GetWorld()); It; ++It)
-            {
-                if (It->IsA<AExtractionFogZone>()) continue;
-                FVector2D Screen;
-                if (PlayerOwner->ProjectWorldLocationToScreen(It->GetActorLocation() + FVector(0.f, 0.f, 250.f), Screen)
-                    && Screen.X > 20.f && Screen.X < Width - 200.f && Screen.Y > 125.f && Screen.Y < Height - 110.f)
-                    DrawText(FString::Printf(TEXT("EXTRACTION  %.0fm"), FVector::Dist(Player->GetActorLocation(), It->GetActorLocation()) / 100.f), Aqua, Screen.X, Screen.Y, Font, 1.1f);
-            }
-        }
-        if (Mode->Result != EExtractionResult::Waiting && !Mode->IsRunning())
-        {
-            const TCHAR* Outcome = Mode->Result == EExtractionResult::Extracted ? TEXT("EXTRACTION SUCCESS") : (Mode->Result == EExtractionResult::Dead ? TEXT("YOU DIED") : TEXT("TIME EXPIRED"));
-            DrawRect(FLinearColor(0.f, 0.f, 0.f, .85f), Width * .5f - 240.f, Height * .4f, 480.f, 130.f);
-            DrawText(Outcome, Gold, Width * .5f - 215.f, Height * .4f + 16.f, Font, 1.6f);
-            DrawText(FString::Printf(TEXT("Score %d   Gold %d   Extracted value %d"), Mode->Score, Mode->Gold, Mode->ExtractedValue), White, Width * .5f - 215.f, Height * .4f + 56.f, Font, 1.f);
-            DrawText(Mode->Result == EExtractionResult::Extracted ? TEXT("即将返回营地 · 按 R 立即返回") : TEXT("按 R 返回营地"), Aqua, Width * .5f - 215.f, Height * .4f + 92.f, Font, 1.1f);
-        }
-    }
-    auto* Quest=GetGameInstance()->GetSubsystem<URuinsQuests>();
-    const FString Tracking=Quest->Track(Player?Player->InventoryComponent:nullptr);
-    if (!Tracking.IsEmpty())
+    if (!Mode->IsRunning() && Mode->Result!=EExtractionResult::Waiting)
     {
-        float TextWidth=0.f, TextHeight=0.f;
-        GetTextSize(Tracking, TextWidth, TextHeight, Font, 1.f);
-        const float X=FMath::Max(16.f,Width-TextWidth-40.f);
-        const float Y=X<760.f ? 156.f : 24.f;
-        DrawRect(FLinearColor(0.f,0.f,0.f,.72f),X-8.f,Y-6.f,TextWidth+16.f,TextHeight+12.f);
-        DrawText(Tracking,Gold,X,Y,Font);
-        if (Player && Quest->SitePending())
+        const bool Success=Mode->Result==EExtractionResult::Extracted;
+        const TCHAR* Outcome=Success?TEXT("撤离成功"):Mode->Result==EExtractionResult::Dead?TEXT("探索者阵亡"):TEXT("探索超时");
+        const auto Accent=Success?Jade:Ember;
+        D.Fill(0,0,W,H,FLinearColor(.007,.012,.015,.63));
+        const float X=Mid-218, Y=H*.5f-96;
+        D.Panel(X,Y,436,192,Accent);
+        D.Text(TEXT("本次探索"),Mid,Y+10,11,Brass,true,true);
+        D.Text(Outcome,Mid,Y+29,26,Accent,true,true);
+        D.Line(X+25,Y+83,X+411,Y+83,Edge);
+        const TCHAR* Labels[]={TEXT("得分"),TEXT("金币"),TEXT("撤出价值")};
+        const int32 Values[]={Mode->Score,Mode->Gold,Mode->ExtractedValue};
+        for(int32 I=0;I<3;++I)
         {
-            const FVector Site=Quest->Active()->Site;
-            FVector2D Screen;
-            if (PlayerOwner->ProjectWorldLocationToScreen(Site,Screen) && Screen.X>16.f && Screen.X<Width-90.f && Screen.Y>110.f && Screen.Y<Height-80.f)
-                DrawText(FString::Printf(TEXT("调查点  %.0fm"),FVector::Dist(Player->GetActorLocation(),Site)/100.f),Gold,Screen.X,Screen.Y,Font);
+            const float CX=X+75+143*I;
+            D.Text(FString::FromInt(Values[I]),CX,Y+90,17,Ivory,true,true);
+            D.Text(Labels[I],CX,Y+121,11,Muted,false,true);
         }
+        D.Text(TEXT("R   返回营地"),Mid,Y+157,13,Ivory,true,true);
+        return;
     }
-    if (!Quest->Error.IsEmpty()) DrawText(Quest->Error,FLinearColor::Red,30.f,178.f,Font,1.f);
-    if (!Player) return;
-    if (!Player->InteractionPrompt.IsEmpty())
+    if (!Player || Player->bInventoryOpen || Player->IsTacticalMapOpen()) return;
+
+    const bool IsLate=Mode->Remaining<=60.f;
+    D.Panel(22,22,208,72,IsLate?Ember:Brass);
+    if (SunSeal) DrawTexture(SunSeal,32*S,32*S,50*S,50*S,0,0,1,1);
+    D.Line(92,35,92,81,Edge);
+    D.Text(TEXT("探索倒计时"),105,27,10,IsLate?Ember:Brass,true);
+    D.Text(ClockTime(Mode->Remaining),103,44,23,IsLate?Ember:Ivory,true);
+    const float Yaw=PlayerOwner->PlayerCameraManager?PlayerOwner->PlayerCameraManager->GetCameraRotation().Yaw:PlayerOwner->GetControlRotation().Yaw;
+    DrawCompass(D, Mid, Yaw);
+
+    const float Now=GetWorld()->GetTimeSeconds();
+    const float Health=FMath::Clamp(Player->Health/FMath::Max(1.f,Player->MaxHealth),0.f,1.f);
+    if(LastExplorer.Get()!=Player)
     {
-        DrawRect(FLinearColor(0.f, 0.f, 0.f, .7f), Width * .5f - 230.f, Height * .7f, 460.f, 38.f);
-        DrawText(Player->InteractionPrompt, Gold, Width * .5f - 215.f, Height * .7f + 9.f, Font, 1.1f);
+        LastExplorer=Player;
+        TrailingHealth=LastHealthFraction=Health;
     }
-    if (!Player->Notice.IsEmpty()) DrawText(Player->Notice, Aqua, 30.f, 132.f, Font, 1.15f);
+    if(Health<LastHealthFraction) HoldDamageUntil=Now+.38f;
+    if(Now>=HoldDamageUntil) TrailingHealth=FMath::FInterpConstantTo(TrailingHealth,Health,GetWorld()->GetDeltaSeconds(),.65f);
+    TrailingHealth=FMath::Max(Health,TrailingHealth);
+    LastHealthFraction=Health;
+    DrawVitals(D,22,H-118,*Player,Health,TrailingHealth);
+
+    const float X=W-260, Y=H-118;
+    const FLinearColor ExitColor=Mode->bExitOpen?Jade:Brass;
+    D.Panel(X,Y,238,96,ExitColor);
+    D.Diamond(X+23,Y+23,6,ExitColor);
+    D.Text(Mode->bExitOpen?TEXT("撤离门已开放"):TEXT("距撤离门开放"),X+39,Y+10,12,ExitColor,true);
+    if (!Mode->bExitOpen)
+    {
+        const FString Unlock=ClockTime(Mode->ExitOpenTime-Mode->Elapsed);
+        D.Text(Unlock,X+221-D.Width(Unlock,13,true),Y+9,13,Ivory,true);
+    }
+    D.Line(X+16,Y+44,X+221,Y+44,Edge);
+    D.Text(TEXT("金币"),X+16,Y+56,11,Muted); D.Text(FString::FromInt(Mode->Gold),X+56,Y+52,15,Ivory,true);
+    D.Text(TEXT("钥匙"),X+124,Y+56,11,Muted); D.Text(FString::FromInt(Player->GetKeyCount()),X+164,Y+52,15,Ivory,true);
+
+    auto Marker=[&](FVector At,const TCHAR* Name,FLinearColor Color)
+    {
+        const FVector ToMarker=At-Player->GetActorLocation();
+        const float RelativeYaw=FMath::FindDeltaAngleDegrees(Yaw,static_cast<float>(ToMarker.Rotation().Yaw));
+        if(FMath::Abs(RelativeYaw)<55.f) D.Diamond(Mid+RelativeYaw*2.5f,54,3,Color);
+        FVector2D P;
+        if (!PlayerOwner->ProjectWorldLocationToScreen(At,P,true)) return;
+        P/=S;
+        if(P.X<100 || P.X>W-100 || P.Y<125 || P.Y>H-140) return;
+        D.Diamond(P.X,P.Y,8,Ink); D.Diamond(P.X,P.Y,6,Color);
+        D.Text(FString::Printf(TEXT("%s  %.0f m"),Name,FVector::Dist(Player->GetActorLocation(),At)*.01),P.X,P.Y+9,11,Color,true,true);
+    };
+    if (Now>=NextMarkerScan)
+    {
+        ExitMarkers.Reset();
+        for(TActorIterator<AExtractionZone> It(GetWorld());It;++It)
+            if(!It->IsA<AExtractionFogZone>()) ExitMarkers.Add(*It);
+        NextMarkerScan=Now+1.f;
+    }
+    for (const auto& WeakZone:ExitMarkers)
+        if(const auto* Zone=WeakZone.Get()) Marker(Zone->GetActorLocation()+FVector(0,0,250),TEXT("撤离门"),ExitColor);
+    if(auto* Quests=GetGameInstance()->GetSubsystem<URuinsQuests>())
+    {
+        const FString Task=Quests->Track(Player->InventoryComponent);
+        if(!Task.IsEmpty()) DrawQuest(D,Task);
+        if(Quests->SitePending()) Marker(Quests->Active()->Site,TEXT("调查点"),Brass);
+        if(!Quests->Error.IsEmpty()) D.Banner(Quests->Error,Mid,H*.23f,Ember);
+    }
+    if(Mode->ExitProgress>0.f)
+    {
+        const float EY=H-114;
+        D.Panel(Mid-128,EY,256,53,Jade);
+        D.Text(FString::Printf(TEXT("正在撤离    %.1f 秒"),FMath::Max(0.f,Mode->ExtractionDuration-Mode->ExitProgress)),Mid,EY+4,14,Ivory,true,true);
+        D.Fill(Mid-110,EY+36,220,5,Edge);
+        D.Fill(Mid-110,EY+36,220*FMath::Clamp(Mode->ExitProgress/FMath::Max(.01f,Mode->ExtractionDuration),0.f,1.f),5,Jade);
+    }
+    if(!Player->InteractionPrompt.IsEmpty())
+    {
+        FString Prompt=Player->InteractionPrompt;
+        const bool WithKey=Prompt.RemoveFromStart(TEXT("E  "));
+        D.Banner(Prompt,Mid,H*.70f,Ivory,WithKey);
+    }
+    if(!Player->Notice.IsEmpty()) D.Banner(Player->Notice,Mid,H*.16f,Jade);
 }
-

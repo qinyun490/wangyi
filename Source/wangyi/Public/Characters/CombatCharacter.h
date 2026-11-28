@@ -14,35 +14,35 @@ class AController;
  * AI 与玩家共有的角色基类:血量、受伤、死亡、武器、移动参数、感知刺激源。
  * 玩家独有部分见 ACombatPlayerCharacter,AI 独有部分见 AEnemyCharacter。
  */
-UCLASS()
+UCLASS(meta=(DisplayName="战斗角色"))
 class WANGYI_API ACombatCharacter : public ACharacter
 {
 	GENERATED_BODY()
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="组件", meta = (DisplayName="感知刺激源", AllowPrivateAccess = "true"))
 	UAIPerceptionStimuliSourceComponent* PerceptionSource;
 
 public:
 
-	UPROPERTY(EditAnywhere, Category = "Weapon")
+	UPROPERTY(EditAnywhere, Category="武器", meta=(DisplayName="主武器"))
 	AWeapon_Base* PrimaryWeapon;
 
-	UPROPERTY(EditAnywhere, Category = "Weapon")
+	UPROPERTY(EditAnywhere, Category="武器", meta=(DisplayName="副武器"))
 	AWeapon_Base* SecondaryWeapon;
 
-	UPROPERTY(EditAnywhere, Category = "Weapon", ReplicatedUsing = OnRep_CurrentWeapon)
+	UPROPERTY(EditAnywhere, Category="武器", ReplicatedUsing = OnRep_CurrentWeapon, meta=(DisplayName="当前武器"))
 	AWeapon_Base* CurrentWeapon;
 	
-	UPROPERTY(EditAnywhere, Category = "Weapon")
+	UPROPERTY(EditAnywhere, Category="武器", meta=(DisplayName="携带武器"))
 	TArray<AWeapon_Base*> Weapons;
 
-	UPROPERTY(EditAnywhere, Category = "Weapon")
+	UPROPERTY(EditAnywhere, Category="武器", meta=(DisplayName="武器类"))
 	TSubclassOf<AWeapon_Base> WeaponClass;
 
-	UPROPERTY(EditAnywhere, Category = "value", ReplicatedUsing = OnRep_Health)
+	UPROPERTY(EditAnywhere, Category="数值", ReplicatedUsing = OnRep_Health, meta=(DisplayName="当前生命值"))
 	float Health = 100.0f;
 
-	UPROPERTY(EditAnywhere, Category = "value")
+	UPROPERTY(EditAnywhere, Category="数值", meta=(DisplayName="生命上限"))
 	float MaxHealth = 100.0f;
 
  	UPROPERTY()

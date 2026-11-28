@@ -8,60 +8,60 @@
 #include "Quests/CampCommerce.h"
 #include "RuinsQuests.generated.h"
 
-UENUM(BlueprintType)
-enum class EQuestGoal : uint8 { Kill, Deliver, SurveyExtract };
-USTRUCT(BlueprintType)
+UENUM(BlueprintType, meta=(DisplayName="任务目标类型"))
+enum class EQuestGoal : uint8 { Kill UMETA(DisplayName="击败怪物"), Deliver UMETA(DisplayName="提交物品"), SurveyExtract UMETA(DisplayName="调查并撤离") };
+USTRUCT(BlueprintType, meta=(DisplayName="前置条件组"))
 struct FQuestRequirement
 {
  GENERATED_BODY()
- UPROPERTY(EditAnywhere) bool bAny = false;
- UPROPERTY(EditAnywhere,meta=(GetOptions="QuestIDs")) TArray<FName> IDs;
+ UPROPERTY(EditAnywhere, Category="前置条件组", meta=(DisplayName="完成组内任一任务即可", ToolTip="勾选时，完成本组任一任务即可。取消勾选时，需要完成本组全部任务。")) bool bAny = false;
+ UPROPERTY(EditAnywhere,meta=(DisplayName="前置任务标识列表", ToolTip="从本任务列表中选择前置任务。每个条件组至少选一项。", GetOptions="QuestIDs"), Category="前置条件组") TArray<FName> IDs;
 };
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, meta=(DisplayName="遗迹任务"))
 struct FRuinsQuest
 {
  GENERATED_BODY()
- UPROPERTY(EditAnywhere) FName ID;
- UPROPERTY(EditAnywhere) FText Title;
- UPROPERTY(EditAnywhere) FText Instruction;
- UPROPERTY(EditAnywhere) bool bMain = false;
- UPROPERTY(EditAnywhere) bool bHidden = false;
- UPROPERTY(EditAnywhere) FName Chapter;
- UPROPERTY(EditAnywhere) TArray<FQuestRequirement> Requires;
- UPROPERTY(EditAnywhere) EQuestGoal Goal = EQuestGoal::Kill;
- UPROPERTY(EditAnywhere,meta=(EditCondition="Goal == EQuestGoal::Kill")) TSoftClassPtr<APawn> Enemy;
- UPROPERTY(EditAnywhere,meta=(EditCondition="Goal == EQuestGoal::Deliver")) FName Item;
- UPROPERTY(EditAnywhere,meta=(EditCondition="Goal == EQuestGoal::SurveyExtract")) FVector Site = FVector::ZeroVector;
- UPROPERTY(EditAnywhere,meta=(ClampMin="1")) int32 Count=1;
- UPROPERTY(EditAnywhere,meta=(ClampMin="0")) int32 Reward=100;
+ UPROPERTY(EditAnywhere, Category="遗迹任务", meta=(DisplayName="任务标识", ToolTip="任务的唯一标识。前置条件和已有存档通过此标识关联任务。")) FName ID;
+ UPROPERTY(EditAnywhere, Category="遗迹任务", meta=(DisplayName="任务标题")) FText Title;
+ UPROPERTY(EditAnywhere, Category="遗迹任务", meta=(DisplayName="任务说明")) FText Instruction;
+ UPROPERTY(EditAnywhere, Category="遗迹任务", meta=(DisplayName="主线任务", ToolTip="勾选为主线任务，取消勾选为支线任务。")) bool bMain = false;
+ UPROPERTY(EditAnywhere, Category="遗迹任务", meta=(DisplayName="隐藏任务", ToolTip="勾选后，尚未解锁时在委托板中隐藏。")) bool bHidden = false;
+ UPROPERTY(EditAnywhere, Category="遗迹任务", meta=(DisplayName="所属章节")) FName Chapter;
+ UPROPERTY(EditAnywhere, Category="遗迹任务", meta=(DisplayName="前置条件组", ToolTip="每个条件组都必须满足。留空表示无需完成前置任务。")) TArray<FQuestRequirement> Requires;
+ UPROPERTY(EditAnywhere, Category="遗迹任务", meta=(DisplayName="目标类型")) EQuestGoal Goal = EQuestGoal::Kill;
+ UPROPERTY(EditAnywhere,meta=(DisplayName="目标怪物类", ToolTip="选择计入击败进度的怪物类。", EditCondition="Goal == EQuestGoal::Kill"), Category="遗迹任务") TSoftClassPtr<APawn> Enemy;
+ UPROPERTY(EditAnywhere,meta=(DisplayName="交付物品标识", ToolTip="填写物品表中的物品标识。交付时从仓库扣除目标数量。", EditCondition="Goal == EQuestGoal::Deliver"), Category="遗迹任务") FName Item;
+ UPROPERTY(EditAnywhere,meta=(DisplayName="调查地点", ToolTip="调查点在遗迹地图中的世界坐标，单位为厘米。", EditCondition="Goal == EQuestGoal::SurveyExtract"), Category="遗迹任务") FVector Site = FVector::ZeroVector;
+ UPROPERTY(EditAnywhere,meta=(DisplayName="目标数量", ToolTip="击败或交付所需的总数。调查并撤离任务填 1。", ClampMin="1"), Category="遗迹任务") int32 Count=1;
+ UPROPERTY(EditAnywhere,meta=(DisplayName="奖励委托币", ToolTip="在营地交付任务时获得的委托币。", ClampMin="0"), Category="遗迹任务") int32 Reward=100;
  bool Unlocked(const TSet<FName>& Done) const;
 };
-UCLASS(BlueprintType)
+UCLASS(BlueprintType, meta=(DisplayName="遗迹任务列表"))
 class WANGYI_API URuinsQuestList : public UDataAsset
 {
  GENERATED_BODY()
 public:
- UPROPERTY(EditAnywhere,meta=(TitleProperty="Title")) TArray<FRuinsQuest> Quests;
+ UPROPERTY(EditAnywhere,meta=(DisplayName="任务列表", TitleProperty="Title"), Category="遗迹任务列表") TArray<FRuinsQuest> Quests;
  UFUNCTION() TArray<FString> QuestIDs() const;
  const FRuinsQuest* Find(FName ID) const;
  FString Issues() const;
- UFUNCTION(CallInEditor,Category="Tasks") void CheckRelationships();
- UPROPERTY(VisibleAnywhere,Transient) FString RelationshipReport;
+ UFUNCTION(CallInEditor,Category="任务", meta=(DisplayName="检查任务关系", ToolTip="检查标识重复、无效前置和无法解锁的任务，并列出后续任务。")) void CheckRelationships();
+ UPROPERTY(VisibleAnywhere,Transient, Category="遗迹任务列表", meta=(DisplayName="任务关系检查结果")) FString RelationshipReport;
  virtual void PostLoad() override;
 #if WITH_EDITOR
  virtual void PostEditChangeProperty(FPropertyChangedEvent& Change) override;
 #endif
 };
-UCLASS()
+UCLASS(meta=(DisplayName="任务与仓库存档"))
 class WANGYI_API URuinsQuestSave : public USaveGame
 {
  GENERATED_BODY()
 public:
- UPROPERTY(BlueprintReadOnly,Category="Tasks") FName Active;
- UPROPERTY(BlueprintReadOnly,Category="Tasks") int32 Progress=0;
- UPROPERTY(BlueprintReadOnly,Category="Tasks") int32 Credits=0;
- UPROPERTY(BlueprintReadOnly,Category="Tasks") TSet<FName> Completed;
- UPROPERTY(BlueprintReadOnly,Category="Tasks") TMap<FName,int32> Stash; // Legacy count-only profiles, cleared after migration.
+ UPROPERTY(BlueprintReadOnly,Category="任务", meta=(DisplayName="已接任务标识")) FName Active;
+ UPROPERTY(BlueprintReadOnly,Category="任务", meta=(DisplayName="任务进度")) int32 Progress=0;
+ UPROPERTY(BlueprintReadOnly,Category="任务", meta=(DisplayName="委托币余额")) int32 Credits=0;
+ UPROPERTY(BlueprintReadOnly,Category="任务", meta=(DisplayName="已完成任务")) TSet<FName> Completed;
+ UPROPERTY(BlueprintReadOnly,Category="任务", meta=(DisplayName="旧版仓库记录")) TMap<FName,int32> Stash; // 旧存档仅记录数量，转换为格子仓库后清空。
  UPROPERTY() int32 GridVersion=0;
  UPROPERTY() int32 ShopLevel=1;
  UPROPERTY() int32 CraftLevel=1;
@@ -73,25 +73,25 @@ public:
  UPROPERTY() TArray<FItemDefinition> ItemCatalog;
 };
 class UInventoryComponent;
-UCLASS(Config=Game)
+UCLASS(Config=Game, meta=(DisplayName="任务与营地管理"))
 class WANGYI_API URuinsQuests : public UGameInstanceSubsystem
 {
  GENERATED_BODY()
 public:
  virtual void Initialize(FSubsystemCollectionBase& Collection) override;
  UPROPERTY() TObjectPtr<URuinsQuestList> List;
- UPROPERTY(BlueprintReadOnly,Category="Tasks") TObjectPtr<URuinsQuestSave> State;
+ UPROPERTY(BlueprintReadOnly,Category="任务", meta=(DisplayName="存档状态")) TObjectPtr<URuinsQuestSave> State;
  const FRuinsQuest* Active() const;
  bool Hub() const;
- UFUNCTION(BlueprintCallable,Category="Tasks") bool Accept(FName ID);
- UFUNCTION(BlueprintCallable,Category="Tasks") bool Abandon();
- UFUNCTION(BlueprintCallable,Category="Tasks") bool Claim();
+ UFUNCTION(BlueprintCallable,Category="任务", meta=(DisplayName="接取任务")) bool Accept(UPARAM(DisplayName="任务标识") FName ID);
+ UFUNCTION(BlueprintCallable,Category="任务", meta=(DisplayName="放弃任务")) bool Abandon();
+ UFUNCTION(BlueprintCallable,Category="任务", meta=(DisplayName="交付任务并领取奖励")) bool Claim();
  bool BeginRun(UInventoryComponent* Bag);
- UPROPERTY(BlueprintReadOnly,Category="Inventory") TObjectPtr<UInventoryComponent> Warehouse;
- UPROPERTY(BlueprintReadOnly,Category="Inventory") TObjectPtr<UInventoryComponent> Safe;
- UPROPERTY(BlueprintReadOnly,Category="Inventory") TObjectPtr<UInventoryComponent> CampPack;
- UFUNCTION(BlueprintCallable,Category="Inventory") bool TransferItem(UInventoryComponent* From,int32 UID,UInventoryComponent* To,bool Rotated,FIntPoint Cell,int32 Slot);
- UFUNCTION(BlueprintCallable,Category="Inventory") bool DepositAll();
+ UPROPERTY(BlueprintReadOnly,Category="背包", meta=(DisplayName="仓库")) TObjectPtr<UInventoryComponent> Warehouse;
+ UPROPERTY(BlueprintReadOnly,Category="背包", meta=(DisplayName="保险箱")) TObjectPtr<UInventoryComponent> Safe;
+ UPROPERTY(BlueprintReadOnly,Category="背包", meta=(DisplayName="营地背包")) TObjectPtr<UInventoryComponent> CampPack;
+ UFUNCTION(BlueprintCallable,Category="背包", meta=(DisplayName="转移物品")) bool TransferItem(UPARAM(DisplayName="来源容器") UInventoryComponent* From, UPARAM(DisplayName="实例编号") int32 UID, UPARAM(DisplayName="目标容器") UInventoryComponent* To, UPARAM(DisplayName="已旋转") bool Rotated, UPARAM(DisplayName="目标格") FIntPoint Cell, UPARAM(DisplayName="目标槽位") int32 Slot);
+ UFUNCTION(BlueprintCallable,Category="背包", meta=(DisplayName="全部存入仓库")) bool DepositAll();
  int32 FacilityLevel(ECampFacility Facility) const;
  FString UpgradeRequirements(ECampFacility Facility) const;
  FString UpgradeLabel(ECampFacility Facility) const;
@@ -109,7 +109,7 @@ public:
  void Kill(APawn* Pawn);
  bool SitePending() const;
  bool NearSite(const FVector& P) const;
- UFUNCTION(BlueprintCallable,Category="Tasks") bool Survey(const FVector& P);
+ UFUNCTION(BlueprintCallable,Category="任务", meta=(DisplayName="调查地点")) bool Survey(UPARAM(DisplayName="调查位置") const FVector& P);
  bool Finish(bool Success,const UInventoryComponent* Inventory);
  int32 Score(const FRuinsQuest& Q) const;
  FString Track(const UInventoryComponent* Inventory) const;
@@ -121,17 +121,17 @@ private:
  bool bSurveyed=false;
  bool bWritable=true;
 };
-UCLASS()
+UCLASS(meta=(DisplayName="营地游戏模式"))
 class WANGYI_API AQuestHubMode : public AGameModeBase
 {
  GENERATED_BODY()
 public:
  AQuestHubMode();
- UFUNCTION(BlueprintCallable,Category="Camp") void ShowBoard();
- UFUNCTION(BlueprintCallable,Category="Camp") void ReturnToHouse();
+ UFUNCTION(BlueprintCallable,Category="营地", meta=(DisplayName="打开委托板")) void ShowBoard();
+ UFUNCTION(BlueprintCallable,Category="营地", meta=(DisplayName="返回营地房间")) void ReturnToHouse();
  bool HasCampPanel()const{return Board.IsValid();}
- UFUNCTION(BlueprintCallable,Category="Inventory") void OpenStorage();
- UFUNCTION(BlueprintCallable,Category="Commerce") void OpenCommerce(ECampAction Action);
+ UFUNCTION(BlueprintCallable,Category="背包", meta=(DisplayName="打开仓库")) void OpenStorage();
+ UFUNCTION(BlueprintCallable,Category="营地交易", meta=(DisplayName="打开营地交易界面")) void OpenCommerce(UPARAM(DisplayName="交易操作") ECampAction Action);
  virtual void BeginPlay() override;
  virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 private:

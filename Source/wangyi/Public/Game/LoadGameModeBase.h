@@ -12,7 +12,7 @@
  * 大厅 GameMode(数据中枢 + 进程管理者)。
  * 玩家连进来只看房间列表;创建房间时,由它启动一个独立对战服务器进程。
  */
-UCLASS()
+UCLASS(meta=(DisplayName="大厅游戏模式"))
 class WANGYI_API ALoadGameModeBase : public AMatchGameMode
 {
 	GENERATED_BODY()

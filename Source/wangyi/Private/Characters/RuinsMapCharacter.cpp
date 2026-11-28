@@ -1,4 +1,5 @@
 #include "Characters/RuinsMapCharacter.h"
+#include "Gameplay/RuinsRitual.h"
 #include "Kismet/GameplayStatics.h"
 #include "Quests/RuinsQuests.h"
 #include "Engine/GameInstance.h"
@@ -17,6 +18,7 @@
 #include "Components/InputComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 #include "Engine/StaticMeshActor.h"
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -27,7 +29,11 @@
 
 ARuinsMapCharacter::ARuinsMapCharacter()
 {
-    static ConstructorHelpers::FClassFinder<AWeapon_Base> Sidearm(TEXT("/Game/Quests/BP_ExplorerSidearm"));
+    static ConstructorHelpers::FObjectFinder<UTexture2D> Surface(TEXT("/Game/界面/地图/T_地表测绘.T_地表测绘"));
+    static ConstructorHelpers::FObjectFinder<UTexture2D> Dungeon(TEXT("/Game/界面/地图/T_地下测绘.T_地下测绘"));
+    SurfaceChart=Surface.Object;
+    DungeonChart=Dungeon.Object;
+    static ConstructorHelpers::FClassFinder<AWeapon_Base> Sidearm(TEXT("/Game/角色/武器/BP_探险者配枪"));
     WeaponClass=Sidearm.Class;
     GetCapsuleComponent()->InitCapsuleSize(34.f, 88.f);
     GetCharacterMovement()->MaxStepHeight = 45.f;
@@ -70,6 +76,7 @@ void ARuinsMapCharacter::SetupPlayerInputComponent(UInputComponent* Input)
     Input->BindKey(EKeys::SpaceBar, IE_Released, this, &ARuinsMapCharacter::MapStopJump);
     Input->BindKey(EKeys::E, IE_Pressed, this, &ARuinsMapCharacter::MapInteract);
     Input->BindKey(EKeys::Tab, IE_Pressed, this, &ARuinsMapCharacter::ToggleStorage);
+    Input->BindKey(EKeys::M, IE_Pressed, this, &ARuinsMapCharacter::ToggleTacticalMap);
     Input->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &ARuinsMapCharacter::MapFire);
     Input->BindKey(EKeys::LeftMouseButton, IE_Released, this, &ARuinsMapCharacter::MapStopFire);
     Input->BindKey(EKeys::R, IE_Pressed, this, &ARuinsMapCharacter::MapReload);
@@ -81,6 +88,11 @@ void ARuinsMapCharacter::SetupPlayerInputComponent(UInputComponent* Input)
 }
 
 bool ARuinsMapCharacter::CanControl() const
+{
+    return !IsTacticalMapOpen() && CanExplore();
+}
+
+bool ARuinsMapCharacter::CanExplore() const
 {
     if (!IsLocallyControlled() || Health <= 0.f) return false;
     const ASurvivalGameMode* Mode = GetWorld()->GetAuthGameMode<ASurvivalGameMode>();
@@ -104,7 +116,10 @@ void ARuinsMapCharacter::Tick(float DeltaSeconds)
             PendingMedical=NAME_None;
         }
     }
-    if (!CanControl()) { if(StoragePanel) CloseStorage(); InteractionPrompt.Empty(); return; }
+    if (!CanExplore()) { if(StoragePanel) CloseStorage(); RemoveMapWidgets(); InteractionPrompt.Empty(); return; }
+    LastMapUnderground=IsOnUndergroundMap();
+    if (!MinimapPanel) AttachMinimap();
+    if (IsTacticalMapOpen()) return;
     if (APlayerController* PC = Cast<APlayerController>(GetController()))
     {
         if (!bInventoryOpen && !PC->IsMoveInputIgnored())
@@ -191,12 +206,23 @@ void ARuinsMapCharacter::MapStopFire() { FireReleased(); }
 void ARuinsMapCharacter::MapReload() { if (CanControl()) ReloadPressed(); }
 void ARuinsMapCharacter::ToggleStorage()
 {
+    if(IsTacticalMapOpen())return;
     if(StoragePanel){CloseStorage();return;}
     auto* PC=Cast<APlayerController>(GetController());
     auto* View=GetWorld()->GetGameViewport();
     if(!CanControl() || !PC || !View) return;
     StorageController=PC;
     bInventoryOpen=true;
+    TArray<AActor*> CarriedActors;
+    GetAttachedActors(CarriedActors,true,true);
+    CarriedActors.Add(this);
+    for(AActor* Actor:CarriedActors){
+        if(IsValid(Actor) && !PC->HiddenActors.Contains(Actor)){
+            PC->HiddenActors.Add(Actor);
+            HiddenForStorage.Add(Actor);
+        }
+    }
+    if(MinimapPanel)MinimapPanel->SetVisibility(EVisibility::Collapsed);
     FireReleased();StopSprint();StopJumping();ConsumeMovementInputVector();
     GetCharacterMovement()->StopMovementImmediately();
     PC->SetIgnoreMoveInput(true);PC->SetIgnoreLookInput(true);
@@ -211,24 +237,35 @@ void ARuinsMapCharacter::CloseStorage()
     if(!StoragePanel)return;
     if(auto* View=GetWorld()->GetGameViewport())View->RemoveViewportWidgetContent(StoragePanel.ToSharedRef());
     SearchedChest.Reset();StoragePanel.Reset();bInventoryOpen=false;
+    if(MinimapPanel)MinimapPanel->SetVisibility(EVisibility::HitTestInvisible);
     if(auto* PC=StorageController.Get())
     {
+        for(const auto& Actor:HiddenForStorage)
+            if(Actor.IsValid())PC->HiddenActors.Remove(Actor.Get());
         PC->SetIgnoreMoveInput(false);PC->SetIgnoreLookInput(false);
         PC->SetInputMode(FInputModeGameOnly());PC->bShowMouseCursor=false;
     }
-    StorageController.Reset();OnInventoryClosed();
+    HiddenForStorage.Reset();StorageController.Reset();OnInventoryClosed();
 }
 void ARuinsMapCharacter::EndPlay(const EEndPlayReason::Type Reason)
 {
     CloseStorage();
+    RemoveMapWidgets();
     if(IsValid(Blade))Blade->Destroy();
     Super::EndPlay(Reason);
+}
+
+void ARuinsMapCharacter::UnPossessed()
+{
+    CloseStorage();
+    RemoveMapWidgets();
+    Super::UnPossessed();
 }
 
 void ARuinsMapCharacter::ShowNotice(const FString& Text) { Notice = Text; NoticeRemaining = 3.5f; }
 void ARuinsMapCharacter::GrantKey(FName KeyId)
 {
-    if (!KeyId.IsNone()) { Keys.Add(KeyId); ShowNotice(TEXT("Key acquired: ") + KeyId.ToString()); }
+    if (!KeyId.IsNone()) { Keys.Add(KeyId); ShowNotice(TEXT("已获得钥匙 · ") + KeyId.ToString()); }
 }
 bool ARuinsMapCharacter::HasKey(FName KeyId) const { return !KeyId.IsNone() && Keys.Contains(KeyId); }
 
@@ -250,19 +287,20 @@ void ARuinsMapCharacter::RefreshInteraction()
             Distance = Door->InteractionDistance(this);
             Radius = Door->InteractionRadius;
             TargetLocation = Door->GetInteractionLocation();
-            Prompt = Door->bLocked ? (HasKey(Door->KeyId) ? TEXT("E  Unlock and open") : TEXT("Locked - find key: ") + Door->KeyId.ToString())
-                                  : (Door->bOpen ? TEXT("E  Close door") : TEXT("E  Open door"));
+            Prompt = Door->bLocked ? (HasKey(Door->KeyId) ? TEXT("E  解锁并开门") : TEXT("已上锁 · 需要钥匙 ") + Door->KeyId.ToString())
+                                  : (Door->bOpen ? TEXT("E  关门") : TEXT("E  开门"));
         }
         else if (const AExtractionChest* Chest = Cast<AExtractionChest>(Candidate))
         {
 
-            Prompt = Chest->bLocked ? TEXT("Chest locked - open its linked chest") : TEXT("E  Search chest");
+            Prompt = Chest->bLocked ? TEXT("已上锁 · 先搜索关联宝箱") : TEXT("E  搜索宝箱");
         }
         else if(auto* Ground=Cast<ARaidGroundLoot>(Candidate)){
             if(!Ground->Reachable(this))continue;
             Radius=GetDefault<URaidLootSettings>()->SearchRadius;TargetLocation=Ground->GetActorLocation();Prompt=TEXT("E  拾取");
         }
-        else if (Candidate->IsA<AExtractionGold>()) Prompt = TEXT("E  Collect gold");
+        else if (auto* Altar=Cast<ARuinsCoreAltar>(Candidate)){Radius=220;Prompt=Altar->Prompt();}
+        else if (Candidate->IsA<AExtractionGold>()) Prompt = TEXT("E  拾取金币");
         else continue;
         if (Distance > Radius || Distance >= BestScore) continue;
 
@@ -302,26 +340,29 @@ void ARuinsMapCharacter::MapInteract()
                 for (TActorIterator<ARuinsMapDoor> It(GetWorld()); It; ++It)
                     if (It->KeyId == Chest->ChainGroup) { GrantKey(Chest->ChainGroup); break; }
         }
-        else ShowNotice(Chest->bLocked ? TEXT("Find the linked chest first") : TEXT("Cannot collect: inventory full or loot unavailable"));
+        else ShowNotice(Chest->bLocked ? TEXT("需要先搜索关联宝箱") : TEXT("无法搜刮 · 请检查背包空间和箱内余量"));
     }
     else if(auto* Ground=Cast<ARaidGroundLoot>(Target)) PickupGround(Ground);
+    else if(auto* Altar=Cast<ARuinsCoreAltar>(Target)) Altar->Offer(this);
     else if (AExtractionGold* Gold = Cast<AExtractionGold>(Target))
     {
         const int32 Amount = Gold->Amount;
-        if (Gold->Collect(this)) ShowNotice(FString::Printf(TEXT("+%d gold"), Amount));
+        if (Gold->Collect(this)) ShowNotice(FString::Printf(TEXT("+%d 金币"), Amount));
     }
     RefreshInteraction();
 }
 
 void ARuinsMapCharacter::BuySpeed()
 {
+    if(!CanControl() || bInventoryOpen)return;
     if (ASurvivalGameMode* Mode = GetWorld()->GetAuthGameMode<ASurvivalGameMode>())
-        ShowNotice(Mode->BuyUpgrade(true) ? TEXT("Speed upgraded") : TEXT("Requires 50 gold at the open extraction point; once per run"));
+        ShowNotice(Mode->BuyUpgrade(true) ? TEXT("移动速度已提升") : TEXT("撤离门开放后可在门边消耗 50 金币升级，每项每局限一次"));
 }
 void ARuinsMapCharacter::BuyHealth()
 {
+    if(!CanControl() || bInventoryOpen)return;
     if (ASurvivalGameMode* Mode = GetWorld()->GetAuthGameMode<ASurvivalGameMode>())
-        ShowNotice(Mode->BuyUpgrade(false) ? TEXT("Health upgraded") : TEXT("Requires 50 gold at the open extraction point; once per run"));
+        ShowNotice(Mode->BuyUpgrade(false) ? TEXT("生命上限已提升") : TEXT("撤离门开放后可在门边消耗 50 金币升级，每项每局限一次"));
 }
 
 bool ARuinsMapCharacter::CanUseLoot(UInventoryComponent* Container)const
@@ -365,6 +406,8 @@ bool ARuinsMapCharacter::DropAtFeet(UInventoryComponent* From,int32 UID)
     if(From==Q->Safe && !Q->SaveStorage()){
         From->LoadContents(Before);Ground->Items->LoadContents({});Ground->Sync();return false;
     }
+    for(TActorIterator<ARuinsCoreAltar> It(GetWorld());It;++It)
+        if(It->OfferDropped(this,Ground))break;
     return true;
 }
 

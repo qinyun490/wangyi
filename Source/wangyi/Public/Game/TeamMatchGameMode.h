@@ -10,16 +10,16 @@
 class AMatchPlayerController;
 
 
-UENUM(BlueprintType)
+UENUM(BlueprintType, meta=(DisplayName="回合阶段"))
 enum class ERoundPhase : uint8
 {
-	Preparing,   
-	InProgress,  
-	RoundEnd     
+	Preparing UMETA(DisplayName="准备中"),   
+	InProgress UMETA(DisplayName="进行中"),  
+	RoundEnd UMETA(DisplayName="回合结束")     
 };
 
 
-UCLASS()
+UCLASS(meta=(DisplayName="团队对战模式"))
 class WANGYI_API ATeamMatchGameMode : public AMatchGameMode
 {
 	GENERATED_BODY()
@@ -38,18 +38,18 @@ public:
 
 protected:
 
-	UPROPERTY(EditDefaultsOnly, Category = "Round")
+	UPROPERTY(EditDefaultsOnly, Category="回合", meta=(DisplayName="当前阶段"))
 	ERoundPhase RoundPhase = ERoundPhase::Preparing;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Round")
+	UPROPERTY(EditDefaultsOnly, Category="回合", meta=(DisplayName="当前回合"))
 	int32 CurrentRound = 0;
 	
-	UPROPERTY(EditDefaultsOnly, Category = "Round")
+	UPROPERTY(EditDefaultsOnly, Category="回合", meta=(DisplayName="回合时长"))
 	float RoundTime = 120.0f;
 
 	FTimerHandle RoundTimerHandle;
 	
-	UPROPERTY(EditDefaultsOnly, Category = "Economy")
+	UPROPERTY(EditDefaultsOnly, Category="经济", meta=(DisplayName="回合起始资金"))
 	int32 RoundStartMoney = 800;
 
 	

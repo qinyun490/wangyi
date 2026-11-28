@@ -7,7 +7,7 @@
 #include "MatchGameMode.generated.h"
 
 
-UCLASS()
+UCLASS(meta=(DisplayName="对局模式"))
 class WANGYI_API AMatchGameMode : public AGameModeBase
 {
 	GENERATED_BODY()

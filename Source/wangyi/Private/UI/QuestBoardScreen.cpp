@@ -14,6 +14,7 @@ void UQuestBoardScreen::NativeOnInitialized()
 {
     Super::NativeOnInitialized();
     SetIsFocusable(true);
+    if(CloseBoardButton)CloseBoardButton->OnClicked.AddDynamic(this,&UQuestBoardScreen::ReturnToCamp);
     StorageButton->SetVisibility(ESlateVisibility::Collapsed);
     CraftButton->SetVisibility(ESlateVisibility::Collapsed);
     ShopButton->SetVisibility(ESlateVisibility::Collapsed);
@@ -48,8 +49,16 @@ void UQuestBoardScreen::Refresh()
     for(auto D:Visible){
         auto* Row=CreateWidget<UQuestBoardRow>(this,RowClass);
         if(!Row)continue;
-        Row->QuestName->SetText(D->ID==Selected?FText::FromString(TEXT("【")+D->Title.ToString()+TEXT("】")):D->Title);
+        Row->QuestName->SetText(D->Title);
+        if(D->ID==Selected)
+        {
+            FButtonStyle Style=Row->SelectButton->GetStyle();
+            Style.SetNormal(Style.Hovered);
+            Row->SelectButton->SetStyle(Style);
+        }
         Row->RowStatus->SetText(FText::FromString(FString::Printf(TEXT("%s · %s"),D->bMain?TEXT("主线"):TEXT("支线"),*Status(*D))));
+        const bool Locked=!D->Unlocked(Profile->State->Completed) && !Profile->State->Completed.Contains(D->ID);
+        if(Locked)Row->RowStatus->SetColorAndOpacity(FSlateColor(FLinearColor(.53f,.55f,.51f)));
         Row->SelectAction=FSimpleDelegate::CreateUObject(this,&UQuestBoardScreen::Select,D->ID);
 
         QuestList->AddChildToVerticalBox(Row);
@@ -115,6 +124,7 @@ void UQuestBoardScreen::Keep(){ConfirmAbandon=false;ShowDetail();}
 void UQuestBoardScreen::Storage(){if(Hub.IsValid())Hub->OpenStorage();}
 void UQuestBoardScreen::Craft(){if(Hub.IsValid())Hub->OpenCommerce(ECampAction::Craft);}
 void UQuestBoardScreen::Shop(){if(Hub.IsValid())Hub->OpenCommerce(ECampAction::Buy);}
+void UQuestBoardScreen::ReturnToCamp(){if(Hub.IsValid())Hub->ReturnToHouse();}
 
 
 

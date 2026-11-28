@@ -10,7 +10,7 @@
  * 近战武器:无弹药、无换弹,靠冷却(射速)控制挥砍节奏。
  * 用一次球体扫掠做判定,命中前方 MaxRange 内、MeleeRadius 范围内的目标。
  */
-UCLASS()
+UCLASS(meta=(DisplayName="近战武器"))
 class WANGYI_API AWeapon_Melee : public AWeapon_Base
 {
 	GENERATED_BODY()

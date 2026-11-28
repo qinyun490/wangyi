@@ -9,7 +9,7 @@
 /**
  * 霰弹枪:继承枪械层,只重写 Fire 把单发射线改成多弹丸。
  */
-UCLASS()
+UCLASS(meta=(DisplayName="霰弹武器"))
 class WANGYI_API AWeapon_Shotgun : public AWeapon_Shooting
 {
 	GENERATED_BODY()

@@ -11,12 +11,13 @@ namespace
 {
 void ExerciseMonsterDeaths(UWorld* World)
 {
-    const TCHAR* Names[] = {TEXT("BP_MossGuard"), TEXT("BP_TombGuard"), TEXT("BP_SunSentinel"),
-        TEXT("BP_DeepWarden"), TEXT("BP_UncrownedKing")};
+    const TCHAR* Names[] = {TEXT("/Game/怪物/普通怪物/苔石守卫/BP_苔石守卫"), TEXT("/Game/怪物/普通怪物/幽蓝墓卫/BP_幽蓝墓卫"), TEXT("/Game/怪物/区域首领/日轮圣卫/BP_日轮圣卫"),
+        TEXT("/Game/怪物/区域首领/深庭典狱长/BP_深庭典狱长"), TEXT("/Game/怪物/隐藏首领/无冕之王/BP_无冕之王")};
     for (int32 Index=0; Index<UE_ARRAY_COUNT(Names); ++Index)
     {
-        const FString Name=Names[Index];
-        const FString Path=FString::Printf(TEXT("/Game/AI/%s.%s_C"),*Name,*Name);
+        const FString Package=Names[Index];
+        const FString Name=FPaths::GetCleanFilename(Package);
+        const FString Path=FString::Printf(TEXT("%s.%s_C"),*Package,*Name);
         UClass* Class=LoadClass<ARuinsPatrolGuard>(nullptr,*Path);
         if (!Class) { UE_LOG(LogTemp,Error,TEXT("Death test missing %s"),*Name);continue; }
         FActorSpawnParameters Params;

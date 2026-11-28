@@ -136,9 +136,9 @@ bool ARuinsMapDoor::Interact(ARuinsMapCharacter* Player)
     if (Mode && !Mode->IsRunning()) return false;
     if (bLocked)
     {
-        if (!Player->HasKey(KeyId)) { Player->ShowNotice(TEXT("Locked - key required: ") + KeyId.ToString()); return false; }
+        if (!Player->HasKey(KeyId)) { Player->ShowNotice(TEXT("已上锁 · 需要钥匙 ") + KeyId.ToString()); return false; }
         Unlock();
-        Player->ShowNotice(TEXT("Door unlocked"));
+        Player->ShowNotice(TEXT("门锁已开启"));
     }
     return SetOpen(!bOpen);
 }

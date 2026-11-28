@@ -4,6 +4,7 @@
 #include "Engine/GameInstance.h"
 #include "MyCharacter.h"
 #include "AI/EnemyCharacter.h"
+#include "AI/RuinsPatrolGuard.h"
 #include "AIController.h"
 #include "BrainComponent.h"
 #include "Gameplay/ExtractionActors.h"
@@ -123,7 +124,12 @@ void ASurvivalGameMode::FinishRun(EExtractionResult Outcome)
  ExtractedValue=bSuccess ? CarriedValue : 0;
  Score=bSuccess ? FMath::RoundToInt(Elapsed)+Gold+Kills*10+ExtractedValue : 0;
  if (!bSuccess) Gold=0;
- for (TActorIterator<AAIController> It(GetWorld()); It; ++It) { It->StopMovement(); if (It->GetBrainComponent()) It->GetBrainComponent()->StopLogic(TEXT("Run ended")); }
+ for (TActorIterator<AAIController> It(GetWorld()); It; ++It)
+ {
+  It->StopMovement();
+  if (auto* Brain = It->GetBrainComponent()) Brain->StopLogic(TEXT("Run ended"));
+  if (auto* Guard = Cast<ARuinsPatrolGuard>(It->GetPawn())) Guard->StopEncounter();
+ }
  OnUpdated.Broadcast();
 }
 bool ASurvivalGameMode::PlayerCanRestart_Implementation(APlayerController* Player) { return Result==EExtractionResult::Waiting && Super::PlayerCanRestart_Implementation(Player); }

@@ -86,7 +86,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDesignerInventoryTest,"Wangyi.Inventory.Design
 bool FDesignerInventoryTest::RunTest(const FString&)
 {
     auto Fixture=MakeShared<FDesignerFixture>();
-    ADD_LATENT_AUTOMATION_COMMAND(FEditorLoadMap(TEXT("/Game/Quests/L_QuestHub")));
+    ADD_LATENT_AUTOMATION_COMMAND(FEditorLoadMap(TEXT("/Game/地图/营地/L_营地")));
     ADD_LATENT_AUTOMATION_COMMAND(FStartPIECommand(false));
     ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(1.f));
     ADD_LATENT_AUTOMATION_COMMAND(FArrangeInventoryDesign(this,Fixture));

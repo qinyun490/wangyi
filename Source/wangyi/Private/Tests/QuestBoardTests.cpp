@@ -30,7 +30,7 @@ bool FVerifyQuestBoard::Update()
     FRuinsQuest Hidden=B;Hidden.ID=TEXT("Secret");Hidden.bHidden=true;
     Q->List->Quests={A,B,Hidden};
     Q->Warehouse->AddItemAuto(A.Item,4);Q->State->WarehouseItems=Q->Warehouse->Contents();
-    auto* Screen=CreateWidget<UQuestBoardScreen>(World,LoadClass<UQuestBoardScreen>(nullptr,TEXT("/Game/Quests/UI/WBP_QuestBoard.WBP_QuestBoard_C")));
+    auto* Screen=CreateWidget<UQuestBoardScreen>(World,LoadClass<UQuestBoardScreen>(nullptr,TEXT("/Game/界面/任务/WBP_委托板.WBP_委托板_C")));
     if(!Test->TestNotNull(TEXT("Board asset loads"),Screen))return true;
     Screen->AddToViewport(100);Screen->Open(Q,Hub,FString());
     auto* Details=Screen->Detail.Get();
@@ -64,7 +64,7 @@ bool FVerifyQuestBoard::Update()
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FQuestBoardTest,"Wangyi.Quests.DesignerBoard",EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FQuestBoardTest::RunTest(const FString&)
 {
-    ADD_LATENT_AUTOMATION_COMMAND(FEditorLoadMap(TEXT("/Game/Quests/L_QuestHub")));
+    ADD_LATENT_AUTOMATION_COMMAND(FEditorLoadMap(TEXT("/Game/地图/营地/L_营地")));
     ADD_LATENT_AUTOMATION_COMMAND(FStartPIECommand(false));
     ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(1.f));
     ADD_LATENT_AUTOMATION_COMMAND(FVerifyQuestBoard(this));

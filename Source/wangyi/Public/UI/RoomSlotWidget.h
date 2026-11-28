@@ -15,23 +15,23 @@ class UButton;
  * 房间条目:大厅房间列表里的一行,显示房间名、人数,并提供"加入"按钮。
  * 它自己只负责"显示 + 报告被点了",真正的加入逻辑(RPC/跳转)由外层处理。
  */
-UCLASS(Blueprintable)
+UCLASS(Blueprintable, meta=(DisplayName="房间条目"))
 class WANGYI_API URoomSlotWidget : public UUserWidget
 {
 	GENERATED_BODY()
 
 public:
-    UPROPERTY(BlueprintAssignable) FJoinRoomRequested OnJoinRequested;
+    UPROPERTY(BlueprintAssignable, meta=(DisplayName="请求加入时")) FJoinRoomRequested OnJoinRequested;
 	// 房间名
-	UPROPERTY(meta = (BindWidget))
+	UPROPERTY(meta = (DisplayName="房间名称文字", BindWidget))
 	UTextBlock* RoomNameText;
 
 	// 人数(格式:当前/上限)
-	UPROPERTY(meta = (BindWidget))
+	UPROPERTY(meta = (DisplayName="玩家人数文字", BindWidget))
 	UTextBlock* PlayerCountText;
 
 	// 加入按钮
-	UPROPERTY(meta = (BindWidget))
+	UPROPERTY(meta = (DisplayName="加入按钮", BindWidget))
 	UButton* JoinButton;
 
 	// 用房间数据填充这条目的显示

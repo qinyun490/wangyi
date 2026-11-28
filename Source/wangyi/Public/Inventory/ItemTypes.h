@@ -11,128 +11,128 @@ class UTexture2D;
 #include "ItemTypes.generated.h"
 
 // 物品类别
-UENUM(BlueprintType)
+UENUM(BlueprintType, meta=(DisplayName="物品类型"))
 enum class EItemType : uint8
 {
-	Weapon   UMETA(DisplayName = "Weapon"),
-	Relic    UMETA(DisplayName = "Relic"),
-	Ammo     UMETA(DisplayName = "Ammo"),
-	Medical  UMETA(DisplayName = "Medical"),
-	Equipment UMETA(DisplayName = "Equipment"),
-	Other    UMETA(DisplayName = "Other")
+	Weapon UMETA(DisplayName="武器"),
+	Relic UMETA(DisplayName="遗物"),
+	Ammo UMETA(DisplayName="弹药"),
+	Medical UMETA(DisplayName="医疗品"),
+	Equipment UMETA(DisplayName="装备"),
+	Other UMETA(DisplayName="其他")
 };
 
 // 物品所在的容器：主网格 或 专用槽位
-UENUM(BlueprintType)
+UENUM(BlueprintType, meta=(DisplayName="容器类型"))
 enum class EContainerType : uint8
 {
-	Grid UMETA(DisplayName = "Grid"),
-	Slot UMETA(DisplayName = "Slot")
+	Grid UMETA(DisplayName="网格"),
+	Slot UMETA(DisplayName="专用槽位")
 };
 
 // 物品定义：一类物品长什么样（DataTable 的一行）
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, meta=(DisplayName="物品定义"))
 struct FItemDefinition : public FTableRowBase
 {
 	GENERATED_BODY()
 
 	// 唯一标识（DataTable 里用这个字段匹配，而不是行名）
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="物品", meta=(DisplayName="物品标识"))
 	FName ItemID = NAME_None;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="物品", meta=(DisplayName="显示名称"))
 	FText DisplayName;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="物品", meta=(DisplayName="物品图标"))
 	UTexture2D* Icon = nullptr;
 
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Loot")
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="物品|搜刮", meta=(DisplayName="地面模型"))
     TSoftObjectPtr<UStaticMesh> GroundMesh;
 
-	UPROPERTY(EditAnywhere,BlueprintReadOnly,Category="Equipment")
+	UPROPERTY(EditAnywhere,BlueprintReadOnly,Category="装备", meta=(DisplayName="所需装备槽", ToolTip="填写装备槽位标识，需要与槽位配置一致。"))
 	FName RequiredSlot;
-	UPROPERTY(EditAnywhere,BlueprintReadOnly,Category="Equipment",meta=(ClampMin="0",ClampMax="1"))
+	UPROPERTY(EditAnywhere,BlueprintReadOnly,Category="装备",meta=(DisplayName="承伤倍率", ToolTip="装备后承受的伤害倍率。1 表示原伤害，0.85 表示承受 85%。", ClampMin="0",ClampMax="1"))
 	float DamageTakenScale=1.f;
 
 	// 占格尺寸（宽 x 高）
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="物品", meta=(DisplayName="占格宽度", ToolTip="物品未旋转时横向占用的格数。"))
 	int32 SizeX = 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="物品", meta=(DisplayName="占格高度", ToolTip="物品未旋转时纵向占用的格数。"))
 	int32 SizeY = 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="物品", meta=(DisplayName="物品类型"))
 	EItemType Type = EItemType::Other;
 
 	// >1 表示可堆叠（如弹药）
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="物品", meta=(DisplayName="堆叠上限"))
 	int32 MaxStackSize = 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item", meta = (ClampMin = "0"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="物品", meta = (DisplayName="撤离价值", ClampMin = "0"))
 	int32 ExtractionValue = 0;
 };
 
 // 背包里的一个具体物品实例：记录"它在哪、有几个"
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, meta=(DisplayName="背包物品实例"))
 struct FInventoryItem
 {
 	GENERATED_BODY()
 
 	// 实例唯一 ID（组件内部生成，用于拖拽/交换时定位）
-	UPROPERTY(BlueprintReadOnly, Category = "Item")
+	UPROPERTY(BlueprintReadOnly, Category="物品", meta=(DisplayName="实例编号"))
 	int32 UID = 0;
 
 	// 指向物品定义
-	UPROPERTY(BlueprintReadOnly, Category = "Item")
+	UPROPERTY(BlueprintReadOnly, Category="物品", meta=(DisplayName="物品标识"))
 	FName ItemID = NAME_None;
 
 	// 所在容器
-	UPROPERTY(BlueprintReadOnly, Category = "Item")
+	UPROPERTY(BlueprintReadOnly, Category="物品", meta=(DisplayName="所在容器"))
 	EContainerType Container = EContainerType::Grid;
 
 	// 主网格里的左上角坐标（仅在 Grid 容器下有意义）
-	UPROPERTY(BlueprintReadOnly, Category = "Item")
+	UPROPERTY(BlueprintReadOnly, Category="物品", meta=(DisplayName="所在列"))
 	int32 GridX = 0;
 
-	UPROPERTY(BlueprintReadOnly, Category = "Item")
+	UPROPERTY(BlueprintReadOnly, Category="物品", meta=(DisplayName="所在行"))
 	int32 GridY = 0;
 
 	// 专用槽位索引（仅在 Slot 容器下有意义）
-	UPROPERTY(BlueprintReadOnly, Category = "Item")
+	UPROPERTY(BlueprintReadOnly, Category="物品", meta=(DisplayName="槽位序号"))
 	int32 SlotIndex = INDEX_NONE;
 
-	UPROPERTY(BlueprintReadOnly, Category = "Item")
+	UPROPERTY(BlueprintReadOnly, Category="物品", meta=(DisplayName="堆叠数量"))
 	int32 StackCount = 1;
 
 	// 是否旋转（宽高互换）
-	UPROPERTY(BlueprintReadOnly, Category = "Item")
+	UPROPERTY(BlueprintReadOnly, Category="物品", meta=(DisplayName="已旋转"))
 	bool bRotated = false;
 
 	bool IsEmpty() const { return ItemID == NAME_None; }
 };
 
 // 专用槽位定义：武器槽 / 装备槽
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, meta=(DisplayName="背包专用槽位"))
 struct FInventorySlot
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Slot")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="槽位", meta=(DisplayName="槽位名称"))
 	FName SlotName = NAME_None;
 
 	// 该槽只接受哪种类型
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Slot")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="槽位", meta=(DisplayName="可放入的物品类型"))
 	EItemType AcceptedType = EItemType::Other;
 
 	// 该槽固定尺寸
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Slot")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="槽位", meta=(DisplayName="占格宽度"))
 	int32 SizeX = 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Slot")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="槽位", meta=(DisplayName="占格高度"))
 	int32 SizeY = 1;
 
 	// 当前放的物品（ItemID == NAME_None 表示空）
-	UPROPERTY(BlueprintReadOnly, Category = "Slot")
+	UPROPERTY(BlueprintReadOnly, Category="槽位", meta=(DisplayName="已装备物品"))
 	FInventoryItem Item;
 };
 

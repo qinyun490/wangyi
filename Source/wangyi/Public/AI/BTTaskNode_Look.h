@@ -9,7 +9,7 @@
 /**
  * 
  */
-UCLASS()
+UCLASS(meta=(DisplayName="看向目标"))
 class WANGYI_API UBTTaskNode_Look : public UBTTaskNode
 {
 	GENERATED_BODY()

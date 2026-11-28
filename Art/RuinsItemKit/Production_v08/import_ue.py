@@ -4,10 +4,10 @@ import unreal as u
 
 project=Path(u.Paths.convert_relative_path_to_full(u.Paths.project_dir()))
 items=project/'Art/RuinsItemKit/Production_v08/Items'
-root='/Game/RuinsItemsV08'
+root='/Game/物品'
 tools=u.AssetToolsHelpers.get_asset_tools()
 lib=u.EditorAssetLibrary
-old=u.load_asset('/Game/RuinsItemKit/DT_RuinsItems')
+old=u.load_asset('/Game/物品/基础物品/DT_基础物品表')
 rows={r['Name']:r for r in json.loads(u.DataTableFunctionLibrary.export_data_table_to_json_string(old))}
 categories={'drop_shapes':'怪物掉落','armor_shapes':'护甲','region_shapes':'地区藏品'}
 keys={'Guard_Key','Solar_Seal','Pump_Valve','Market_Key','Chapel_Seal','Astral_Key','RareCache_Key'}
@@ -32,7 +32,7 @@ for record in sorted(items.glob('*/dimensions.json')):
     if key in ('SunSigil','AltarCrystal','RuinsShard'):
         row.update(Type='Relic',SizeY=2 if key=='AltarCrystal' else 1,ExtractionValue={'SunSigil':20,'AltarCrystal':55,'RuinsShard':5}[key],MaxStackSize=10 if key=='RuinsShard' else 1)
     for mesh in (True,False):
-        name=data['name'].removesuffix('（提案）')
+        name=('SM_' if mesh else 'T_')+data['name'].removesuffix('（提案）')
         folder=root+'/'+cat+('/模型' if mesh else '/图标')
         path=folder+'/'+name
         if not lib.does_asset_exist(path):
@@ -59,8 +59,8 @@ for record in sorted(items.glob('*/dimensions.json')):
         row['GroundMesh' if mesh else 'Icon']=asset.get_path_name()
 factory=u.DataTableFactory()
 factory.struct=u.load_object(None,'/Script/wangyi.ItemDefinition')
-dtpath=root+'/DT_Items'
-dt=u.load_asset(dtpath) if lib.does_asset_exist(dtpath) else tools.create_asset('DT_Items',root,u.DataTable,factory)
+dtpath=root+'/DT_物品总表'
+dt=u.load_asset(dtpath) if lib.does_asset_exist(dtpath) else tools.create_asset('DT_物品总表',root,u.DataTable,factory)
 assert u.DataTableFunctionLibrary.fill_data_table_from_json_string(dt,json.dumps(list(rows.values()),ensure_ascii=False))
 assert len(u.DataTableFunctionLibrary.get_data_table_row_names(dt))==len(rows)
 assert lib.save_loaded_asset(dt,False)

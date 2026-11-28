@@ -34,7 +34,7 @@ bool UInventoryComponent::CanTransfer(const UInventoryComponent* Source,int32 UI
         const int32 Limit=FMath::Max(1,GetItemMaxStack(I.ItemID));
         if(I.ItemID!=GridItems[Index].ItemID || Limit<=1
             || I.StackCount+GridItems[Index].StackCount<=Limit)return false;
-        if(Source==this)return true;
+        if(Source==this)return GridItems[Index].StackCount<Limit;
         FInventoryItem Remainder=I;
         Remainder.bRotated=Rotated;
         Remainder.StackCount=I.StackCount+GridItems[Index].StackCount-Limit;
@@ -159,12 +159,13 @@ int32 UInventoryComponent::ReceiveLoot(FName ID,int32 Requested)
 int32 UInventoryComponent::StackRoom(UInventoryComponent* From,int32 UID,FIntPoint Cell)const
 {
     FInventoryItem Held;int32 Index=FindGridItemAtPoint(Cell.X,Cell.Y);
-    if(!From||From==this||!From->FindItem(UID,Held)||!GridItems.IsValidIndex(Index))return 0;
+    if (!From || !From->FindItem(UID,Held) || Held.Container != EContainerType::Grid || !GridItems.IsValidIndex(Index)) return 0;
     const auto& Dest=GridItems[Index];
+    if (From == this && Dest.UID == UID) return 0;
     if(Dest.ItemID!=Held.ItemID || Dest.GridX!=Cell.X || Dest.GridY!=Cell.Y)return 0;
     return FMath::Clamp(GetItemMaxStack(Held.ItemID)-Dest.StackCount,0,Held.StackCount);
 }
-bool UInventoryComponent::MoveLootStack(UInventoryComponent* From,int32 UID,bool Rotated,FIntPoint Cell,int32 Slot)
+bool UInventoryComponent::MoveDraggedItem(UInventoryComponent* From,int32 UID,bool Rotated,FIntPoint Cell,int32 Slot)
 {
     if(Transfer(From,UID,Rotated,Cell,Slot))return true;
     const int32 Count=Slot==INDEX_NONE?StackRoom(From,UID,Cell):0;
@@ -174,7 +175,8 @@ bool UInventoryComponent::MoveLootStack(UInventoryComponent* From,int32 UID,bool
     GridItems[FindGridItemAtPoint(Cell.X,Cell.Y)].StackCount+=Count;
     From->GridItems[I].StackCount-=Count;
     if(!From->GridItems[I].StackCount)From->GridItems.RemoveAt(I);
-    From->OnInventoryChanged.Broadcast();OnInventoryChanged.Broadcast();
+    OnInventoryChanged.Broadcast();
+    if (From != this) From->OnInventoryChanged.Broadcast();
     return true;
 }
 

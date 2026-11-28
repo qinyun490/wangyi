@@ -10,7 +10,7 @@
  * 枪械基类:在 AWeapon_Base 基础上加入弹药、换弹、扩散、连发等枪械专属状态。
  * 单发射线(步枪/手枪/狙击)用本类的 Fire 默认实现,霰弹枪等再往下派生。
  */
-UCLASS()
+UCLASS(meta=(DisplayName="射击武器"))
 class WANGYI_API AWeapon_Shooting : public AWeapon_Base
 {
 	GENERATED_BODY()

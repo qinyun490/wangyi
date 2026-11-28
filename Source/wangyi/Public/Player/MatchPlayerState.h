@@ -9,7 +9,7 @@
 
 class UPlayerHUDWidget;
 
-UCLASS()
+UCLASS(meta=(DisplayName="对局玩家状态"))
 class WANGYI_API AMatchPlayerState : public APlayerState
 {
 	GENERATED_BODY()

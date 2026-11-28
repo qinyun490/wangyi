@@ -5,17 +5,24 @@
 #include "RuinsMapCharacter.generated.h"
 
 class UStaticMeshComponent;
+class UTexture2D;
+class ULocalPlayer;
 
-// Self-contained controls for the imported map; no external Input assets required.
-UCLASS()
+// 遗迹地图使用的角色，内置移动、交互和背包操作。
+UCLASS(meta=(DisplayName="遗迹探索角色"))
 class WANGYI_API ARuinsMapCharacter : public AMyCharacter
 {
     GENERATED_BODY()
 
 public:
     ARuinsMapCharacter();
-    UFUNCTION(BlueprintCallable,Category="Inventory") void ToggleStorage();
-    UFUNCTION(BlueprintCallable,Category="Inventory") void CloseStorage();
+    float GetStaminaFraction() const { return Stamina / 100.f; }
+    UFUNCTION(BlueprintCallable,Category="背包", meta=(DisplayName="切换背包")) void ToggleStorage();
+    UFUNCTION(BlueprintCallable,Category="背包", meta=(DisplayName="关闭背包")) void CloseStorage();
+    UFUNCTION(BlueprintCallable,Category="地图|测绘",meta=(DisplayName="开关遗迹地图")) void ToggleTacticalMap();
+    UFUNCTION(BlueprintPure,Category="地图|测绘",meta=(DisplayName="大地图是否已打开")) bool IsTacticalMapOpen() const { return TacticalMapPanel.IsValid(); }
+    UFUNCTION(BlueprintPure,Category="地图|测绘",meta=(DisplayName="小地图是否可见")) bool IsMinimapVisible() const;
+    UFUNCTION(BlueprintPure,Category="地图|测绘",meta=(DisplayName="当前位于地下图层")) bool IsOnUndergroundMap() const;
     TWeakObjectPtr<class AExtractionChest> SearchedChest;
     bool CanUseLoot(class UInventoryComponent* Container)const;
     bool DropAtFeet(UInventoryComponent* From,int32 UID);
@@ -24,21 +31,33 @@ public:
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     virtual void Tick(float DeltaSeconds) override;
 
-    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Map") TObjectPtr<UStaticMeshComponent> ExplorerBody;
-    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Map") TObjectPtr<UStaticMeshComponent> ExplorerHead;
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Map|Controls") float MouseSensitivity = 1.f;
-    UPROPERTY(BlueprintReadOnly, Category="Map|Interaction") FString InteractionPrompt;
-    UPROPERTY(BlueprintReadOnly, Category="Map|Interaction") FString Notice;
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="地图", meta=(DisplayName="探索者身体")) TObjectPtr<UStaticMeshComponent> ExplorerBody;
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="地图", meta=(DisplayName="探索者头部")) TObjectPtr<UStaticMeshComponent> ExplorerHead;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="地图|操作", meta=(DisplayName="鼠标灵敏度")) float MouseSensitivity = 1.f;
+    UPROPERTY(BlueprintReadOnly, Category="地图|交互", meta=(DisplayName="交互提示")) FString InteractionPrompt;
+    UPROPERTY(BlueprintReadOnly, Category="地图|交互", meta=(DisplayName="提示信息")) FString Notice;
 
-    UFUNCTION(BlueprintCallable, Category="Map|Keys") void GrantKey(FName KeyId);
-    UFUNCTION(BlueprintPure, Category="Map|Keys") bool HasKey(FName KeyId) const;
-    UFUNCTION(BlueprintPure, Category="Map|Keys") int32 GetKeyCount() const { return Keys.Num(); }
-    UFUNCTION(BlueprintCallable, Category="Map|Interaction") void ShowNotice(const FString& Text);
+    UFUNCTION(BlueprintCallable, Category="地图|钥匙", meta=(DisplayName="授予钥匙")) void GrantKey(UPARAM(DisplayName="钥匙标识") FName KeyId);
+    UFUNCTION(BlueprintPure, Category="地图|钥匙", meta=(DisplayName="持有钥匙")) bool HasKey(UPARAM(DisplayName="钥匙标识") FName KeyId) const;
+    UFUNCTION(BlueprintPure, Category="地图|钥匙", meta=(DisplayName="获取钥匙数量")) int32 GetKeyCount() const { return Keys.Num(); }
+    UFUNCTION(BlueprintCallable, Category="地图|交互", meta=(DisplayName="显示提示")) void ShowNotice(UPARAM(DisplayName="提示文字") const FString& Text);
 
 protected:
     virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
+    virtual void UnPossessed() override;
 
 private:
+    UPROPERTY(EditDefaultsOnly, Category="地图|测绘", meta=(DisplayName="地表底图")) TObjectPtr<UTexture2D> SurfaceChart;
+    UPROPERTY(EditDefaultsOnly, Category="地图|测绘", meta=(DisplayName="地下底图")) TObjectPtr<UTexture2D> DungeonChart;
+    TSharedPtr<SWidget> MinimapPanel;
+    TSharedPtr<SWidget> TacticalMapPanel;
+    TWeakObjectPtr<ULocalPlayer> ChartOwner;
+    TWeakObjectPtr<APlayerController> ChartController;
+    bool bCursorBeforeMap = false;
+    TOptional<bool> LastMapUnderground;
+    void AttachMinimap();
+    void CloseTacticalMap();
+    void RemoveMapWidgets();
     UPROPERTY() TSet<FName> Keys;
     TWeakObjectPtr<AActor> InteractionTarget;
     float NoticeRemaining = 0.f;
@@ -46,7 +65,9 @@ private:
     UPROPERTY() TObjectPtr<class AWeapon_Melee> Blade;
     TSharedPtr<SWidget> StoragePanel;
     TWeakObjectPtr<APlayerController> StorageController;
+    TArray<TWeakObjectPtr<AActor>> HiddenForStorage;
     bool CanControl() const;
+    bool CanExplore() const;
     void MouseYaw(float Value);
     void MousePitch(float Value);
     void MapJump();

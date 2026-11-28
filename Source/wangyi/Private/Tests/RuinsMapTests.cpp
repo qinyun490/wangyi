@@ -1,5 +1,8 @@
-#if WITH_DEV_AUTOMATION_TESTS
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "Editor.h"
+#include "Tests/AutomationCommon.h"
+#include "Tests/AutomationEditorCommon.h"
 #include "Engine/World.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
@@ -11,6 +14,8 @@
 #include "Game/RuinsMapGameMode.h"
 #include "Gameplay/RuinsMapDoor.h"
 #include "UI/RuinsMapHUD.h"
+
+DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FVerifyRuinsPawnControls, FAutomationTestBase*, Test);
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRuinsMapDoorTest, "Wangyi.MapIntegration.DoorsAndControls", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FRuinsMapDoorTest::RunTest(const FString& Parameters)
@@ -76,12 +81,28 @@ bool FRuinsMapDoorTest::RunTest(const FString& Parameters)
     InitiallyOpenDoor->Tick(1.f);
     TestTrue(TEXT("Repeated initialization does not replace the closed reference"), InitiallyOpenLeaf->GetActorRotation().IsNearlyZero(.1f));
 
-    APlayerController* Controller = World->SpawnActor<APlayerController>();
-    Controller->SetAsLocalPlayerController();
-    Controller->Possess(Player);
-    Player->PawnClientRestart();
+    World->DestroyWorld(false);
+    // Opening storage installs a real viewport widget and switches the local player's input mode.
+    ADD_LATENT_AUTOMATION_COMMAND(FEditorLoadMap(TEXT("/Game/地图/遗迹/L_遗迹总图")));
+    ADD_LATENT_AUTOMATION_COMMAND(FStartPIECommand(false));
+    ADD_LATENT_AUTOMATION_COMMAND(FVerifyRuinsPawnControls(this));
+    ADD_LATENT_AUTOMATION_COMMAND(FEndPlayMapCommand());
+    return true;
+}
+
+bool FVerifyRuinsPawnControls::Update()
+{
+    UWorld* World=GEditor->PlayWorld;
+    APlayerController* Controller=World?World->GetFirstPlayerController():nullptr;
+    auto* Player=Controller?Cast<ARuinsMapCharacter>(Controller->GetPawn()):nullptr;
+    if (!Player || !Controller->IsLocalController() || !World->GetGameViewport() || !Player->InputComponent)
+    {
+        if(GetCurrentRunTime()<45.)return false;
+        Test->AddError(TEXT("PIE did not provide a viewport with a possessed ruins explorer and input component"));
+        return true;
+    }
     UInputComponent* Input = Player->InputComponent;
-    if (TestNotNull(TEXT("Possession creates usable input without input assets"), Input))
+    if (Test->TestNotNull(TEXT("Possession creates usable input without input assets"), Input))
     {
         auto Mouse = [&](FKey Key, float Value)
         {
@@ -96,20 +117,19 @@ bool FRuinsMapDoorTest::RunTest(const FString& Parameters)
         Controller->RotationInput = FRotator::ZeroRotator;
         Mouse(EKeys::MouseX, 1.f);
         Mouse(EKeys::MouseY, 1.f);
-        TestTrue(TEXT("Mouse X reaches controller yaw"), FMath::IsNearlyEqual(Controller->RotationInput.Yaw, 1.f));
-        TestTrue(TEXT("Mouse Y is not double-inverted by legacy settings"), FMath::IsNearlyEqual(Controller->RotationInput.Pitch, -1.f));
+        Test->TestTrue(TEXT("Mouse X reaches controller yaw"), FMath::IsNearlyEqual(Controller->RotationInput.Yaw, 1.f));
+        Test->TestTrue(TEXT("Mouse Y is not double-inverted by legacy settings"), FMath::IsNearlyEqual(Controller->RotationInput.Pitch, -1.f));
         Press(EKeys::Tab);
-        TestTrue(TEXT("Tab opens native inventory"), Player->bInventoryOpen);
+        Test->TestTrue(TEXT("Tab opens native inventory"), Player->bInventoryOpen);
         Controller->RotationInput = FRotator::ZeroRotator;
         Mouse(EKeys::MouseX, 1.f);
-        TestTrue(TEXT("Inventory suppresses camera motion"), Controller->RotationInput.IsNearlyZero());
+        Test->TestTrue(TEXT("Inventory suppresses camera motion"), Controller->RotationInput.IsNearlyZero());
         Press(EKeys::Tab);
-        TestFalse(TEXT("Tab closes inventory using the same captured binding"), Player->bInventoryOpen);
-        TestFalse(TEXT("Closing inventory restores captured cursor state"), Controller->bShowMouseCursor);
+        Test->TestFalse(TEXT("Tab closes inventory using the same captured binding"), Player->bInventoryOpen);
+        Test->TestFalse(TEXT("Closing inventory restores captured cursor state"), Controller->bShowMouseCursor);
         Mouse(EKeys::MouseX, 1.f);
-        TestTrue(TEXT("Camera input works again after inventory closes"), FMath::IsNearlyEqual(Controller->RotationInput.Yaw, 1.f));
+        Test->TestTrue(TEXT("Camera input works again after inventory closes"), FMath::IsNearlyEqual(Controller->RotationInput.Yaw, 1.f));
     }
-    World->DestroyWorld(false);
     return true;
 }
 #endif
