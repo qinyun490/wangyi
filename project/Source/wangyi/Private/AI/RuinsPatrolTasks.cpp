@@ -13,7 +13,9 @@ UBTTask_RuinsPatrolPoint::UBTTask_RuinsPatrolPoint()
 EBTNodeResult::Type UBTTask_RuinsPatrolPoint::ExecuteTask(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory)
 {
     auto* AI = OwnerComp.GetAIOwner();
-    auto* Guard = AI ? Cast<ARuinsPatrolGuard>(AI->GetPawn()) : nullptr;
+    // 2026-12-02：巡逻点逻辑已上提到 AEnemyCharacter，所以这里不再只认守卫，
+    // 5 种怪（AMJEnemy_*）也能用 BT_RuinsPatrol 沿同一条路点路线巡逻。
+    auto* Guard = AI ? Cast<AEnemyCharacter>(AI->GetPawn()) : nullptr;
     auto* BB = OwnerComp.GetBlackboardComponent();
     if (!Guard || !BB || !IsValid(Guard->GetPatrolTarget())) return EBTNodeResult::Failed;
     if (bAdvanceAfterArrival)

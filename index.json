@@ -617,6 +617,42 @@
                                "checkTarget":  "project/Source/wangyi/Private/AI/BTTaskNode_Fire.cpp",
                                "symbol":  "[Fire] %s 开火",
                                "status":  "ok"
+                           },
+                           {
+                               "id":  "SQUAD-01",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.11",
+                               "designPoint":  "巡逻编队生成器：先定总人数再按比例分型，沿路点路线刷出",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Public/AI/RuinsSquadBuilder.h",
+                               "symbol":  "FRuinsSquadBuilder",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "SQUAD-02",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.11",
+                               "designPoint":  "队伍构型夹在需求方区间内（侦察1~3/支援1/基础3~5/远程1~5）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/AI/RuinsSquadBuilder.cpp",
+                               "symbol":  "ComposeSquad",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "SQUAD-03",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.11",
+                               "designPoint":  "地下层总量封顶（减少地下怪物数量）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/AI/RuinsSquadBuilder.cpp",
+                               "symbol":  "DungeonEnemyCap",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "SQUAD-04",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.11",
+                               "designPoint":  "巡逻点寻路上提到 AEnemyCharacter，5 种怪复用同一条路线（BTTaskNode_Patrol 模式 0）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/AI/BTTaskNode_Patrol.cpp",
+                               "symbol":  "HasPatrolPoints",
+                               "status":  "ok"
                            }
                        ],
     "openQuestions":  [

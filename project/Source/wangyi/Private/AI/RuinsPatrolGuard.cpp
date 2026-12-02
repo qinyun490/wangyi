@@ -123,9 +123,8 @@ void ARuinsPatrolGuard::Populate(ULevel* Level, TSubclassOf<ARuinsPatrolGuard> G
                 Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButDontSpawnIfColliding;
                 auto* Guard = Level->GetWorld()->SpawnActor<ARuinsPatrolGuard>(GuardClass,Location,FRotator::ZeroRotator,Params);
                 if (!Guard) continue;
-                for (auto* P : Points) Guard->Points.Add(P);
-                Guard->NextPoint = Index;
-                Guard->AdvancePatrolTarget();
+                // 路点与起步排位交给基类那份实现（2026-12-02 上提）
+                Guard->AssignPatrolPoints(Points, Index);
                 if (auto* AI = Cast<AAIController>(Guard->GetController()); AI && Guard->PatrolTree && AI->RunBehaviorTree(Guard->PatrolTree))
                     ++Started;
                 break;
@@ -135,21 +134,9 @@ void ARuinsPatrolGuard::Populate(ULevel* Level, TSubclassOf<ARuinsPatrolGuard> G
     UE_LOG(LogTemp, Display, TEXT("Patrol trees started: %d, routes: %d, level: %s"), Started,Routes.Num(),*Level->GetName());
 }
 
-ARuinsPatrolPoint* ARuinsPatrolGuard::GetPatrolTarget() const
-{
-    return Points.IsValidIndex(NextPoint) ? Points[NextPoint].Get() : nullptr;
-}
+// GetPatrolTarget / AdvancePatrolTarget 已上提到 AEnemyCharacter（2026-12-02），本文件不再实现。
 
-void ARuinsPatrolGuard::AdvancePatrolTarget()
-{
-    if (Points.Num()<2) return;
-    if (!Points[0]->bClosedLoop)
-    {
-        if (NextPoint == 0) Direction = 1;
-        if (NextPoint == Points.Num()-1) Direction = -1;
-    }
-    NextPoint = (NextPoint+Direction+Points.Num())%Points.Num();
-}
+
 
 void ARuinsPatrolGuard::Tick(float DeltaSeconds)
 {

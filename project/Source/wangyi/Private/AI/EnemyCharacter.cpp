@@ -14,6 +14,7 @@
 #include "Systems/MJGameConfigData.h"
 #include "Game/SurvivalGameMode.h"
 #include "Gameplay/MJPatrolRoute.h"
+#include "AI/RuinsPatrolPoint.h"
 #include "AIController.h"
 #include "Animation/AnimSequence.h"
 #include "GameFramework/GameStateBase.h"
@@ -215,6 +216,39 @@ void AEnemyCharacter::AssignPatrolRoute(AMJPatrolRoute* InRoute)
 {
 	// 由 MJPatrolSquadSpawner 在起 AI 之前调用：挂上路线后，Patrol 任务会沿路线行进而不是随机游荡
 	PatrolRoute = InRoute;
+}
+
+// ==== 巡逻点路线（2026-12-02 自 ARuinsPatrolGuard 上提，5 种怪共用）====
+
+void AEnemyCharacter::AssignPatrolPoints(const TArray<ARuinsPatrolPoint*>& InPoints, int32 StartIndex)
+{
+	PatrolPoints.Reset();
+	for (ARuinsPatrolPoint* Point : InPoints)
+	{
+		if (IsValid(Point)) PatrolPoints.Add(Point);
+	}
+	if (PatrolPoints.Num() < 2) return;
+
+	// 闭环/折返口径由路线首点统一决定（与守卫原来的规则一致）
+	bPatrolClosedLoop = PatrolPoints[0]->bClosedLoop;
+	PatrolNextIndex = PatrolPoints.IsValidIndex(StartIndex) ? StartIndex : 0;
+	PatrolDirection = 1;
+}
+
+ARuinsPatrolPoint* AEnemyCharacter::GetPatrolTarget() const
+{
+	return PatrolPoints.IsValidIndex(PatrolNextIndex) ? PatrolPoints[PatrolNextIndex].Get() : nullptr;
+}
+
+void AEnemyCharacter::AdvancePatrolTarget()
+{
+	if (PatrolPoints.Num() < 2) return;
+	if (!bPatrolClosedLoop)
+	{
+		if (PatrolNextIndex == 0) PatrolDirection = 1;
+		if (PatrolNextIndex == PatrolPoints.Num() - 1) PatrolDirection = -1;
+	}
+	PatrolNextIndex = (PatrolNextIndex + PatrolDirection + PatrolPoints.Num()) % PatrolPoints.Num();
 }
 
 void AEnemyCharacter::SetSightRadius(float NewRadius)

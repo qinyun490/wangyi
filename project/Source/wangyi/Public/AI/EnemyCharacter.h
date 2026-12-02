@@ -58,6 +58,29 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AI|Patrol")
 	void AssignPatrolRoute(AMJPatrolRoute* InRoute);
 
+	// ==== 巡逻点路线（2026-12-02 自 ARuinsPatrolGuard 上提，5 种怪共用同一套寻路）====
+	// 与上面的样条路线是两套并行机制：
+	//   · AMJPatrolRoute  = 样条，给"过境队伍"从地图一侧穿到另一侧用；
+	//   · ARuinsPatrolPoint = 路点，给"遗迹里的固定巡逻编队"用（就是原先守卫那套）。
+	// 上提之后任意 AEnemyCharacter 都能沿路点巡逻：BTTaskNode_Patrol 的模式 3 读这些成员。
+	UPROPERTY(BlueprintReadOnly, Category = "AI|Patrol")
+	TArray<TObjectPtr<class ARuinsPatrolPoint>> PatrolPoints;
+
+	// 刷怪器在起 AI 之前调用：给这条路线 + 队伍里的排位（排位决定从第几个点起步，让队员错开成列）
+	UFUNCTION(BlueprintCallable, Category = "AI|Patrol")
+	void AssignPatrolPoints(const TArray<class ARuinsPatrolPoint*>& InPoints, int32 StartIndex);
+
+	UFUNCTION(BlueprintPure, Category = "AI|Patrol")
+	bool HasPatrolPoints() const { return PatrolPoints.Num() >= 2; }
+
+	// 当前要去的路点
+	UFUNCTION(BlueprintPure, Category = "AI|Patrol")
+	class ARuinsPatrolPoint* GetPatrolTarget() const;
+
+	// 推进到下一个路点（闭环则绕回，开区间则到端点折返）
+	UFUNCTION(BlueprintCallable, Category = "AI|Patrol")
+	void AdvancePatrolTarget();
+
 	// 当前巡逻路线，没有则返回 nullptr
 	UFUNCTION(BlueprintPure, Category = "AI|Patrol")
 	AMJPatrolRoute* GetPatrolRoute() const { return PatrolRoute.Get(); }
@@ -111,6 +134,12 @@ protected:
 	virtual void FinishDeath() override;
 
 private:
+	// 巡逻点路线的进度（自守卫上提；不复制，纯服务器侧寻路状态）
+	int32 PatrolNextIndex = 0;
+	int32 PatrolDirection = 1;
+	// 闭环：走到最后一个点绕回第一个；否则到端点折返
+	bool bPatrolClosedLoop = true;
+
 	UPROPERTY(ReplicatedUsing=OnRep_DeathStart)
 	double DeathStart = -1.0;
 

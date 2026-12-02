@@ -4,6 +4,7 @@
 #include "AI/BTTaskNode_Patrol.h"
 
 #include "AI/EnemyCharacter.h"
+#include "AI/RuinsPatrolPoint.h"
 #include "AIController.h"
 #include "Gameplay/MJPatrolRoute.h"
 #include "NavigationSystem.h"
@@ -51,6 +52,18 @@ EBTNodeResult::Type UBTTaskNode_Patrol::ExecuteTask(UBehaviorTreeComponent& Owne
 	if (!AIPawn) return EBTNodeResult::Failed;
 
 	AEnemyCharacter* Character = Cast<AEnemyCharacter>(AIPawn);
+
+	// 模式 0：被编队刷怪器指派了**巡逻点路线** → 复用守卫那套寻路（实际推进在 TickTask）
+	// 2026-12-02 加：把"巡逻点"寻路上提到 AEnemyCharacter 之后，5 种怪不用另起一套 AI，
+	// 直接在 BT_MJEnemy 的巡逻分支里复用同一条路线逻辑（原来只有 ARuinsPatrolGuard 能走）。
+	if (Character && Character->HasPatrolPoints())
+	{
+		if (FBTPatrolTaskMemory* Memory = CastInstanceNodeMemory<FBTPatrolTaskMemory>(NodeMemory))
+		{
+			Memory->bHasTarget = false;
+		}
+		return EBTNodeResult::InProgress;
+	}
 
 	// 模式 1：被刷怪器指派了巡逻路线 → 交给 TickTask 沿路推进
 	if (Character && Character->GetPatrolRoute())
@@ -104,6 +117,43 @@ void UBTTaskNode_Patrol::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* Node
 
 	AEnemyCharacter* Character = Cast<AEnemyCharacter>(AIPawn);
 	AMJPatrolRoute* Route = Character ? Character->GetPatrolRoute() : nullptr;
+
+	// ---- 模式 0：沿巡逻点推进（与巡逻守卫同一套寻路）----
+	if (Character && Character->HasPatrolPoints())
+	{
+		ARuinsPatrolPoint* Target = Character->GetPatrolTarget();
+		if (!Target)
+		{
+			FinishLatentTask(OwnerComp, EBTNodeResult::Succeeded);
+			return;
+		}
+
+		const FVector Location = AIPawn->GetActorLocation();
+		const FVector TargetLocation = Target->GetActorLocation();
+		FBTPatrolTaskMemory* Memory = CastInstanceNodeMemory<FBTPatrolTaskMemory>(NodeMemory);
+
+		// 到点就推进（闭环/折返由 AdvancePatrolTarget 处理），并清掉"已下发目标"标记，
+		// 这样下一帧会给新目标重新下移动指令
+		if (FVector::DistSquared2D(Location, TargetLocation) <= FMath::Square(AcceptanceRadius * 1.5f))
+		{
+			Character->AdvancePatrolTarget();
+			if (Memory) { Memory->bHasTarget = false; }
+		}
+
+		const bool bNeedNewTarget = !Memory || !Memory->bHasTarget ||
+			FVector::DistSquared(Location, Memory->CurrentTarget) <= FMath::Square(AcceptanceRadius * 2.f);
+
+		if (bNeedNewTarget)
+		{
+			if (Memory)
+			{
+				Memory->CurrentTarget = TargetLocation;
+				Memory->bHasTarget = true;
+			}
+			AIController->MoveToLocation(TargetLocation, AcceptanceRadius);
+		}
+		return;
+	}
 
 	// ---- 模式 1：沿巡逻路线推进 ----
 	if (Route)

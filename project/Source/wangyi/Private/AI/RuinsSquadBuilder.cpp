@@ -1,0 +1,148 @@
+// 系统：刷怪 / 职责：遗迹巡逻编队生成的实现——收集路点路线、按编制组成队伍、沿路线错开刷出、地下层封顶 / 信号：无 / 方法：见头文件 / 依赖：见头文件
+// 挂载场景：见头文件
+#include "AI/RuinsSquadBuilder.h"
+
+#include "AI/EnemyCharacter.h"
+#include "AI/RuinsPatrolPoint.h"
+#include "Characters/MJEnemy_Basic.h"
+#include "Characters/MJEnemy_Ranged.h"
+#include "Characters/MJEnemy_Support.h"
+#include "Characters/MJEnemy_Scout.h"
+#include "Characters/MJEnemy_Heavy.h"
+#include "Components/CapsuleComponent.h"
+#include "Engine/Level.h"
+#include "Engine/World.h"
+
+FRuinsSquadBuilder::FSquadRoster FRuinsSquadBuilder::ComposeSquad(int32 TotalMembers)
+{
+    FSquadRoster Roster;
+
+    // 先按比例分，再逐项夹到需求方给的区间里
+    Roster.Support = 1;                                                        // 固定 1
+    Roster.Basic   = FMath::Clamp(FMath::RoundToInt(TotalMembers * 0.35f), 3, 5);
+    Roster.Ranged  = FMath::Clamp(FMath::RoundToInt(TotalMembers * 0.30f), 1, 5);
+    Roster.Scout   = FMath::Clamp(TotalMembers - Roster.Support - Roster.Basic - Roster.Ranged, 1, 3);
+
+    // 夹紧后总数可能和目标不一致：从区间更宽的基础/远程里补或退，最后才动侦察
+    int32 Diff = TotalMembers - Roster.Total();
+    while (Diff > 0 && Roster.Basic < 5)  { ++Roster.Basic;  --Diff; }
+    while (Diff > 0 && Roster.Ranged < 5) { ++Roster.Ranged; --Diff; }
+    while (Diff < 0 && Roster.Ranged > 1) { --Roster.Ranged; ++Diff; }
+    while (Diff < 0 && Roster.Basic > 3)  { --Roster.Basic;  ++Diff; }
+    while (Diff < 0 && Roster.Scout > 1)  { --Roster.Scout;  ++Diff; }
+
+    return Roster;
+}
+
+AEnemyCharacter* FRuinsSquadBuilder::SpawnOnRoute(ULevel* Level, TSubclassOf<AEnemyCharacter> Class,
+    const TArray<ARuinsPatrolPoint*>& Points, int32 StartIndex, float LateralOffset)
+{
+    if (!Level || !Class || Points.Num() < 2) return nullptr;
+    UWorld* World = Level->GetWorld();
+    if (!World) return nullptr;
+
+    const int32 Index = ((StartIndex % Points.Num()) + Points.Num()) % Points.Num();
+    // 抬高一个胶囊半高，避免出生就卡在地面里（沿用原守卫刷怪的做法）
+    const AEnemyCharacter* CDO = Class->GetDefaultObject<AEnemyCharacter>();
+    const float HalfHeight = CDO ? CDO->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 90.f;
+    // 2026-12-02：同一路点上会落多个队员（路点数常少于队员数），必须横向错开，
+    // 否则胶囊互相重叠 —— 原来用 DontSpawnIfColliding，实测一半队员直接被拒、队伍缩水一半。
+    const FVector Right = Points[Index]->GetActorRightVector();
+    const FVector Location = Points[Index]->GetActorLocation()
+        + Right * LateralOffset + FVector(0.f, 0.f, HalfHeight + 2.f);
+
+    FActorSpawnParameters Params;
+    Params.OverrideLevel = Level;                                        // 刷进对应子关卡
+    // 允许“调整到能放下的位置”，但无论如何都要生成：队伍编制不能因为挤就少人
+    Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+    AEnemyCharacter* Enemy = World->SpawnActor<AEnemyCharacter>(Class, Location, FRotator::ZeroRotator, Params);
+    if (!Enemy) return nullptr;
+
+    // 起 AI 之前就把路线挂好：否则第一帧会先按"随机游荡"跑偏
+    Enemy->AssignPatrolPoints(Points, Index);
+    return Enemy;
+}
+
+int32 FRuinsSquadBuilder::SpawnSquadsForLevel(ULevel* Level, bool bDungeon)
+{
+    if (!Level) return 0;
+
+    // 收集路线：同 Route 的点连成一条，按 Order 排序（与守卫原逻辑一致）
+    TMap<FName, TArray<ARuinsPatrolPoint*>> Routes;
+    for (AActor* Actor : Level->Actors)
+    {
+        if (ARuinsPatrolPoint* Point = Cast<ARuinsPatrolPoint>(Actor); Point && !Point->Route.IsNone())
+        {
+            Routes.FindOrAdd(Point->Route).Add(Point);
+        }
+    }
+
+    // 路线名排序：同一张地图每次跑出来的结果要可复现，便于对照日志
+    TArray<FName> RouteNames;
+    Routes.GetKeys(RouteNames);
+    RouteNames.Sort([](const FName& A, const FName& B) { return A.ToString() < B.ToString(); });
+
+    int32 Spawned = 0;
+    int32 RouteIndex = 0;
+    int32 SquadCount = 0;
+
+    for (const FName& RouteName : RouteNames)
+    {
+        TArray<ARuinsPatrolPoint*>& Points = Routes[RouteName];
+        Points.Sort([](const ARuinsPatrolPoint& A, const ARuinsPatrolPoint& B) { return A.Order < B.Order; });
+        if (Points.Num() < 2) continue;
+
+        // 地下层封顶：到上限就不再往后的路线刷（这就是"减少地下怪物数量"）
+        if (bDungeon && Spawned >= DungeonEnemyCap) break;
+
+        // 队伍档位看路线首点配的 GuardCount（1=普通 / 2=加强 / 3=大队）
+        const int32 Strength = FMath::Clamp(Points[0]->GuardCount, 1, 3);
+        const int32 TotalMembers =
+            (Strength >= 3) ? SquadSizeLarge : (Strength == 2 ? SquadSizeMedium : SquadSizeSmall);
+        const FSquadRoster Roster = ComposeSquad(TotalMembers);
+
+        // 队员型别序列：侦察探路 → 基础中段 → 远程后段 → 支援压队尾。
+        // 排位直接决定"从第几个路点起步"，所以队伍是沿路线拉开的一列，不是挤在一坨。
+        TArray<TSubclassOf<AEnemyCharacter>> Order;
+        for (int32 i = 0; i < Roster.Scout;   ++i) Order.Add(AMJEnemy_Scout::StaticClass());
+        for (int32 i = 0; i < Roster.Basic;   ++i) Order.Add(AMJEnemy_Basic::StaticClass());
+        for (int32 i = 0; i < Roster.Ranged;  ++i) Order.Add(AMJEnemy_Ranged::StaticClass());
+        for (int32 i = 0; i < Roster.Support; ++i) Order.Add(AMJEnemy_Support::StaticClass());
+
+        int32 SpawnedInSquad = 0;
+        for (int32 Slot = 0; Slot < Order.Num(); ++Slot)
+        {
+            if (bDungeon && Spawned >= DungeonEnemyCap) break;
+            // 沿路线错开：把队员按比例摊到路线上（不是按"点序号"硬取整，
+            // 那样路点少时会两人同点）。同一段上再按排位做横向错开，避免胶囊重叠。
+            const float Fraction = (Order.Num() > 1) ? (float)Slot / (float)Order.Num() : 0.f;
+            const int32 StartIndex = FMath::Clamp(FMath::FloorToInt(Fraction * Points.Num()), 0, Points.Num() - 1);
+            const float LateralOffset = ((Slot % 3) - 1) * 80.f;   // -80 / 0 / +80
+            if (SpawnOnRoute(Level, Order[Slot], Points, StartIndex, LateralOffset))
+            {
+                ++Spawned;
+                ++SpawnedInSquad;
+            }
+        }
+        ++SquadCount;
+        ++RouteIndex;
+
+        // 强力型单独刷（不进队）：每 HeavyEveryNRoutes 条路线，在该路线中点放一只
+        if (RouteIndex % HeavyEveryNRoutes == 0 && !(bDungeon && Spawned >= DungeonEnemyCap))
+        {
+            if (SpawnOnRoute(Level, AMJEnemy_Heavy::StaticClass(), Points, Points.Num() / 2, 0.f))
+            {
+                ++Spawned;
+            }
+        }
+
+        UE_LOG(LogTemp, Display, TEXT("[Squad] %s：%s 强%d → 侦察%d 基础%d 远程%d 支援%d，实际刷出 %d 只"),
+            *Level->GetName(), *RouteName.ToString(), Strength,
+            Roster.Scout, Roster.Basic, Roster.Ranged, Roster.Support, SpawnedInSquad);
+    }
+
+    UE_LOG(LogTemp, Display, TEXT("[Squad] %s 汇总：%d 条路线 → %d 支队伍，共 %d 只（地下=%d 上限=%d）"),
+        *Level->GetName(), RouteIndex, SquadCount, Spawned, bDungeon ? 1 : 0, DungeonEnemyCap);
+
+    return Spawned;
+}

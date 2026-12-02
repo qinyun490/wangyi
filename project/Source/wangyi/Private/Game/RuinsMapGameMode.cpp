@@ -8,6 +8,7 @@
 #include "InputCoreTypes.h"
 #include "UObject/ConstructorHelpers.h"
 #include "AI/RuinsPatrolGuard.h"
+#include "AI/RuinsSquadBuilder.h"
 #include "Characters/MJEnemy_Basic.h"
 #include "Characters/MJEnemy_Ranged.h"
 #include "Characters/MJEnemy_Support.h"
@@ -56,6 +57,18 @@ void ARuinsMapGameMode::Tick(float DeltaSeconds)
     if (PatrolLevelCheck <= 0.f)
     {
         PatrolLevelCheck = 1.f;
+        // 诊断（2026-12-02 加）：只在"还没刷过任何一层"时每秒打一次，用来量清卡在哪一步——
+        // 是流送层没到、还是可见性没置、还是名字没匹配上。刷过之后就不再刷屏。
+        if (PopulatedPatrolLevels.Num() == 0)
+        {
+            int32 VisibleCount = 0;
+            for (const ULevelStreaming* S : GetWorld()->GetStreamingLevels())
+            {
+                if (S && S->IsLevelVisible()) ++VisibleCount;
+            }
+            UE_LOG(LogTemp, Display, TEXT("[Squad] 流送层检查：请求=%d 可见=%d（尚未刷过任何层）"),
+                GetWorld()->GetStreamingLevels().Num(), VisibleCount);
+        }
         for (const ULevelStreaming* Stream : GetWorld()->GetStreamingLevels())
         {
             if (!Stream || !Stream->IsLevelVisible()) continue;
@@ -66,7 +79,11 @@ void ARuinsMapGameMode::Tick(float DeltaSeconds)
             if (bDungeon || Name.EndsWith(TEXT("L_Surface")))
             {
                 PopulatedPatrolLevels.Add(Level);
-                ARuinsPatrolGuard::Populate(Level, bDungeon ? UndergroundGuard : SurfaceGuard);
+                // 2026-12-02：从"刷单体守卫"改成"刷有编制的队伍"——
+                // 所有怪只用五种类型、寻路复用守卫那套路点；地下层由 SpawnSquadsForLevel 封顶。
+                // （原来的 ARuinsPatrolGuard::Populate + SurfaceGuard/UndergroundGuard 保留但不再使用，
+                //   守卫类与 5 个 BP_* 资产按需求方口径留着，不删。）
+                FRuinsSquadBuilder::SpawnSquadsForLevel(Level, bDungeon);
             }
         }
     }

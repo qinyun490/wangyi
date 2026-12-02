@@ -18,8 +18,8 @@ public:
     static void Populate(ULevel* Level, TSubclassOf<ARuinsPatrolGuard> GuardClass);
     virtual void Tick(float DeltaSeconds) override;
     virtual void BeginPlay() override;
-    ARuinsPatrolPoint* GetPatrolTarget() const;
-    void AdvancePatrolTarget();
+    // 注意：GetPatrolTarget / AdvancePatrolTarget 已上提到 AEnemyCharacter（2026-12-02），
+    // 本类不再自己声明，直接用基类那份——这样 5 种怪和守卫走的是同一套寻路。
 
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Patrol") TObjectPtr<UBehaviorTree> PatrolTree;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Patrol") TObjectPtr<USkeletalMesh> MonsterMesh;
@@ -51,9 +51,8 @@ public:
     bool ComputeDetourPoint(const FVector& Target, FVector& OutPoint) const;
 
 private:
-    UPROPERTY() TArray<TObjectPtr<ARuinsPatrolPoint>> Points;
-    int32 NextPoint = 0;
-    int32 Direction = 1;
+    // 巡逻点与进度（Points/NextPoint/Direction）已上提到 AEnemyCharacter（2026-12-02），
+    // 本类不再自己持有一份：5 种怪与守卫共用同一套路点寻路，避免两套实现漂移。
 
     // 当前跑的是不是战斗树
     bool bCombatTreeActive = false;
