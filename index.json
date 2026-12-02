@@ -707,6 +707,24 @@
                                "checkTarget":  "project/Source/wangyi/Private/AI/RuinsSquadDirector.cpp",
                                "symbol":  "bInCombat",
                                "status":  "ok"
+                           },
+                           {
+                               "id":  "SQUAD-11",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.12",
+                               "designPoint":  "编队构型回归测试：各型数量落在区间内、上限常量为 30/12",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/Tests/SquadCompositionTests.cpp",
+                               "symbol":  "Wangyi.AI.SquadComposition",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "SQUAD-12",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.12",
+                               "designPoint":  "编队状态自测命令：一行看全上限/存活/在战/横穿/队头到出口",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/AI/RuinsSquadDirector.cpp",
+                               "symbol":  "Ruins.SquadStatus",
+                               "status":  "ok"
                            }
                        ],
     "openQuestions":  [

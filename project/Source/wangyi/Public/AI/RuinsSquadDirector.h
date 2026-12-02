@@ -35,6 +35,9 @@ public:
     /** 由 GameMode 在子关卡可见后调用：登记该层的路线，并立刻按上限刷满 */
     void RegisterLevel(ULevel* Level, bool bDungeon);
 
+    /** 把当前编队状态打到日志（控制台命令 Ruins.SquadStatus 用；也可在蓝图里调） */
+    void DumpStatus() const;
+
     virtual void Tick(float DeltaSeconds) override;
 
     // 补刷检查间隔（秒）

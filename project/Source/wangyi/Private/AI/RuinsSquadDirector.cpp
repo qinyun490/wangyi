@@ -7,6 +7,7 @@
 #include "AI/RuinsSquadBuilder.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"   // TActorIterator（控制台命令里找调度器）
 
 ARuinsSquadDirector::ARuinsSquadDirector()
 {
@@ -226,3 +227,48 @@ void ARuinsSquadDirector::Tick(float DeltaSeconds)
             Exited, Spawned, CountAlive(false), SurfaceCap, CountAlive(true), DungeonCap, CombatSquads);
     }
 }
+
+void ARuinsSquadDirector::DumpStatus() const
+{
+    UE_LOG(LogTemp, Display, TEXT("[Squad] ==== 编队状态：地表 %d/%d、地下 %d/%d，共 %d 支队伍，已登记 %d 层 ===="),
+        CountAlive(false), SurfaceCap, CountAlive(true), DungeonCap, Squads.Num(), Levels.Num());
+
+    for (const FSquad& Squad : Squads)
+    {
+        const AEnemyCharacter* Head = Squad.Members.Num() > 0 ? Squad.Members[0].Get() : nullptr;
+        float DistToExitMeters = -1.f;
+        if (Head && Squad.Points.Num() > 0)
+        {
+            // 队头到"终点"的直线距离（米），用来判断它是不是快走到出口了
+            DistToExitMeters = FVector::Dist(Head->GetActorLocation(), Squad.Points.Last()->GetActorLocation()) / 100.f;
+        }
+        UE_LOG(LogTemp, Display, TEXT("[Squad]   %-28s 成员 %d | %s·%s | 在战 %d | 队头到出口 %.1f m"),
+            *Squad.RouteName.ToString(), Squad.Members.Num(),
+            Squad.bDungeon ? TEXT("地下") : TEXT("地表"),
+            Squad.bTransit ? TEXT("横穿") : TEXT("闭环"),
+            Squad.bInCombat ? 1 : 0,
+            DistToExitMeters);
+    }
+}
+
+#if !UE_BUILD_SHIPPING
+// 自测入口：控制台敲 Ruins.SquadStatus 就能看到当前编队全貌（上限/存活/在战/队头到出口的距离）。
+// 为什么要有：编队系统的关键行为（补刷、横穿离场）都是时间相关的，光看画面很难确认"是不是在按规则跑"。
+static FAutoConsoleCommandWithWorld GSquadStatusCommand(
+    TEXT("Ruins.SquadStatus"),
+    TEXT("打印巡逻编队状态：上限/存活/在战/横穿，以及每支队伍的路线与队头到出口的距离"),
+    FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
+    {
+        if (!World) return;
+        int32 Found = 0;
+        for (TActorIterator<ARuinsSquadDirector> It(World); It; ++It)
+        {
+            It->DumpStatus();
+            ++Found;
+        }
+        if (Found == 0)
+        {
+            UE_LOG(LogTemp, Warning, TEXT("[Squad] 没找到编队调度器：先在遗迹地图里跑起来（L_Ruins_v009）再敲这条命令"));
+        }
+    }));
+#endif
