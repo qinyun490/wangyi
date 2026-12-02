@@ -6,7 +6,7 @@
 #include "BehaviorTree/BTTaskNode.h"
 #include "BTTaskNode_MoveToLast.generated.h"
 
-UCLASS()
+UCLASS(meta=(DisplayName="前往最后目击位置"))
 class WANGYI_API UBTTaskNode_MoveToLast : public UBTTaskNode
 {
 	GENERATED_BODY()

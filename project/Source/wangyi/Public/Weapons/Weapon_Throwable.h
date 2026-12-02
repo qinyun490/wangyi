@@ -8,7 +8,7 @@
 
 class AWeapon_Projectile;
 
-UCLASS()
+UCLASS(meta=(DisplayName="投掷武器"))
 class WANGYI_API AWeapon_Throwable : public AWeapon_Base
 {
 	GENERATED_BODY()
@@ -17,7 +17,7 @@ public:
 	AWeapon_Throwable();
 
 	// 要生成的飞行物类(默认 AWeapon_Projectile,可建蓝图子类做不同手雷)
-	UPROPERTY(EditAnywhere, Category = "Weapon")
+	UPROPERTY(EditAnywhere, Category="武器", meta=(DisplayName="投射物类"))
 	TSubclassOf<AWeapon_Projectile> ProjectileClass;
 
 	virtual void BeginPlay() override;

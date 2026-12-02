@@ -34,7 +34,14 @@ void ARuinsMapCharacter::ToggleStorage()
     // 依赖的都是这个逻辑状态，不是那个面板。真机 PIE 有 viewport 所以看不出来，
     // 但"逻辑状态依赖 UI 能不能建"本身就是错的耦合。
     if(bInventoryOpen){CloseStorage();return;}
+    // 自 main 并入①：大地图开着的时候不叠一层仓库面板（两个都是全屏 + UIOnly 输入，
+    // 同时开会互相抢焦点，关掉其中一个就回不到游戏）。
+    if(IsTacticalMapOpen()) return;
     if(!CanControl()) return;
+    // 自 main 并入②：开面板顺手取消正在进行的用药读条。
+    // 不取消的话，玩家开背包期间那条读条还在跑（移动抑制只在面板关闭后才由
+    // CloseStorage 解开），会和面板的 UIOnly 输入打架。
+    CancelItemUse();
     auto* PC=Cast<APlayerController>(GetController());
     bInventoryOpen=true;
     FireReleased();StopSprint();StopJumping();ConsumeMovementInputVector();
@@ -42,6 +49,21 @@ void ARuinsMapCharacter::ToggleStorage()
     OnInventoryOpened();
     if(!PC) return;
     StorageController=PC;
+    // 自 main 并入③：面板是全屏的，开着的时候把手持物与本角色从渲染里藏掉，
+    // 免得叠一层挡在前面的手臂/武器。关闭时按 HiddenForStorage 原样恢复
+    // （只加不删：原本就在 PC->HiddenActors 里的条目不会被我们移除）。
+    TArray<AActor*> CarriedActors;
+    GetAttachedActors(CarriedActors,true,true);
+    CarriedActors.Add(this);
+    for(AActor* Actor:CarriedActors)
+    {
+        if(IsValid(Actor) && !PC->HiddenActors.Contains(Actor))
+        {
+            PC->HiddenActors.Add(Actor);
+            HiddenForStorage.Add(Actor);
+        }
+    }
+    if(MinimapPanel) MinimapPanel->SetVisibility(EVisibility::Collapsed);
     PC->SetIgnoreMoveInput(true);PC->SetIgnoreLookInput(true);
     // 面板本身仍然必须有 viewport 才能挂；没有就只保留上面那套逻辑状态与输入抑制
     auto* View=GetWorld()->GetGameViewport();
@@ -62,12 +84,17 @@ void ARuinsMapCharacter::CloseStorage()
         if(auto* View=GetWorld()->GetGameViewport())View->RemoveViewportWidgetContent(StoragePanel.ToSharedRef());
     }
     SearchedChest.Reset();StoragePanel.Reset();bInventoryOpen=false;
+    // 自 main 并入：面板关掉时把小地图与"为面板藏起来的演员"恢复回去
+    // （顺序与 main 一致：先恢复小地图，再解输入抑制，最后清列表）。
+    if(MinimapPanel) MinimapPanel->SetVisibility(EVisibility::HitTestInvisible);
     if(auto* PC=StorageController.Get())
     {
+        for(const auto& Actor:HiddenForStorage)
+            if(Actor.IsValid())PC->HiddenActors.Remove(Actor.Get());
         PC->SetIgnoreMoveInput(false);PC->SetIgnoreLookInput(false);
         PC->SetInputMode(FInputModeGameOnly());PC->bShowMouseCursor=false;
     }
-    StorageController.Reset();OnInventoryClosed();
+    HiddenForStorage.Reset();StorageController.Reset();OnInventoryClosed();
 }
 
 bool ARuinsMapCharacter::CanUseLoot(UInventoryComponent* Container)const

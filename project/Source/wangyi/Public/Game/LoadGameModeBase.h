@@ -7,7 +7,7 @@
 #include "HAL/PlatformProcess.h"
 #include "LoadGameModeBase.generated.h"
 
-UCLASS()
+UCLASS(meta=(DisplayName="大厅游戏模式"))
 class WANGYI_API ALoadGameModeBase : public AMatchGameMode
 {
 	GENERATED_BODY()

@@ -17,6 +17,8 @@
 #include "Characters/MJEnemy_Heavy.h"
 #include "Engine/Level.h"
 #include "Engine/LevelStreaming.h"
+#include "AI/RuinsPatrolPoint.h"
+#include "Gameplay/RuinsRitual.h"
 
 ARuinsMapGameMode::ARuinsMapGameMode()
 {
@@ -24,8 +26,16 @@ ARuinsMapGameMode::ARuinsMapGameMode()
     // 路径写死且一定会用到 → 引用期加载；蓝图不在时只是留空，不会崩。
     static ConstructorHelpers::FClassFinder<ARuinsPatrolGuard> M01(TEXT("/Game/AI/BP_MossGuard"));
     static ConstructorHelpers::FClassFinder<ARuinsPatrolGuard> M02(TEXT("/Game/AI/BP_TombGuard"));
+    // 首领三型（自 main 并入，中文路径照抄；与上面的英文路径并存，两套资产都在）
+    static ConstructorHelpers::FClassFinder<ARuinsPatrolGuard> Sun(TEXT("/Game/怪物/区域首领/日轮圣卫/BP_日轮圣卫"));
+    static ConstructorHelpers::FClassFinder<ARuinsPatrolGuard> Vault(TEXT("/Game/怪物/区域首领/深庭典狱长/BP_深庭典狱长"));
+    static ConstructorHelpers::FClassFinder<ARuinsPatrolGuard> King(TEXT("/Game/怪物/隐藏首领/无冕之王/BP_无冕之王"));
+    SentinelClass=Sun.Class;
+    WardenClass=Vault.Class;
+    KingClass=King.Class;
     SurfaceGuard = M01.Class;
     UndergroundGuard = M02.Class;
+    MaxAliveEnemies = 32;
     DefaultPawnClass = ARuinsMapCharacter::StaticClass();
     HUDClass = ARuinsMapHUD::StaticClass();
 
@@ -55,7 +65,7 @@ void ARuinsMapGameMode::Tick(float DeltaSeconds)
     // 每 1 秒看一眼：地表/地下子关卡一加载出来，就按巡逻路点把守卫刷进去。
     // 守卫是"加载后生成"而不是"预先摆在关卡里"，所以重开/换图不会残留上一局的尸体。
     PatrolLevelCheck -= DeltaSeconds;
-    if (PatrolLevelCheck <= 0.f)
+    if (IsRunning() && PatrolLevelCheck <= 0.f)
     {
         PatrolLevelCheck = 1.f;
         // 诊断（2026-12-02 加）：只在"还没刷过任何一层"时每秒打一次，用来量清卡在哪一步——
@@ -70,14 +80,22 @@ void ARuinsMapGameMode::Tick(float DeltaSeconds)
             UE_LOG(LogTemp, Display, TEXT("[Squad] 流送层检查：请求=%d 可见=%d（尚未刷过任何层）"),
                 GetWorld()->GetStreamingLevels().Num(), VisibleCount);
         }
+        // 首领是否出现：每局只掷一次（自 main 并入）
+        if (!bRolledBosses)
+        {
+            bSpawnSentinel=FMath::FRand()<SentinelChance;
+            bSpawnWarden=FMath::FRand()<WardenChance;
+            bRolledBosses=true;
+        }
         for (const ULevelStreaming* Stream : GetWorld()->GetStreamingLevels())
         {
             if (!Stream || !Stream->IsLevelVisible()) continue;
             ULevel* Level = Stream->GetLoadedLevel();
             if (!Level || PopulatedPatrolLevels.Contains(Level)) continue;
             const FString Name = Stream->GetWorldAssetPackageName();
-            const bool bDungeon = Name.EndsWith(TEXT("L_Underground"));
-            if (bDungeon || Name.EndsWith(TEXT("L_Surface")))
+            // 两套资产并存：main 的中文关卡名与我们的英文关卡名都认
+            const bool bDungeon = Name.EndsWith(TEXT("L_地下")) || Name.EndsWith(TEXT("L_Underground"));
+            if (bDungeon || Name.EndsWith(TEXT("L_地表")) || Name.EndsWith(TEXT("L_Surface")))
             {
                 PopulatedPatrolLevels.Add(Level);
                 // 2026-12-02：从"刷单体守卫"改成"交给编队调度器"——
@@ -93,8 +111,12 @@ void ARuinsMapGameMode::Tick(float DeltaSeconds)
                 {
                     SquadDirector->RegisterLevel(Level, bDungeon);
                 }
+                // 供奉台与区域首领（自 main 并入；刷的是 Warden/Sentinel/King 三型，与编队调度不重叠）
+                UpdateBossRoom(Level, bDungeon);
             }
         }
+        const auto& Streams = GetWorld()->GetStreamingLevels();
+        NextPatrolLevel = Streams.IsEmpty() ? 0 : (NextPatrolLevel+1)%Streams.Num();
     }
     // develop：结算后按 R 立刻重开本局（原对局模式在结算瞬间禁用了 pawn 输入，重启只能由 GameMode 负责）
     if (Result != EExtractionResult::Waiting && !IsRunning())
@@ -107,7 +129,60 @@ void ARuinsMapGameMode::Tick(float DeltaSeconds)
     if (ExtractionResultSeconds >= 3.f)
     {
         bReturningToCamp = true;
-        UGameplayStatics::OpenLevel(this,TEXT("/Game/Quests/L_QuestHub"));
+        UGameplayStatics::OpenLevel(this,TEXT("/Game/地图/营地/L_营地"));
     }
+}
 
+void ARuinsMapGameMode::UpdateBossRoom(ULevel* Level,bool Dungeon)
+{
+    const FName Route=Dungeon?TEXT("U04"):TEXT("D02");
+    TArray<ARuinsPatrolPoint*> Points;
+    TSet<FString> Occupied;
+    ARuinsCoreAltar* Altar=nullptr;
+    AActor* Landmark=nullptr;
+    const FName LandmarkTag=Dungeon?TEXT("Source_R09_Detailed_BossAltar"):TEXT("Source_R02_Detailed_SunAltar");
+    for(AActor* A:Level->Actors)
+    {
+        if(!IsValid(A) || A->IsActorBeingDestroyed())continue;
+        if(A->ActorHasTag(LandmarkTag))Landmark=A;
+        if(auto* P=Cast<ARuinsPatrolPoint>(A); P && P->Route==Route)Points.Add(P);
+        else if(auto* G=Cast<ARuinsPatrolGuard>(A))Occupied.Add(G->SpawnSlot);
+        else if(auto* Existing=Cast<ARuinsCoreAltar>(A); Existing && Existing->IsDungeon()==Dungeon)Altar=Existing;
+    }
+    if(Points.Num()<2)return;
+    Points.Sort([](const ARuinsPatrolPoint& A,const ARuinsPatrolPoint& B){return A.Order<B.Order;});
+    if(!Altar)
+    {
+        FActorSpawnParameters Params;
+        Params.OverrideLevel=Level;
+        FVector Base=Points[0]->GetActorLocation();
+        if(Landmark)
+        {
+            FVector Center,Extent;
+            Landmark->GetActorBounds(false,Center,Extent);
+            const FVector TowardRoute=(Base-Center).GetSafeNormal2D();
+            Base=Center+TowardRoute*(FMath::Max(Extent.X,Extent.Y)+65);
+            Base.Z=Center.Z-Extent.Z;
+            FHitResult Floor;
+            FCollisionQueryParams Query(SCENE_QUERY_STAT(RitualFloor),true,Landmark);
+            if(GetWorld()->LineTraceSingleByChannel(Floor,Base+FVector(0,0,100),Base-FVector(0,0,120),ECC_WorldStatic,Query))
+                Base.Z=Floor.ImpactPoint.Z;
+        }
+        Altar=GetWorld()->SpawnActor<ARuinsCoreAltar>(ARuinsCoreAltar::StaticClass(),
+            Base+FVector(0,0,18),FRotator::ZeroRotator,Params);
+        if(Altar)Altar->Configure(Dungeon,IsAltarLit(Dungeon));
+    }
+    auto Spawn=[&](TSubclassOf<ARuinsPatrolGuard> Class,const FString& Slot,int32 Start)
+    {
+        if(!Class || Occupied.Contains(Slot) || GetWorld()->GetSubsystem<URuinsEncounterState>()->DefeatedSlots.Contains(Slot))return;
+        for(int32 I=0;I<Points.Num();++I)
+        {
+            const int32 Index=(Start+I)%Points.Num();
+            if(auto* Player=GetRunPlayer(); Player && Player->GetDistanceTo(Points[Index])<600)continue;
+            if(ARuinsPatrolGuard::SpawnOnRoute(Level,Class,Points,Index,Slot))break;
+        }
+    };
+    if(Dungeon && bSpawnWarden)Spawn(WardenClass,TEXT("Boss/Warden"),1);
+    if(!Dungeon && bSpawnSentinel)Spawn(SentinelClass,TEXT("Boss/Sentinel"),1);
+    if(!Dungeon && bSunLit && bVaultLit)Spawn(KingClass,TEXT("Boss/King"),Points.Num()/2);
 }

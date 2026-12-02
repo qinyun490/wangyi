@@ -1,0 +1,31 @@
+// 系统：角色 / 职责：探索者移动与跳跃动画配置（给静态网格体角色配动作） / 信号：无 / 方法：UExplorerLocomotion::ConfigureBody / 依赖：UActorComponent, UAnimSequence
+#pragma once
+
+#include "Components/ActorComponent.h"
+#include "ExplorerLocomotion.generated.h"
+
+class ACharacter;
+class UAnimSequence;
+
+UCLASS(meta=(DisplayName="探索者移动动画"))
+class WANGYI_API UExplorerLocomotion : public UActorComponent
+{
+    GENERATED_BODY()
+public:
+    UExplorerLocomotion();
+    static void ConfigureBody(ACharacter& Character, bool bFirstPerson);
+protected:
+    virtual void BeginPlay() override;
+    virtual void TickComponent(float Delta, ELevelTick Tick, FActorComponentTickFunction* TickFunction) override;
+private:
+    UPROPERTY() TObjectPtr<UAnimSequence> Idle;
+    UPROPERTY() TObjectPtr<UAnimSequence> Walk;
+    UPROPERTY() TObjectPtr<UAnimSequence> Run;
+    UPROPERTY() TObjectPtr<UAnimSequence> Rise;
+    UPROPERTY() TObjectPtr<UAnimSequence> Fall;
+    UPROPERTY() TObjectPtr<UAnimSequence> Land;
+    UPROPERTY(Transient) TObjectPtr<UAnimSequence> Current;
+    float LandingRemaining = 0.f;
+    bool bWasAirborne = false;
+    void UpdatePose(float Delta);
+};

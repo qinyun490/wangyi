@@ -1,4 +1,9 @@
 #include "Characters/RuinsMapCharacter.h"
+#include "Characters/ExplorerLocomotion.h"
+#include "Abilities/RuinsAttributes.h"
+#include "Abilities/RuinsItemEffects.h"
+#include "Abilities/RuinsUseItemAbility.h"
+#include "Gameplay/RuinsRitual.h"
 #include "Kismet/GameplayStatics.h"
 #include "Quests/RuinsQuests.h"
 #include "Engine/GameInstance.h"
@@ -14,6 +19,7 @@
 #include "Components/InputComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 #include "Engine/StaticMeshActor.h"
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -35,6 +41,11 @@ ARuinsMapCharacter::ARuinsMapCharacter()
 
     // main：默认武器蓝图（营地枢纽那条线里配的 BP_ExplorerSidearm，不在时只留空不崩）
     static ConstructorHelpers::FClassFinder<AWeapon_Base> Sidearm(TEXT("/Game/Quests/BP_ExplorerSidearm"));
+    // main：战术地图底图（地表/地下各一张，中文路径照抄；查不到就留空，UI 会退回手绘网格）
+    static ConstructorHelpers::FObjectFinder<UTexture2D> Surface(TEXT("/Game/界面/地图/T_地表测绘.T_地表测绘"));
+    static ConstructorHelpers::FObjectFinder<UTexture2D> Dungeon(TEXT("/Game/界面/地图/T_地下测绘.T_地下测绘"));
+    SurfaceChart=Surface.Object;
+    DungeonChart=Dungeon.Object;
     WeaponClass=Sidearm.Class;
 
     GetCapsuleComponent()->InitCapsuleSize(34.f, 88.f);
@@ -43,20 +54,8 @@ ARuinsMapCharacter::ARuinsMapCharacter()
     CameraBoom->TargetArmLength = 300.f;
     CameraBoom->SocketOffset = FVector(0.f, 45.f, 55.f);
 
-    ExplorerBody = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ExplorerBody"));
-    ExplorerBody->SetupAttachment(GetRootComponent());
-    ExplorerBody->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    ExplorerBody->SetRelativeLocation(FVector(0.f, 0.f, -15.f));
-    ExplorerBody->SetRelativeScale3D(FVector(.4f, .4f, 1.2f));
-    ExplorerHead = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ExplorerHead"));
-    ExplorerHead->SetupAttachment(GetRootComponent());
-    ExplorerHead->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    ExplorerHead->SetRelativeLocation(FVector(0.f, 0.f, 64.f));
-    ExplorerHead->SetRelativeScale3D(FVector(.3f));
-    static ConstructorHelpers::FObjectFinder<UStaticMesh> BodyMesh(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
-    static ConstructorHelpers::FObjectFinder<UStaticMesh> HeadMesh(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
-    if (BodyMesh.Succeeded()) ExplorerBody->SetStaticMesh(BodyMesh.Object);
-    if (HeadMesh.Succeeded()) ExplorerHead->SetStaticMesh(HeadMesh.Object);
+    UExplorerLocomotion::ConfigureBody(*this, false);
+    CreateDefaultSubobject<UExplorerLocomotion>(TEXT("ExplorerLocomotion"));
 }
 
 void ARuinsMapCharacter::SetupPlayerInputComponent(UInputComponent* Input)
@@ -78,6 +77,7 @@ void ARuinsMapCharacter::SetupPlayerInputComponent(UInputComponent* Input)
     Input->BindKey(EKeys::SpaceBar, IE_Released, this, &ARuinsMapCharacter::MapStopJump);
     Input->BindKey(EKeys::E, IE_Pressed, this, &ARuinsMapCharacter::MapInteract);
     Input->BindKey(EKeys::Tab, IE_Pressed, this, &ARuinsMapCharacter::ToggleStorage);
+    Input->BindKey(EKeys::M, IE_Pressed, this, &ARuinsMapCharacter::ToggleTacticalMap);
     Input->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &ARuinsMapCharacter::MapFire);
     Input->BindKey(EKeys::LeftMouseButton, IE_Released, this, &ARuinsMapCharacter::MapStopFire);
     Input->BindKey(EKeys::R, IE_Pressed, this, &ARuinsMapCharacter::MapReload);
@@ -110,6 +110,11 @@ void ARuinsMapCharacter::SetupPlayerInputComponent(UInputComponent* Input)
 
 bool ARuinsMapCharacter::CanControl() const
 {
+    return !IsTacticalMapOpen() && CanExplore();
+}
+
+bool ARuinsMapCharacter::CanExplore() const
+{
     if (!IsLocallyControlled() || Health <= 0.f) return false;
     const ASurvivalGameMode* Mode = GetWorld()->GetAuthGameMode<ASurvivalGameMode>();
     return !Mode || Mode->IsRunning() || Mode->Result == EExtractionResult::Waiting;
@@ -123,16 +128,12 @@ void ARuinsMapCharacter::Tick(float DeltaSeconds)
         NoticeRemaining -= DeltaSeconds;
         if (NoticeRemaining <= 0.f) Notice.Empty();
     }
-    if(!PendingMedical.IsNone()){
-        if(!CanControl() || bInventoryOpen || GetVelocity().SizeSquared()>100)PendingMedical=NAME_None;
-        else if(GetWorld()->GetTimeSeconds()>=HealAt){
-            if(Health<MaxHealth && InventoryComponent->ConsumeOne(PendingMedical)){
-                Health=FMath::Min(MaxHealth,Health+(PendingMedical=="FieldKit"?55.f:20.f));RefreshHUD();
-            }
-            PendingMedical=NAME_None;
-        }
-    }
-    if (!CanControl()) { if(StoragePanel) CloseStorage(); InteractionPrompt.Empty(); return; }
+    if (UseAbility.IsValid() && (!CanControl() || bInventoryOpen || GetVelocity().SizeSquared() > 100.f))
+        CancelItemUse();
+    if (!CanExplore()) { if(StoragePanel) CloseStorage(); RemoveMapWidgets(); InteractionPrompt.Empty(); return; }
+    LastMapUnderground=IsOnUndergroundMap();
+    if (!MinimapPanel) AttachMinimap();
+    if (IsTacticalMapOpen()) return;
     if (APlayerController* PC = Cast<APlayerController>(GetController()))
     {
         if (!bInventoryOpen && !PC->IsMoveInputIgnored())
@@ -144,9 +145,11 @@ void ARuinsMapCharacter::Tick(float DeltaSeconds)
             const FRotator Yaw(0.f, PC->GetControlRotation().Yaw, 0.f);
             AddMovementInput(FRotationMatrix(Yaw).GetUnitAxis(EAxis::X), Axis.Y);
             AddMovementInput(FRotationMatrix(Yaw).GetUnitAxis(EAxis::Y), Axis.X);
-            const bool Sprint=PC->IsInputKeyDown(EKeys::LeftShift) && !Axis.IsNearlyZero() && Stamina>0.f;
-            bool Heavy=false;for(const auto& Slot:InventoryComponent->Slots)Heavy|=Slot.Item.ItemID=="WardenPlate";
-            Stamina=FMath::Clamp(Stamina+DeltaSeconds*(Sprint?-14.f:(PC->IsInputKeyDown(EKeys::LeftShift)?0.f:(Heavy?6.f:10.f))),0.f,100.f);
+            const bool Sprint=PC->IsInputKeyDown(EKeys::LeftShift) && !Axis.IsNearlyZero() && GetVitals()->GetStamina()>0.f;
+            const float Rate = Sprint ? -14.f : (PC->IsInputKeyDown(EKeys::LeftShift) ? 0.f : GetVitals()->GetStaminaRegen());
+            const float Current = GetVitals()->GetStamina();
+            if (HasAuthority() && ((Rate < 0.f && Current > 0.f) || (Rate > 0.f && Current < 100.f)))
+                GetAbilitySystemComponent()->ApplyModToAttribute(URuinsAttributes::GetStaminaAttribute(), EGameplayModOp::Additive, Rate * DeltaSeconds);
             GetCharacterMovement()->MaxWalkSpeed=Sprint?SprintSpeed:WalkSpeed;
         }
     }
@@ -165,33 +168,95 @@ void ARuinsMapCharacter::MouseYaw(float Value) { if (CanControl() && !bInventory
 void ARuinsMapCharacter::MousePitch(float Value) { if (CanControl() && !bInventoryOpen) AddControllerPitchInput(Value * MouseSensitivity); }
 void ARuinsMapCharacter::MapJump() { if (CanControl() && !bInventoryOpen) Jump(); }
 void ARuinsMapCharacter::MapStopJump() { StopJumping(); }
-float ARuinsMapCharacter::TakeDamage(float Damage,const FDamageEvent& Event,AController* InstigatorController,AActor* Causer)
+void ARuinsMapCharacter::PostInitializeComponents()
 {
-    if(InventoryComponent)
-        for(const auto& S:InventoryComponent->Slots)
-            if(!S.Item.IsEmpty())
-                if(const auto* D=InventoryComponent->GetDefinition(S.Item.ItemID)) Damage*=D->DamageTakenScale;
-    return Super::TakeDamage(Damage,Event,InstigatorController,Causer);
-}
-void ARuinsMapCharacter::Bandage(){BeginMedicine("FieldWrap",2.f);}
-void ARuinsMapCharacter::FirstAid(){BeginMedicine("FieldKit",4.f);}
-void ARuinsMapCharacter::BeginMedicine(FName ID,float Seconds){
-    if(!CanControl() || bInventoryOpen || Health>=MaxHealth)return;
-    if(!InventoryComponent->GetGridItems().ContainsByPredicate([ID](const auto& I){return I.ItemID==ID;})){ShowNotice(TEXT("背包中没有该药品"));return;}
-    PendingMedical=ID;HealAt=GetWorld()->GetTimeSeconds()+Seconds;ShowNotice(TEXT("正在治疗，移动会中断"));
-}
-void ARuinsMapCharacter::Tonic(){
-    if(CanControl() && !bInventoryOpen && Stamina<100 && InventoryComponent->ConsumeOne("FocusTonic")){
-        Stamina=FMath::Min(100.f,Stamina+35.f);ShowNotice(TEXT("体力已恢复"));
+    Super::PostInitializeComponents();
+    if (HasAuthority() && GetWorld()->IsGameWorld())
+    {
+        UseAbility = GetAbilitySystemComponent()->GiveAbility(FGameplayAbilitySpec(URuinsUseItemAbility::StaticClass()));
+        InventoryComponent->OnInventoryChanged.AddDynamic(this, &ARuinsMapCharacter::RefreshArmorEffects);
+        RefreshArmorEffects();
     }
 }
+
+float ARuinsMapCharacter::GetStaminaFraction() const { return GetVitals()->GetStamina() / 100.f; }
+
+void ARuinsMapCharacter::RefreshArmorEffects()
+{
+    auto* ASC = GetAbilitySystemComponent();
+    for (auto It = EquippedEffects.CreateIterator(); It; ++It)
+    {
+        const int32 Slot = It.Key();
+        if (!InventoryComponent->Slots.IsValidIndex(Slot) || InventoryComponent->Slots[Slot].Item.ItemID != It.Value().ItemID)
+        {
+            ASC->RemoveActiveGameplayEffect(It.Value().Handle);
+            It.RemoveCurrent();
+        }
+    }
+    for (int32 Slot = 0; Slot < InventoryComponent->Slots.Num(); ++Slot)
+    {
+        const auto& Item = InventoryComponent->Slots[Slot].Item;
+        if (Item.IsEmpty() || EquippedEffects.Contains(Slot)) continue;
+        const auto* Def = InventoryComponent->GetDefinition(Item.ItemID);
+        if (!Def || Def->Type != EItemType::Equipment) continue;
+        if (Def->DamageTakenScale == 1.f && Def->StaminaRegenBonus == 0.f) continue;
+        const auto Handle = URuinsArmorEffect::Equip(*ASC, Def->DamageTakenScale, Def->StaminaRegenBonus);
+        if (Handle.IsValid()) EquippedEffects.Add(Slot, {Item.ItemID, Handle});
+    }
+}
+
+bool ARuinsMapCharacter::CanUseStack(int32 UID, FInventoryItem& Stack) const
+{
+    if (!HasAuthority() || !CanControl() || !InventoryComponent->FindItem(UID, Stack)
+        || Stack.Container != EContainerType::Grid || Stack.StackCount < 1) return false;
+    const auto* Def = InventoryComponent->GetDefinition(Stack.ItemID);
+    if (!Def || (Def->UseSeconds > 0.f && GetVelocity().SizeSquared() > 100.f)) return false;
+    return (Def->HealAmount > 0.f && Health < MaxHealth) || (Def->StaminaAmount > 0.f && GetVitals()->GetStamina() < 100.f);
+}
+
+bool ARuinsMapCharacter::UseInventoryStack(int32 UID)
+{
+    auto* ASC = GetAbilitySystemComponent();
+    const auto* Spec = ASC->FindAbilitySpecFromHandle(UseAbility);
+    FInventoryItem Stack;
+    if (!Spec || Spec->IsActive() || !CanUseStack(UID, Stack)) return false;
+    if (bInventoryOpen) CloseStorage();
+    TGuardValue<int32> Request(RequestedStackUID, UID);
+    return ASC->TryActivateAbility(UseAbility);
+}
+
+void ARuinsMapCharacter::UseFirstStack(FName ID)
+{
+    if (!CanControl() || bInventoryOpen) return;
+    for (const auto& Item : InventoryComponent->GetGridItems())
+    {
+        if (Item.ItemID != ID) continue;
+        if (!UseInventoryStack(Item.UID)) ShowNotice(TEXT("当前无法使用该物品"));
+        return;
+    }
+    ShowNotice(TEXT("背包中没有该物品"));
+}
+void ARuinsMapCharacter::CancelItemUse()
+{
+    auto* ASC = GetAbilitySystemComponent();
+    const auto* Spec = ASC->FindAbilitySpecFromHandle(UseAbility);
+    if (Spec && Spec->IsActive())
+    {
+        ASC->CancelAbilityHandle(UseAbility);
+        ShowNotice(TEXT("使用已中断"));
+    }
+}
+
+void ARuinsMapCharacter::Bandage(){ UseFirstStack("FieldWrap"); }
+void ARuinsMapCharacter::FirstAid(){ UseFirstStack("FieldKit"); }
+void ARuinsMapCharacter::Tonic(){ UseFirstStack("FocusTonic"); }
 void ARuinsMapCharacter::MapFire()
 {
     if(!CanControl() || bInventoryOpen)return;
+    CancelItemUse();
     for(const auto& S:InventoryComponent->Slots)
     {
         const FName ID=S.Item.ItemID;
-        PendingMedical=NAME_None;
         if(ID=="ScoutBow" || ID=="LanternCaster"){
             float Now=GetWorld()->GetTimeSeconds();if(Now<ShotReady)return;
             if(!InventoryComponent->ConsumeOne(ID=="ScoutBow"?FName("StoneBolt"):FName("GlowRound"))){ShowNotice(TEXT("背包弹药不足"));return;}
@@ -227,14 +292,23 @@ void ARuinsMapCharacter::MapAimStop() { AimReleased(); }
 void ARuinsMapCharacter::EndPlay(const EEndPlayReason::Type Reason)
 {
     CloseStorage();
+    RemoveMapWidgets();
+    CancelItemUse();
     if(IsValid(Blade))Blade->Destroy();
     Super::EndPlay(Reason);
+}
+
+void ARuinsMapCharacter::UnPossessed()
+{
+    CloseStorage();
+    RemoveMapWidgets();
+    Super::UnPossessed();
 }
 
 void ARuinsMapCharacter::ShowNotice(const FString& Text) { Notice = Text; NoticeRemaining = 3.5f; }
 void ARuinsMapCharacter::GrantKey(FName KeyId)
 {
-    if (!KeyId.IsNone()) { Keys.Add(KeyId); ShowNotice(TEXT("Key acquired: ") + KeyId.ToString()); }
+    if (!KeyId.IsNone()) { Keys.Add(KeyId); ShowNotice(TEXT("已获得钥匙 · ") + KeyId.ToString()); }
 }
 bool ARuinsMapCharacter::HasKey(FName KeyId) const { return !KeyId.IsNone() && Keys.Contains(KeyId); }
 
@@ -256,19 +330,20 @@ void ARuinsMapCharacter::RefreshInteraction()
             Distance = Door->InteractionDistance(this);
             Radius = Door->InteractionRadius;
             TargetLocation = Door->GetInteractionLocation();
-            Prompt = Door->bLocked ? (HasKey(Door->KeyId) ? TEXT("E  Unlock and open") : TEXT("Locked - find key: ") + Door->KeyId.ToString())
-                                  : (Door->bOpen ? TEXT("E  Close door") : TEXT("E  Open door"));
+            Prompt = Door->bLocked ? (HasKey(Door->KeyId) ? TEXT("E  解锁并开门") : TEXT("已上锁 · 需要钥匙 ") + Door->KeyId.ToString())
+                                  : (Door->bOpen ? TEXT("E  关门") : TEXT("E  开门"));
         }
         else if (const AExtractionChest* Chest = Cast<AExtractionChest>(Candidate))
         {
 
-            Prompt = Chest->bLocked ? TEXT("Chest locked - open its linked chest") : TEXT("E  Search chest");
+            Prompt = Chest->bLocked ? TEXT("已上锁 · 先搜索关联宝箱") : TEXT("E  搜索宝箱");
         }
         else if(auto* Ground=Cast<ARaidGroundLoot>(Candidate)){
             if(!Ground->Reachable(this))continue;
             Radius=GetDefault<URaidLootSettings>()->SearchRadius;TargetLocation=Ground->GetActorLocation();Prompt=TEXT("E  拾取");
         }
-        else if (Candidate->IsA<AExtractionGold>()) Prompt = TEXT("E  Collect gold");
+        else if (auto* Altar=Cast<ARuinsCoreAltar>(Candidate)){Radius=220;Prompt=Altar->Prompt();}
+        else if (Candidate->IsA<AExtractionGold>()) Prompt = TEXT("E  拾取金币");
         else continue;
         if (Distance > Radius || Distance >= BestScore) continue;
 
@@ -308,24 +383,27 @@ void ARuinsMapCharacter::MapInteract()
                 for (TActorIterator<ARuinsMapDoor> It(GetWorld()); It; ++It)
                     if (It->KeyId == Chest->ChainGroup) { GrantKey(Chest->ChainGroup); break; }
         }
-        else ShowNotice(Chest->bLocked ? TEXT("Find the linked chest first") : TEXT("Cannot collect: inventory full or loot unavailable"));
+        else ShowNotice(Chest->bLocked ? TEXT("需要先搜索关联宝箱") : TEXT("无法搜刮 · 请检查背包空间和箱内余量"));
     }
     else if(auto* Ground=Cast<ARaidGroundLoot>(Target)) PickupGround(Ground);
+    else if(auto* Altar=Cast<ARuinsCoreAltar>(Target)) Altar->Offer(this);
     else if (AExtractionGold* Gold = Cast<AExtractionGold>(Target))
     {
         const int32 Amount = Gold->Amount;
-        if (Gold->Collect(this)) ShowNotice(FString::Printf(TEXT("+%d gold"), Amount));
+        if (Gold->Collect(this)) ShowNotice(FString::Printf(TEXT("+%d 金币"), Amount));
     }
     RefreshInteraction();
 }
 
 void ARuinsMapCharacter::BuySpeed()
 {
+    if(!CanControl() || bInventoryOpen)return;
     if (ASurvivalGameMode* Mode = GetWorld()->GetAuthGameMode<ASurvivalGameMode>())
-        ShowNotice(Mode->BuyUpgrade(true) ? TEXT("Speed upgraded") : TEXT("Requires 50 gold at the open extraction point; once per run"));
+        ShowNotice(Mode->BuyUpgrade(true) ? TEXT("移动速度已提升") : TEXT("撤离门开放后可在门边消耗 50 金币升级，每项每局限一次"));
 }
 void ARuinsMapCharacter::BuyHealth()
 {
+    if(!CanControl() || bInventoryOpen)return;
     if (ASurvivalGameMode* Mode = GetWorld()->GetAuthGameMode<ASurvivalGameMode>())
-        ShowNotice(Mode->BuyUpgrade(false) ? TEXT("Health upgraded") : TEXT("Requires 50 gold at the open extraction point; once per run"));
+        ShowNotice(Mode->BuyUpgrade(false) ? TEXT("生命上限已提升") : TEXT("撤离门开放后可在门边消耗 50 金币升级，每项每局限一次"));
 }

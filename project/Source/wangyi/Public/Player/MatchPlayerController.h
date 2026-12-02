@@ -11,15 +11,15 @@ class UInputMappingContext;
 class UPlayerHUDWidget;
 class URoomMenuWidget;
 
-UCLASS()
+UCLASS(meta=(DisplayName="对局玩家控制器"))
 class WANGYI_API AMatchPlayerController : public APlayerController
 {
 	GENERATED_BODY()
 	
-	UPROPERTY(EditAnywhere, Category = "Input")
+	UPROPERTY(EditAnywhere, Category="输入", meta=(DisplayName="默认输入映射"))
 	UInputMappingContext* DefaultMappingContext;
 	
-	UPROPERTY(EditAnywhere, Category = "UI")
+	UPROPERTY(EditAnywhere, Category="界面", meta=(DisplayName="玩家状态界面类"))
 	TSubclassOf<UPlayerHUDWidget> HUDWidgetClass;
 	
 public:
@@ -37,8 +37,8 @@ protected:
 	UPROPERTY()
 	UPlayerHUDWidget* HUDWidget = nullptr;
     UPROPERTY() TObjectPtr<URoomMenuWidget> RoomMenu;
-    UPROPERTY(EditDefaultsOnly, Category = "UI|Rooms") TSubclassOf<URoomMenuWidget> RoomMenuWidgetClass;
-    UPROPERTY(EditDefaultsOnly, Category = "UI|Rooms") bool bShowRoomMenuOnStartup = true;
+    UPROPERTY(EditDefaultsOnly, Category="界面|房间", meta=(DisplayName="房间菜单类")) TSubclassOf<URoomMenuWidget> RoomMenuWidgetClass;
+    UPROPERTY(EditDefaultsOnly, Category="界面|房间", meta=(DisplayName="开局显示房间菜单")) bool bShowRoomMenuOnStartup = true;
 
 protected:
 	virtual void BeginPlay() override;

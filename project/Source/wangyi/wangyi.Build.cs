@@ -8,8 +8,9 @@ public class wangyi : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 	
-		// DeveloperSettings: main 并入的 URaidLootSettings / UCampCommerceSettings 需要（UDeveloperSettings）
-		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "UMG", "AIModule", "GameplayTasks", "NavigationSystem", "AssetRegistry", "DeveloperSettings" });
+		// GAS（2026-12-02 自 main 并入）：药品/装备防护依赖 GameplayAbilities/GameplayTags/GameplayTasks；
+		// AssetRegistry 是我们自己的（运行时查资产），DeveloperSettings 是 RaidLoot/CampCommerce 的设置类需要。
+		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "UMG", "AIModule", "GameplayAbilities", "GameplayTags", "GameplayTasks", "NavigationSystem", "AssetRegistry", "DeveloperSettings" });
 
 		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });
 		if (Target.bBuildEditor)

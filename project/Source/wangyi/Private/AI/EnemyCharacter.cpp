@@ -166,12 +166,14 @@ void AEnemyCharacter::FinishDeath()
         return;
     }
     const float Duration = DeathAnimation->GetPlayLength()/DeathAnimation->RateScale;
+    DeathCleanupDeadline = GetWorld()->GetTimeSeconds() + Duration + 2.f;
     GetWorldTimerManager().SetTimer(DeathFinishTimer, this, &AEnemyCharacter::CheckDeathPlayback, Duration + 1.f/30.f, false);
 }
 
 void AEnemyCharacter::CheckDeathPlayback()
 {
-    if (GetNetMode() == NM_DedicatedServer || GetMesh()->GetPosition() >= DeathAnimation->GetPlayLength()-KINDA_SMALL_NUMBER)
+    if (GetNetMode() == NM_DedicatedServer || GetWorld()->GetTimeSeconds() >= DeathCleanupDeadline
+        || GetMesh()->GetPosition() >= DeathAnimation->GetPlayLength()-KINDA_SMALL_NUMBER)
     {
         Super::FinishDeath();
         return;

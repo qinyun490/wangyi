@@ -7,41 +7,41 @@
 #include "Inventory/ItemTypes.h"
 #include "CampCommerce.generated.h"
 
-USTRUCT()
+USTRUCT(meta=(DisplayName="配方原料"))
 struct FCampIngredient
 {
     GENERATED_BODY()
-    UPROPERTY(EditAnywhere) FName Item;
-    UPROPERTY(EditAnywhere, meta=(ClampMin="1")) int32 Count = 1;
+    UPROPERTY(EditAnywhere, Category="配方原料", meta=(DisplayName="物品标识")) FName Item;
+    UPROPERTY(EditAnywhere, meta=(DisplayName="每次合成用量", ToolTip="每次合成的基础消耗量，会受合成台等级影响。", ClampMin="1"), Category="配方原料") int32 Count = 1;
 };
 
-USTRUCT()
+USTRUCT(meta=(DisplayName="合成配方"))
 struct FCampRecipe
 {
     GENERATED_BODY()
-    UPROPERTY(EditAnywhere) FName Product;
-    UPROPERTY(EditAnywhere, meta=(ClampMin="1")) int32 Yield = 1;
-    UPROPERTY(EditAnywhere, meta=(TitleProperty="Item")) TArray<FCampIngredient> Materials;
+    UPROPERTY(EditAnywhere, Category="合成配方", meta=(DisplayName="产物标识")) FName Product;
+    UPROPERTY(EditAnywhere, meta=(DisplayName="每次产出数量", ClampMin="1"), Category="合成配方") int32 Yield = 1;
+    UPROPERTY(EditAnywhere, meta=(DisplayName="所需原料", TitleProperty="Item"), Category="合成配方") TArray<FCampIngredient> Materials;
 };
 
-USTRUCT()
+USTRUCT(meta=(DisplayName="商店定价"))
 struct FCampPrice
 {
     GENERATED_BODY()
-    UPROPERTY(EditAnywhere) FName Item;
-    UPROPERTY(EditAnywhere) bool bSellOnly=false;
-    UPROPERTY(EditAnywhere, meta=(ClampMin="1")) int32 Buy = 1;
-    UPROPERTY(EditAnywhere, meta=(ClampMin="1")) int32 Sell = 1;
+    UPROPERTY(EditAnywhere, Category="商店定价", meta=(DisplayName="物品标识")) FName Item;
+    UPROPERTY(EditAnywhere, Category="商店定价", meta=(DisplayName="仅向玩家回收", ToolTip="勾选后玩家可向商店出售此物品，但无法从商店购买。")) bool bSellOnly=false;
+    UPROPERTY(EditAnywhere, meta=(DisplayName="玩家购买单价", ToolTip="玩家购买一件物品需要支付的委托币。", ClampMin="1"), Category="商店定价") int32 Buy = 1;
+    UPROPERTY(EditAnywhere, meta=(DisplayName="商店回收单价", ToolTip="商店回收一件物品的基础委托币价格，会受商店等级影响。", ClampMin="1"), Category="商店定价") int32 Sell = 1;
 };
 
 enum class ECampFacility : uint8 { Shop, Craft, Storage };
 
-USTRUCT()
+USTRUCT(meta=(DisplayName="设施升级材料"))
 struct FCampUpgradeCosts
 {
     GENERATED_BODY()
-    UPROPERTY(EditAnywhere,meta=(DisplayName="升至 2 级（物品 ID → 数量）")) TMap<FName,int32> Level2;
-    UPROPERTY(EditAnywhere,meta=(DisplayName="升至 3 级（物品 ID → 数量）")) TMap<FName,int32> Level3;
+    UPROPERTY(EditAnywhere,meta=(DisplayName="升至 2 级（物品 ID → 数量）"), Category="设施升级材料") TMap<FName,int32> Level2;
+    UPROPERTY(EditAnywhere,meta=(DisplayName="升至 3 级（物品 ID → 数量）"), Category="设施升级材料") TMap<FName,int32> Level3;
 };
 
 UCLASS(Config=Game, DefaultConfig, meta=(DisplayName="营地合成与商店"))
@@ -50,8 +50,8 @@ class WANGYI_API UCampCommerceSettings : public UDeveloperSettings
     GENERATED_BODY()
 public:
     virtual FName GetCategoryName() const override { return TEXT("Game"); }
-    UPROPERTY(EditAnywhere,Config,Category="合成台",meta=(TitleProperty="Product")) TArray<FCampRecipe> Recipes;
-    UPROPERTY(EditAnywhere,Config,Category="商店",meta=(TitleProperty="Item")) TArray<FCampPrice> Prices;
+    UPROPERTY(EditAnywhere,Config,Category="合成台",meta=(DisplayName="合成配方列表", TitleProperty="Product")) TArray<FCampRecipe> Recipes;
+    UPROPERTY(EditAnywhere,Config,Category="商店",meta=(DisplayName="商品价格表", TitleProperty="Item")) TArray<FCampPrice> Prices;
     UPROPERTY(EditAnywhere,Config,Category="设施升级",meta=(DisplayName="商店升级材料")) FCampUpgradeCosts ShopCosts;
     UPROPERTY(EditAnywhere,Config,Category="设施升级",meta=(DisplayName="合成台升级材料")) FCampUpgradeCosts CraftCosts;
     UPROPERTY(EditAnywhere,Config,Category="设施升级",meta=(DisplayName="仓库升级材料")) FCampUpgradeCosts StorageCosts;
@@ -63,8 +63,8 @@ public:
     }
 };
 
-UENUM(BlueprintType)
-enum class ECampAction : uint8 { Craft, Buy, Sell };
+UENUM(BlueprintType, meta=(DisplayName="营地交易操作"))
+enum class ECampAction : uint8 { Craft UMETA(DisplayName="合成"), Buy UMETA(DisplayName="购买"), Sell UMETA(DisplayName="出售") };
 struct FCampOrder
 {
     ECampAction Action = ECampAction::Craft;
@@ -80,4 +80,3 @@ struct FCampQuote
     TMap<int32,int32> Consumed;
     TMap<int32,int32> Added;
 };
-

@@ -4,14 +4,18 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
+#include "AbilitySystemInterface.h"
 #include "CombatCharacter.generated.h"
+
+class URuinsAttributes;
+struct FOnAttributeChangeData;
 
 class AWeapon_Base;
 class UAIPerceptionStimuliSourceComponent;
 class AController;
 
 UCLASS()
-class WANGYI_API ACombatCharacter : public ACharacter
+class WANGYI_API ACombatCharacter : public ACharacter, public IAbilitySystemInterface
 {
 	GENERATED_BODY()
 
@@ -38,7 +42,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "value", ReplicatedUsing = OnRep_Health)
 	float Health = 100.0f;
 
-	UPROPERTY(EditAnywhere, Category = "value")
+	UPROPERTY(EditAnywhere, Category = "value", ReplicatedUsing = OnRep_Health)
 	float MaxHealth = 100.0f;
 
  	UPROPERTY()
@@ -50,8 +54,19 @@ public:
 public:
 	ACombatCharacter();
 
+	// ==== 技能系统（GAS，2026-12-02 自 main 并入）====
+	// 生命值本身仍是 Health 这个复制属性（HUD/AI 判定都读它），GAS 只当权威数值源：
+	// 受伤/治疗都走 GameplayEffect 改 Vitals，再由 OnLifeChanged 回写 Health，对外行为不变。
+	UAbilitySystemComponent* GetAbilitySystemComponent() const override { return AbilitySystem; }
+	const URuinsAttributes* GetVitals() const { return Vitals; }
+
+	// 改造生命上限（护甲/装备防护用）：先抬上限再补当前值
+	void ChangeHealthCapacity(float MaxDelta, float HealthDelta);
+
 protected:
 	virtual void BeginPlay() override;
+
+	virtual void PostInitializeComponents() override;
 
 	// 死亡收尾。默认实现就是立即 Destroy()；派生类可覆盖它来延后销毁
 	// （例如 AEnemyCharacter 要等死亡动画播完才销毁）。
@@ -88,6 +103,19 @@ public:
 	void OnRep_CurrentWeapon();
 
 private:
+	// ==== 技能系统（GAS）====
+	UPROPERTY(VisibleAnywhere, Category = "Abilities")
+	TObjectPtr<UAbilitySystemComponent> AbilitySystem;
+
+	// 生命/护甲等数值集合；由 AbilitySystem 持有，本类只做转发
+	UPROPERTY()
+	TObjectPtr<URuinsAttributes> Vitals;
+
+	bool bVitalsInitialized = false;
+	void InitializeVitals();
+	void OnLifeChanged(const FOnAttributeChangeData& Change);
+	void OnMaxLifeChanged(const FOnAttributeChangeData& Change);
+
 	// 正在感知到我的怪（弱引用：怪被销毁后自动失效）
 	TSet<TWeakObjectPtr<AActor>> CombatDetectors;
 

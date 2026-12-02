@@ -4,6 +4,7 @@
 #include "Engine/GameInstance.h"
 #include "MyCharacter.h"
 #include "AI/EnemyCharacter.h"
+#include "AI/RuinsPatrolGuard.h"
 #include "AIController.h"
 #include "BrainComponent.h"
 #include "Gameplay/ExtractionActors.h"
@@ -138,7 +139,9 @@ bool ASurvivalGameMode::BuyUpgrade(bool bSpeedUpgrade)
 		if (AMyCharacter* ThirdPerson = Cast<AMyCharacter>(Player)) { ThirdPerson->WalkSpeed *= ConfigData->SpeedUpgradeMultiplier; ThirdPerson->SprintSpeed *= ConfigData->SpeedUpgradeMultiplier; }
 		Player->GetCharacterMovement()->MaxWalkSpeed *= ConfigData->SpeedUpgradeMultiplier;
 	}
-	else { bHealthPurchased = true; Player->MaxHealth *= 1.f + ConfigData->HealthUpgradePercent; Player->Health = FMath::Min(Player->Health + Player->MaxHealth * ConfigData->HealthUpgradePercent, Player->MaxHealth); Player->RefreshHUD(); }
+	// 自 main 并入：生命上限必须走 GAS（ChangeHealthCapacity），否则只改 float 会被属性集覆盖回去。
+	// 数值仍用我们的配置口径（MaxHealth * HealthUpgradePercent），main 原来写死 25。
+	else { bHealthPurchased = true; const float Gain = Player->MaxHealth * ConfigData->HealthUpgradePercent; Player->ChangeHealthCapacity(Gain, Gain); }
 	OnUpdated.Broadcast(); return true;
 }
 
@@ -198,7 +201,13 @@ void ASurvivalGameMode::FinishRun(EExtractionResult Outcome)
 	ExtractedValue = bSuccess ? CarriedValue : 0;
 	Score = bSuccess ? FMath::RoundToInt(Elapsed) + Gold + Kills * 10 + ExtractedValue : 0;
 	if (!bSuccess) Gold = 0;
-	for (TActorIterator<AAIController> It(GetWorld()); It; ++It) { It->StopMovement(); if (It->GetBrainComponent()) It->GetBrainComponent()->StopLogic(TEXT("Run ended")); }
+	for (TActorIterator<AAIController> It(GetWorld()); It; ++It)
+	{
+		It->StopMovement();
+		if (It->GetBrainComponent()) It->GetBrainComponent()->StopLogic(TEXT("Run ended"));
+		// 自 main 并入：本局结束时把遭遇状态机一并停掉（否则守卫停在 Attacking，HLOD/动画都不回位）
+		if (auto* Guard = Cast<ARuinsPatrolGuard>(It->GetPawn())) Guard->StopEncounter();
+	}
 	OnUpdated.Broadcast();
 
 }

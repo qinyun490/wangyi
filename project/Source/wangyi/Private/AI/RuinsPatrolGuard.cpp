@@ -1,4 +1,4 @@
-// 系统：AI / 职责：遗迹巡逻守卫的实现——Populate 按路线批量刷守卫、守卫沿路点推进并让行走动画速率跟随移速 / 信号：无 / 方法：见头文件 / 依赖：见头文件
+// 系统：AI / 职责：遗迹巡逻守卫的实现——按预算/上限刷怪（Populate/SpawnOnRoute）、沿路点推进并让行走动画速率跟随移速、感知到玩家切战斗树、卡住绕行；同时承载 main 并入的遭遇状态机（伏击/精英/追击/攻击/归位 + Boss 激光） / 信号：无 / 方法：见头文件 / 依赖：见头文件
 // 挂载场景：见头文件
 #include "AI/RuinsPatrolGuard.h"
 #include "AI/RuinsPatrolPoint.h"
@@ -6,9 +6,16 @@
 #include "AIController.h"
 #include "Animation/AnimSequence.h"
 #include "BehaviorTree/BehaviorTree.h"
+#include "BehaviorTree/BlackboardComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Engine/Level.h"
+#include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Gameplay/RuinsBossBeam.h"
+#include "Gameplay/RuinsRitual.h"
+#include "Game/SurvivalGameMode.h"
+#include "Kismet/GameplayStatics.h"
 #include "NavigationSystem.h"
 #include "Navigation/PathFollowingComponent.h"
 #include "Weapons/Weapon_DataAsset.h"
@@ -23,6 +30,14 @@ ARuinsPatrolGuard::ARuinsPatrolGuard()
     GetCharacterMovement()->RotationRate.Yaw = 240;
     GetCharacterMovement()->MaxWalkSpeed = 145;
     GetMesh()->SetRelativeLocation(FVector(0,0,-GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight()));
+
+    // 首领/施法型的蓄力灯：平时强度 0（不可见），BeginStrike 时才点亮（自 main 并入）
+    CastLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("SpellWindup"));
+    CastLight->SetupAttachment(GetCapsuleComponent());
+    CastLight->SetRelativeLocation(FVector(35,0,30));
+    CastLight->SetAttenuationRadius(320);
+    CastLight->SetCastShadows(false);
+    CastLight->SetIntensity(0);
 
     // 守卫在 BP 里既没配 WeaponClass 也没配 AICharacterAsset（已核对 BP_MossGuard / BP_TombGuard 等）。
     // 后果：就算给它跑战斗树，BTTaskNode_Fire 也会因为 AICharacterAsset 为空直接放弃、
@@ -39,7 +54,7 @@ ARuinsPatrolGuard::ARuinsPatrolGuard()
     if (UCharacterMovementComponent* Move = GetCharacterMovement())
     {
         Move->bUseRVOAvoidance = true;
-        Move->AvoidanceConsiderationRadius = 220.f;
+        Move->AvoidanceConsiderationRadius = 300.f;
     }
 }
 
@@ -61,6 +76,9 @@ void ARuinsPatrolGuard::BeginPlay()
     {
         AICharacterAsset = LoadObject<UAIDataAsset>(nullptr, TEXT("/Game/Data/DA_AI_Basic.DA_AI_Basic"));
     }
+
+    // 遭遇配置（自 main 并入）：精英抬血抬伤、伏击设成潜伏态。
+    ConfigureEncounter(bAmbush, bElite);
 
     // ★ 守卫的枪必须带 WeaponData，否则整条攻击链断在这一层（2026-11-25 补）：
     //   AWeapon_Shooting::BeginPlay 第一句就是 `if (!WeaponData) return;` → CurrentAmmo 永远停在 0；
@@ -93,55 +111,116 @@ void ARuinsPatrolGuard::BeginPlay()
         (GunForLog && GunForLog->WeaponData) ? TEXT("有") : TEXT("<无>"),
         GunForLog ? GunForLog->GetCurrentAmmo() : -1,
         AICharacterAsset ? TEXT("有") : TEXT("<无>"));
+
+    // 巡逻树由 possess 时/这里起（自 main 并入；ours 原来在 Populate 里起）
+    if (auto* AI = Cast<AAIController>(GetController()); AI && PatrolTree)
+    {
+        AI->RunBehaviorTree(PatrolTree);
+    }
 }
 
-void ARuinsPatrolGuard::Populate(ULevel* Level, TSubclassOf<ARuinsPatrolGuard> GuardClass)
+void ARuinsPatrolGuard::PossessedBy(AController* NewController)
 {
-    if (!GuardClass) return;
+    Super::PossessedBy(NewController);
+    if (auto* AI = Cast<AAIController>(NewController); AI && PatrolTree && HasActorBegunPlay())
+        AI->RunBehaviorTree(PatrolTree);
+}
+
+int32 ARuinsPatrolGuard::Populate(ULevel* Level, TSubclassOf<ARuinsPatrolGuard> GuardClass,
+    ASurvivalGameMode* Mode, int32 SpawnBudget, int32 LevelLimit, const TArray<FName>& AmbushRoutes)
+{
+    if (!Level || !GuardClass || !Mode || !Mode->HasAuthority() || !Mode->IsRunning() || SpawnBudget <= 0) return 0;
+    int32 Alive = 0;
+    int32 LevelAlive = 0;
+    TSet<FString> Occupied;
+    for (TActorIterator<AEnemyCharacter> It(Level->GetWorld()); It; ++It)
+    {
+        if (It->Health > 0.f && !It->IsActorBeingDestroyed())
+        {
+            ++Alive;
+            if (It->GetLevel() == Level) ++LevelAlive;
+        }
+        if (const auto* Guard = Cast<ARuinsPatrolGuard>(*It)) Occupied.Add(Guard->SpawnSlot);
+    }
+    SpawnBudget = FMath::Min(SpawnBudget, FMath::Max(0, Mode->MaxAliveEnemies - Alive));
+    SpawnBudget = FMath::Min(SpawnBudget, FMath::Max(0, LevelLimit - LevelAlive));
+    if (SpawnBudget == 0) return 0;
+    const auto* State = Level->GetWorld()->GetSubsystem<URuinsEncounterState>();
     TMap<FName,TArray<ARuinsPatrolPoint*>> Routes;
     for (AActor* Actor : Level->Actors)
         if (auto* Point = Cast<ARuinsPatrolPoint>(Actor); Point && !Point->Route.IsNone())
             Routes.FindOrAdd(Point->Route).Add(Point);
 
-    int32 Started = 0;
-    for (auto& Pair : Routes)
+    TArray<FName> RouteNames;
+    Routes.GetKeys(RouteNames);
+    // Fill routes nearest the current player first, with stable ordering for ties.
+    const ACombatCharacter* Player = Mode->GetRunPlayer();
+    RouteNames.Sort([&](FName A, FName B) {
+        const float DA = Player ? Routes[A][0]->GetSquaredDistanceTo(Player) : 0.f;
+        const float DB = Player ? Routes[B][0]->GetSquaredDistanceTo(Player) : 0.f;
+        return DA == DB ? A.LexicalLess(B) : DA < DB;
+    });
+    int32 Spawned = 0;
+    for (FName RouteName : RouteNames)
     {
-        auto& Points = Pair.Value;
+        auto& Points = Routes[RouteName];
         Points.Sort([](const ARuinsPatrolPoint& A,const ARuinsPatrolPoint& B){ return A.Order < B.Order; });
         if (Points.Num()<2) continue;
         const auto* First = Points[0];
-        for (int32 Slot=0; Slot<First->GuardCount; ++Slot)
+        const int32 BaseCount = FMath::Clamp(First->GuardCount, 0, 8);
+        if (BaseCount == 0) continue;
+        const int32 Count = BaseCount + FMath::Clamp(Mode->TideStage, 0, 2);
+        for (int32 Slot=0; Slot<Count && Spawned<SpawnBudget; ++Slot)
         {
-            const int32 Start = First->bClosedLoop ? Slot*Points.Num()/First->GuardCount : (Points.Num()-1)/2;
+            const FString SlotID = Level->GetOutermost()->GetName()+TEXT("/")+RouteName.ToString()+FString::Printf(TEXT("/%d"),Slot);
+            if (Occupied.Contains(SlotID) || (State && State->DefeatedSlots.Contains(SlotID))) continue;
+            const int32 Start = First->bClosedLoop ? Slot*Points.Num()/Count : (Points.Num()-1)/2;
             for (int32 Attempt=0; Attempt<Points.Num(); ++Attempt)
             {
                 int32 Index = (Start+Attempt)%Points.Num();
                 FVector Location = Points[Index]->GetActorLocation();
-                Location.Z += GuardClass.GetDefaultObject()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()+2;
-                FActorSpawnParameters Params;
-                Params.OverrideLevel = Level;
-                Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButDontSpawnIfColliding;
-                auto* Guard = Level->GetWorld()->SpawnActor<ARuinsPatrolGuard>(GuardClass,Location,FRotator::ZeroRotator,Params);
-                if (!Guard) continue;
-                // 路点与起步排位交给基类那份实现（2026-12-02 上提）
-                Guard->AssignPatrolPoints(Points, Index);
-                if (auto* AI = Cast<AAIController>(Guard->GetController()); AI && Guard->PatrolTree && AI->RunBehaviorTree(Guard->PatrolTree))
-                    ++Started;
+                // Never materialize a reinforcement on top of the player.
+                if (Player && FVector::DistSquared(Location,Player->GetActorLocation()) < FMath::Square(600.f)) continue;
+                if (!SpawnOnRoute(Level,GuardClass,Points,Index,SlotID,
+                    (First->bAmbush || AmbushRoutes.Contains(RouteName)) && Slot==0, First->bElite || Slot>=BaseCount)) continue;
+                ++Spawned;
                 break;
             }
         }
     }
-    UE_LOG(LogTemp, Display, TEXT("Patrol trees started: %d, routes: %d, level: %s"), Started,Routes.Num(),*Level->GetName());
+    return Spawned;
+}
+
+ARuinsPatrolGuard* ARuinsPatrolGuard::SpawnOnRoute(ULevel* Level,TSubclassOf<ARuinsPatrolGuard> Class,
+    const TArray<ARuinsPatrolPoint*>& Route,int32 Start,const FString& Slot,bool Ambush,bool Elite)
+{
+    if(!Level || !Class || Route.Num()<2 || !Route.IsValidIndex(Start))return nullptr;
+    FVector At=Route[Start]->GetActorLocation();
+    At.Z+=Class.GetDefaultObject()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()+2;
+    FActorSpawnParameters Params;
+    Params.OverrideLevel=Level;
+    Params.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButDontSpawnIfColliding;
+    auto* Guard=Level->GetWorld()->SpawnActor<ARuinsPatrolGuard>(Class,At,FRotator::ZeroRotator,Params);
+    if(!Guard)return nullptr;
+    Guard->SpawnSlot=Slot;
+    // 路点与起步排位交给基类那份实现（2026-12-02 上提；本类不再自己持有 Points/NextPoint）
+    Guard->AssignPatrolPoints(Route,Start);
+    Guard->ConfigureEncounter(Ambush,Elite);
+    Guard->AdvancePatrolTarget();
+    if(!Guard->GetController())Guard->SpawnDefaultController();
+    return Guard;
 }
 
 // GetPatrolTarget / AdvancePatrolTarget 已上提到 AEnemyCharacter（2026-12-02），本文件不再实现。
 
-
-
 void ARuinsPatrolGuard::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
-    GetMesh()->SetPlayRate(FMath::Clamp(GetVelocity().Size2D()/145.f,0.f,1.5f));
+    // 攻击中由攻击动画自己播，别用走路速率把它覆盖掉（自 main 并入的判据）
+    if (Health > 0.f && EncounterState != ERuinsGuardState::Attacking)
+    {
+        GetMesh()->SetPlayRate(FMath::Clamp(GetVelocity().Size2D()/145.f,0.f,1.5f));
+    }
     UpdateCombat(DeltaSeconds);
     UpdateStuckDetour(DeltaSeconds);
 }
@@ -217,7 +296,7 @@ void ARuinsPatrolGuard::UpdateCombat(float DeltaSeconds)
 {
     // 目标由 AEnemyCharacter 的感知链维护（OnPerceptionUpdated → PerceivedEnemies → UpdateCurrentEnemy），
     // 这里只根据"手上有没有目标"决定跑哪棵树。
-    // 巡逻进度不受切树影响：它在 Points/NextPoint 里，不依赖黑板。
+    // 巡逻进度不受切树影响：它在基类 PatrolPoints 里，不依赖黑板。
     const bool bHasTarget = CurrentEnemy.IsValid();
 
     if (bHasTarget)
@@ -256,4 +335,312 @@ void ARuinsPatrolGuard::UpdateCombat(float DeltaSeconds)
             UE_LOG(LogTemp, Display, TEXT("[Patrol] %s 失去目标 → 回巡逻"), *GetName());
         }
     }
+}
+
+// ==== 遭遇状态机（自 main 并入）====
+
+void ARuinsPatrolGuard::ConfigureEncounter(bool bInAmbush, bool bInElite)
+{
+    if (!bEncounterConfigured)
+    {
+        HomeLocation = GetActorLocation();
+        PatrolSpeed = GetCharacterMovement()->MaxWalkSpeed;
+        bEncounterConfigured = true;
+    }
+    bAmbush = bInAmbush;
+    bElite = bInElite;
+    if (bElite && !bEliteApplied)
+    {
+        bEliteApplied = true;
+        ChangeHealthCapacity(MaxHealth * .5f, Health * .5f);
+        MeleeDamage *= 1.25f;
+        ChaseSpeed *= 1.15f;
+        GoldReward = FMath::RoundToInt(GoldReward * 1.5f);
+        RefreshHUD();
+    }
+    if (bAmbush && !bAwakened) SetEncounterState(ERuinsGuardState::Dormant);
+}
+
+bool ARuinsPatrolGuard::CanSeeTarget(const ACombatCharacter* Target, float Radius) const
+{
+    if (!IsValid(Target) || Target->Health <= 0.f || Target->IsActorBeingDestroyed()
+        || GetSquaredDistanceTo(Target) > FMath::Square(FMath::Max(0.f,Radius))) return false;
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(GuardSight), false, this);
+    FHitResult Hit;
+    return !GetWorld()->LineTraceSingleByChannel(Hit,GetActorLocation(),Target->GetActorLocation(),ECC_Visibility,Query)
+        || Hit.GetActor() == Target;
+}
+
+void ARuinsPatrolGuard::SetEncounterState(ERuinsGuardState NewState)
+{
+    if (EncounterState == NewState) return;
+    if(EncounterState==ERuinsGuardState::Attacking){ if (CastLight) CastLight->SetIntensity(0); ClearBeam(); }
+    if(EncounterState==ERuinsGuardState::Attacking && Health>0 && WalkAnimation)
+        GetMesh()->PlayAnimation(WalkAnimation,true);
+    EncounterState = NewState;
+    GetCharacterMovement()->MaxWalkSpeed = NewState == ERuinsGuardState::Chasing ? ChaseSpeed : PatrolSpeed;
+}
+
+float ARuinsPatrolGuard::GetStrikeRange() const
+{
+    const bool bHybrid = CombatStyle == ERuinsCombatStyle::Sentinel || CombatStyle == ERuinsCombatStyle::King;
+    return CombatStyle == ERuinsCombatStyle::Caster || (bHybrid && SpecialAnimation) ? CastRange : MeleeRange;
+}
+
+void ARuinsPatrolGuard::SenseEncounter(UBlackboardComponent& Board, float DeltaSeconds)
+{
+    if (!bEncounterConfigured) ConfigureEncounter(bAmbush, bElite);
+    const auto* Mode = GetWorld()->GetAuthGameMode<ASurvivalGameMode>();
+    auto* Player = Mode && Mode->IsRunning() ? Mode->GetRunPlayer() : nullptr;
+    const bool bActive = Health > 0 && IsValid(Player) && Player->Health > 0;
+    bool bReturning = bActive && Board.GetValueAsBool(TEXT("ReturnRequired"));
+    const bool bTracking = Player && Board.GetValueAsObject(TEXT("CombatTarget")) == Player;
+    const bool bDormant = bAmbush && !bAwakened;
+    const float SightRadius = bTracking ? DetectionRadius * 1.5f : (bDormant ? AmbushRadius : DetectionRadius);
+    const bool bVisible = bActive && !bReturning && CanSeeTarget(Player, SightRadius);
+    bool bHasTarget = false;
+    if (bActive && !bReturning)
+    {
+        // Long routes can be much longer than the leash. Anchor each fight where this patrol was interrupted.
+        if (!bTracking && bVisible) HomeLocation = GetActorLocation();
+        const bool bWithinLeash = FVector::DistSquared(HomeLocation, Player->GetActorLocation()) <= FMath::Square(LeashRadius)
+            && FVector::DistSquared(HomeLocation, GetActorLocation()) <= FMath::Square(LeashRadius);
+        if (bVisible)
+        {
+            LastSeenLocation = Player->GetActorLocation();
+            LostSightTime = 0.f;
+            if (bDormant && bWithinLeash) { bAwakened = true; OnAwakened(); }
+        }
+        else if (bTracking) LostSightTime += DeltaSeconds;
+        bReturning = bTracking && (!bWithinLeash || LostSightTime >= LostSightSeconds);
+        bHasTarget = !bReturning && bWithinLeash && (bTracking || bVisible);
+    }
+    const UWorld* World = GetWorld();
+    const double Now = World ? World->GetTimeSeconds() : 0.0;
+    const bool bCanMove = Now >= NextMoveTime;
+    const bool bReady = Now >= NextStrikeTime;
+    const float Distance = bHasTarget ? GetDistanceTo(Player) : 0.f;
+    const bool bInRange = bHasTarget && Distance <= GetStrikeRange();
+    // Publish one coherent snapshot before observers search the selector again.
+    Board.PauseObserverNotifications();
+    Board.SetValueAsVector(TEXT("HomeLocation"), HomeLocation);
+    if (bHasTarget) Board.SetValueAsVector(TEXT("LastSeenLocation"), LastSeenLocation);
+    else Board.ClearValue(TEXT("LastSeenLocation"));
+    Board.SetValueAsFloat(TEXT("ApproachRadius"), bVisible ? FMath::Max(5.f, GetStrikeRange() * .85f) : 25.f);
+    Board.SetValueAsBool(TEXT("ReturnRequired"), bReturning);
+    Board.SetValueAsObject(TEXT("CombatTarget"), bHasTarget ? Player : nullptr);
+    Board.SetValueAsBool(TEXT("HasSight"), bHasTarget && bVisible);
+    Board.SetValueAsBool(TEXT("InRange"), bInRange);
+    Board.SetValueAsBool(TEXT("StrikeReady"), bReady);
+    Board.SetValueAsBool(TEXT("TooCloseForCaster"), bHasTarget && bVisible && CombatStyle == ERuinsCombatStyle::Caster && Distance < KeepDistance);
+    Board.SetValueAsBool(TEXT("NeedsApproach"), bHasTarget && (!bInRange || !bVisible));
+    Board.SetValueAsBool(TEXT("MoveAvailable"), bCanMove);
+    Board.SetValueAsBool(TEXT("CanPatrol"), bActive && !bReturning && !bHasTarget && (!bAmbush || bAwakened) && GetPatrolTarget());
+    Board.ResumeObserverNotifications(true);
+
+    if (EncounterState != ERuinsGuardState::Attacking || !bHasTarget)
+        SetEncounterState(!bActive ? ERuinsGuardState::Stopped : bReturning ? ERuinsGuardState::Returning :
+            bHasTarget ? ERuinsGuardState::Chasing : bAmbush && !bAwakened ? ERuinsGuardState::Dormant : ERuinsGuardState::Patrol);
+}
+
+void ARuinsPatrolGuard::RecordMoveFailure(FName Goal, UBlackboardComponent& Board)
+{
+    if (Goal != FailedGoal) ConsecutiveRecoveries = 0;
+    FailedGoal = Goal;
+    ++RecoveryCount;
+    ++ConsecutiveRecoveries;
+    if (UWorld* World = GetWorld()) NextMoveTime = World->GetTimeSeconds() + FMath::Max(.1f, StuckSeconds);
+    Board.SetValueAsBool(TEXT("MoveAvailable"), false);
+    if (Goal == TEXT("PatrolTarget"))
+        AdvancePatrolTarget();
+    else if (Goal == TEXT("LastSeenLocation") && ConsecutiveRecoveries >= 2)
+        Board.SetValueAsBool(TEXT("ReturnRequired"), true);
+    else if (Goal == TEXT("HomeLocation") && GetPatrolTarget())
+    {
+        HomeLocation = GetPatrolTarget()->GetActorLocation();
+        AdvancePatrolTarget();
+    }
+}
+
+void ARuinsPatrolGuard::FinishReturn(UBlackboardComponent& Board)
+{
+    LostSightTime = 0.f;
+    ConsecutiveRecoveries = 0;
+    Board.SetValueAsBool(TEXT("ReturnRequired"), false);
+}
+
+bool ARuinsPatrolGuard::TryBeginStrike(ACombatCharacter* Player)
+{
+    auto* Mode = GetWorld()->GetAuthGameMode<ASurvivalGameMode>();
+    if (!Mode || !Mode->IsRunning() || Health <= 0 || EncounterState == ERuinsGuardState::Attacking ||
+        (GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0) < NextStrikeTime || Player != Mode->GetRunPlayer() || !CanSeeTarget(Player, GetStrikeRange()))
+        return false;
+    BeginStrike(Player);
+    return true;
+}
+
+bool ARuinsPatrolGuard::TickStrike(ACombatCharacter* Player, float DeltaSeconds)
+{
+    auto* Mode = GetWorld()->GetAuthGameMode<ASurvivalGameMode>();
+    if (EncounterState != ERuinsGuardState::Attacking || Health <= 0 || !IsValid(Player) || Player->Health <= 0 ||
+        !Mode || !Mode->IsRunning() || Player != Mode->GetRunPlayer()) return true;
+    AttackTime += DeltaSeconds;
+    while (NextImpact < ImpactTimes.Num() && AttackTime >= ImpactTimes[NextImpact] && Mode->IsRunning() && Player->Health > 0)
+    {
+        ResolveStrike(Player);
+        ++NextImpact;
+    }
+    if (IsValid(Beam)) Beam->UpdateBeam(Player, MeleeDamage, DeltaSeconds);
+    return AttackTime >= RecoveryEnd;
+}
+
+void ARuinsPatrolGuard::EndStrike()
+{
+    // 收尾可能发生在世界已经拆掉之后（行为树任务在中止/销毁流程里回调本函数，
+    // 自动化测试 DestroyWorld 之后也会走到这里）：GetWorld() 与 CastLight 都可能为空，
+    // 一律先判空，别让"本局结束"崩在收尾上。
+    if (UWorld* World = GetWorld())
+    {
+        NextStrikeTime = World->GetTimeSeconds() + FMath::Max(.1f, AttackInterval);
+    }
+    ImpactTimes.Reset();
+    if (CastLight) CastLight->SetIntensity(0);
+    if (EncounterState == ERuinsGuardState::Attacking && Health > 0)
+        SetEncounterState(ERuinsGuardState::Chasing);
+}
+
+void ARuinsPatrolGuard::BeginStrike(ACombatCharacter* Player)
+{
+    ++AttackNumber;
+    const bool Hybrid=CombatStyle==ERuinsCombatStyle::Sentinel || CombatStyle==ERuinsCombatStyle::King;
+    bSpecial=SpecialAnimation && ((Hybrid && GetDistanceTo(Player)>MeleeRange) || AttackNumber%3==0);
+    bCasting=CombatStyle==ERuinsCombatStyle::Caster || (Hybrid && bSpecial);
+    ImpactRange=bCasting?CastRange:MeleeRange;
+    SetEncounterState(ERuinsGuardState::Attacking);
+    const FVector Aim=(Player->GetActorLocation()-GetActorLocation()).GetSafeNormal2D();
+    if(!Aim.IsNearlyZero())
+    {
+        FRotator Facing=Aim.Rotation();
+        if(CombatStyle==ERuinsCombatStyle::Warden && bSpecial)
+            Facing.Yaw-=FMath::RadiansToDegrees(FMath::Atan2(76.f,124.f));
+        SetActorRotation(Facing);
+    }
+    if(bCasting && CastLight)
+    {
+        CastLight->SetLightColor(CombatStyle==ERuinsCombatStyle::Caster?FLinearColor(.05,.65,1):
+            CombatStyle==ERuinsCombatStyle::King?FLinearColor(.65,.12,1):FLinearColor(1,.6,.05));
+        CastLight->SetIntensity(4500);
+    }
+    auto* Anim=bSpecial?SpecialAnimation.Get():AttackAnimation.Get();
+    RecoveryEnd=FMath::Max(.1f,AttackWindup);
+    if(Anim)
+    {
+        GetMesh()->PlayAnimation(Anim,false);
+        GetMesh()->SetPlayRate(1.f);
+        RecoveryEnd=Anim->GetPlayLength()/FMath::Max(.01f,Anim->RateScale);
+    }
+    AttackTime=0;
+    NextImpact=0;
+    ImpactTimes={FMath::Min(RecoveryEnd,FMath::Max(.1f,AttackWindup))};
+    if(CombatStyle==ERuinsCombatStyle::King && !bSpecial && Anim)
+        ImpactTimes={RecoveryEnd*16/72,RecoveryEnd*29/72,RecoveryEnd*47/72};
+    if(CombatStyle==ERuinsCombatStyle::Warden && bSpecial)
+        ImpactTimes={FMath::Min(RecoveryEnd,44.f/30)};
+    if(CombatStyle==ERuinsCombatStyle::King && bSpecial && Anim)
+        ImpactTimes={RecoveryEnd*41/106,RecoveryEnd*57/106,RecoveryEnd*77/106};
+    if(CombatStyle==ERuinsCombatStyle::Sentinel && bSpecial && Anim)
+        ImpactTimes={RecoveryEnd*48/83};
+    if (bCasting && Hybrid && GetWorld())
+    {
+        FActorSpawnParameters Params;
+        Params.Owner = this;
+        Params.Instigator = this;
+        const FVector Origin = GetActorLocation() + FVector::UpVector * (GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * .55f);
+        Beam = GetWorld()->SpawnActor<ARuinsBossBeam>(Origin, GetActorRotation(), Params);
+        if (Beam)
+        {
+            Beam->Aim(Player->GetActorLocation() - Origin, ImpactRange, LaserRadius,
+                CombatStyle == ERuinsCombatStyle::King ? FLinearColor(.53f,.09f,1.f) : FLinearColor(1.f,.46f,.055f));
+            RecoveryEnd = FMath::Max(RecoveryEnd, ImpactTimes.Last() + LaserDuration);
+        }
+    }
+    OnAttackStarted();
+}
+
+void ARuinsPatrolGuard::ResolveStrike(ACombatCharacter* Player)
+{
+    if(bCasting && CastLight)CastLight->SetIntensity(500);
+    if (bCasting && CombatStyle != ERuinsCombatStyle::Caster)
+    {
+        if (IsValid(Beam))
+        {
+            Beam->Pulse(LaserDuration);
+            Beam->UpdateBeam(Player, MeleeDamage, 0.f);
+        }
+        return;
+    }
+    if(!CanSeeTarget(Player,ImpactRange) && CombatStyle!=ERuinsCombatStyle::Warden)return;
+    if(bCasting)
+    {
+        const FVector Start=GetActorLocation()+FVector(0,0,35);
+        const FVector Aim=(Player->GetActorLocation()-Start).GetSafeNormal();
+        FActorSpawnParameters Params;
+        Params.Instigator=this;
+        if(auto* Bolt=GetWorld()->SpawnActor<ARuinsSpellBolt>(ARuinsSpellBolt::StaticClass(),Start,Aim.Rotation(),Params))
+            Bolt->Launch(this,Player,Aim,MeleeDamage,FLinearColor(.05,.65,1));
+        return;
+    }
+    if(CombatStyle==ERuinsCombatStyle::Warden)
+    {
+        FVector Ground=GetActorLocation()-FVector(0,0,GetCapsuleComponent()->GetScaledCapsuleHalfHeight()-5);
+        if(bSpecial)Ground+=GetActorForwardVector()*124+GetActorRightVector()*76;
+        else Ground+=GetActorForwardVector()*MeleeRange*.5f;
+        const float ShockRadius=bSpecial?100.f:MeleeRange*.7f;
+        if(auto* FX=GetWorld()->SpawnActor<ARuinsMagicFlash>(Ground,FRotator::ZeroRotator))
+            FX->Ignite(FLinearColor(.6,.1,1),ShockRadius);
+        if(!CanSeeTarget(Player,ImpactRange) || FVector::Dist2D(Player->GetActorLocation(),Ground)>ShockRadius+Player->GetCapsuleComponent()->GetScaledCapsuleRadius())return;
+    }
+    const float Scale=CombatStyle==ERuinsCombatStyle::King?.55f:(bSpecial?1.4f:1.f);
+    UGameplayStatics::ApplyDamage(Player,MeleeDamage*Scale,GetController(),this,nullptr);
+}
+
+float ARuinsPatrolGuard::TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent,
+    AController* EventInstigator, AActor* DamageCauser)
+{
+    const float Applied = Super::TakeDamage(DamageAmount,DamageEvent,EventInstigator,DamageCauser);
+    if (Applied > 0.f && Health > 0.f && bAmbush && !bAwakened)
+    {
+        bAwakened = true; OnAwakened();
+        SetEncounterState(ERuinsGuardState::Patrol);
+    }
+    return Applied;
+}
+
+void ARuinsPatrolGuard::Died()
+{
+    ClearBeam();
+    if (CastLight) CastLight->SetIntensity(0);
+    if (HasAuthority() && !SpawnSlot.IsEmpty())
+    {
+        if (UWorld* World = GetWorld())
+        {
+            if (URuinsEncounterState* State = World->GetSubsystem<URuinsEncounterState>())
+            {
+                State->DefeatedSlots.Add(SpawnSlot);
+            }
+        }
+    }
+    Super::Died();
+}
+
+void ARuinsPatrolGuard::ClearBeam()
+{
+    if (IsValid(Beam)) Beam->Destroy();
+    Beam = nullptr;
+}
+
+void ARuinsPatrolGuard::EndPlay(const EEndPlayReason::Type Reason)
+{
+    ClearBeam();
+    Super::EndPlay(Reason);
 }

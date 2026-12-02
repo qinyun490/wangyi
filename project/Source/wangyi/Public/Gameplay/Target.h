@@ -6,12 +6,12 @@
 #include "GameFramework/Actor.h"
 #include "Target.generated.h"
 
-UCLASS()
+UCLASS(meta=(DisplayName="训练目标"))
 class WANGYI_API ATarget : public AActor
 {
 	GENERATED_BODY()
 	
-	UPROPERTY(EditAnywhere, Category = "Health")
+	UPROPERTY(EditAnywhere, Category="生命", meta=(DisplayName="当前生命值"))
 	float Health = 100.0f;
 	
 public:	

@@ -69,7 +69,7 @@ void URuinsQuestList::PostEditChangeProperty(FPropertyChangedEvent& Change){Supe
 void URuinsQuests::Initialize(FSubsystemCollectionBase& Collection)
 {
  Super::Initialize(Collection);
- List=LoadObject<URuinsQuestList>(nullptr,TEXT("/Game/Quests/DA_RuinsQuests.DA_RuinsQuests"));
+ List=LoadObject<URuinsQuestList>(nullptr,TEXT("/Game/任务/DA_遗迹任务列表.DA_遗迹任务列表"));
  if (UGameplayStatics::DoesSaveGameExist(ProfileSlot,0))
  {
   State=Cast<URuinsQuestSave>(UGameplayStatics::LoadGameFromSlot(ProfileSlot,0));

@@ -8,54 +8,55 @@
 class UBoxComponent;
 class ACombatCharacter;
 
-UCLASS()
+UCLASS(meta=(DisplayName="撤离区域"))
 class WANGYI_API AExtractionZone : public AActor
 {
  GENERATED_BODY()
 public:
  AExtractionZone();
- UPROPERTY(VisibleAnywhere, BlueprintReadOnly) UBoxComponent* Bounds;
+ UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="撤离区域", meta=(DisplayName="区域范围")) UBoxComponent* Bounds;
  bool ContainsPlayer(const AActor* Player) const;
 };
 
-UCLASS()
+UCLASS(meta=(DisplayName="搜刮容器"))
 class WANGYI_API AExtractionChest : public AActor, public IInteractableInterface
 {
  GENERATED_BODY()
 public:
  AExtractionChest();
  virtual void BeginPlay() override;
- UPROPERTY(EditAnywhere,Category="Loot") FName LootPool;
- UPROPERTY(EditAnywhere,Category="Loot") FString PointID;
- UPROPERTY(EditAnywhere,Category="Loot") bool bPlaceGroundPoint=true;
- UPROPERTY(EditAnywhere,Category="Loot") FVector GroundOffset=FVector(140,0,45);
- UPROPERTY(VisibleAnywhere,Category="Loot") TObjectPtr<class UInventoryComponent> Loot;
+ UPROPERTY(EditAnywhere,Category="搜刮", meta=(DisplayName="物品池标识")) FName LootPool;
+ UPROPERTY(EditAnywhere,Category="搜刮", meta=(DisplayName="刷新点标识")) FString PointID;
+ UPROPERTY(EditAnywhere,Category="搜刮", meta=(DisplayName="生成地面拾取点")) bool bPlaceGroundPoint=true;
+ UPROPERTY(EditAnywhere,Category="搜刮", meta=(DisplayName="地面拾取点偏移")) FVector GroundOffset=FVector(140,0,45);
+ UPROPERTY(VisibleAnywhere,Category="搜刮", meta=(DisplayName="容器物品")) TObjectPtr<class UInventoryComponent> Loot;
  bool CanSearch(const AActor* Player)const;
  void SyncLoot();
+ bool UnlockLinkedChests();
  FString LootLabel()const;
- UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Chest") int32 GoldReward=20;
- UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Chest") FName ChainGroup;
- UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Chest") bool bLocked=false;
- UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Chest") bool bTriggersChain=false;
- UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Chest") FName RelicID;
- UPROPERTY(BlueprintReadOnly, Category="Chest") bool bOpened=false;
- UFUNCTION(BlueprintCallable, Category="Chest") bool Open(ACombatCharacter* Player);
- UFUNCTION(BlueprintImplementableEvent, Category="Chest") void OnOpened();
- UFUNCTION(BlueprintImplementableEvent, Category="Chest") void OnUnlocked();
+ UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="容器", meta=(DisplayName="金币奖励")) int32 GoldReward=20;
+ UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="容器", meta=(DisplayName="联动组标识")) FName ChainGroup;
+ UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="容器", meta=(DisplayName="已上锁")) bool bLocked=false;
+ UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="容器", meta=(DisplayName="触发联动解锁")) bool bTriggersChain=false;
+ UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="容器", meta=(DisplayName="遗物标识")) FName RelicID;
+ UPROPERTY(BlueprintReadOnly, Category="容器", meta=(DisplayName="已开启")) bool bOpened=false;
+ UFUNCTION(BlueprintCallable, Category="容器", meta=(DisplayName="开启容器")) bool Open(UPARAM(DisplayName="玩家") ACombatCharacter* Player);
+ UFUNCTION(BlueprintImplementableEvent, Category="容器", meta=(DisplayName="容器开启时")) void OnOpened();
+ UFUNCTION(BlueprintImplementableEvent, Category="容器", meta=(DisplayName="容器解锁时")) void OnUnlocked();
  // IInteractableInterface
  virtual bool CanInteract_Implementation(AActor* Interactor) const override;
  virtual FText GetPrompt_Implementation() const override;
  virtual void Interact_Implementation(AActor* Interactor) override;
 };
 
-UCLASS()
+UCLASS(meta=(DisplayName="可拾取金币"))
 class WANGYI_API AExtractionGold : public AActor, public IInteractableInterface
 {
  GENERATED_BODY()
 public:
  AExtractionGold();
- UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Loot") int32 Amount=10;
- UFUNCTION(BlueprintCallable, Category="Loot") bool Collect(ACombatCharacter* Player);
+ UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="搜刮", meta=(DisplayName="数量")) int32 Amount=10;
+ UFUNCTION(BlueprintCallable, Category="搜刮", meta=(DisplayName="拾取")) bool Collect(UPARAM(DisplayName="玩家") ACombatCharacter* Player);
  // IInteractableInterface
  virtual bool CanInteract_Implementation(AActor* Interactor) const override;
  virtual FText GetPrompt_Implementation() const override;
@@ -64,22 +65,21 @@ private:
  bool bCollected=false;
 };
 
-UCLASS()
+UCLASS(meta=(DisplayName="毒雾区域"))
 class WANGYI_API AExtractionFogZone : public AExtractionZone
 {
  GENERATED_BODY()
 public:
  AExtractionFogZone();
  virtual void Tick(float DeltaSeconds) override;
- UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fog") float ActivateAt=180.f;
- UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fog") float WarningSeconds=15.f;
- UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fog") float DamagePerSecond=3.f;
- UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fog") TSubclassOf<AExtractionChest> TreasureClass;
- UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Fog") float TreasureAt=240.f;
- UPROPERTY(BlueprintReadOnly, Category="Fog") bool bActive=false;
- UPROPERTY(BlueprintReadOnly, Category="Fog") bool bWarning=false;
- UFUNCTION(BlueprintImplementableEvent, Category="Fog") void OnFogChanged();
+ UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="毒雾", meta=(DisplayName="启动时间")) float ActivateAt=180.f;
+ UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="毒雾", meta=(DisplayName="预警时长（秒）")) float WarningSeconds=15.f;
+ UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="毒雾", meta=(DisplayName="每秒伤害")) float DamagePerSecond=3.f;
+ UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="毒雾", meta=(DisplayName="宝物类")) TSubclassOf<AExtractionChest> TreasureClass;
+ UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="毒雾", meta=(DisplayName="宝物出现时间")) float TreasureAt=240.f;
+ UPROPERTY(BlueprintReadOnly, Category="毒雾", meta=(DisplayName="已激活")) bool bActive=false;
+ UPROPERTY(BlueprintReadOnly, Category="毒雾", meta=(DisplayName="正在预警")) bool bWarning=false;
+ UFUNCTION(BlueprintImplementableEvent, Category="毒雾", meta=(DisplayName="毒雾状态变化时")) void OnFogChanged();
 private:
  bool bTreasureSpawned=false;
 };
-

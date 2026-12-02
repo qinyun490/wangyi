@@ -10,47 +10,47 @@
 
 class UInventoryComponent;
 
-UENUM()
-enum class ELootTier:uint8 { Common, Fine, Rare, Epic };
-USTRUCT()
+UENUM(meta=(DisplayName="掉落稀有度"))
+enum class ELootTier:uint8 { Common UMETA(DisplayName="普通"), Fine UMETA(DisplayName="精良"), Rare UMETA(DisplayName="稀有"), Epic UMETA(DisplayName="史诗") };
+USTRUCT(meta=(DisplayName="候选掉落物"))
 struct FLootChoice
 {
     GENERATED_BODY()
-    UPROPERTY(EditAnywhere) FName Item;
-    UPROPERTY(EditAnywhere) ELootTier Tier=ELootTier::Common;
-    UPROPERTY(EditAnywhere,meta=(ClampMin="1")) int32 Weight=1;
-    UPROPERTY(EditAnywhere,meta=(ClampMin="1")) int32 MinCount=1;
-    UPROPERTY(EditAnywhere,meta=(ClampMin="1")) int32 MaxCount=1;
+    UPROPERTY(EditAnywhere, Category="候选掉落物", meta=(DisplayName="物品标识")) FName Item;
+    UPROPERTY(EditAnywhere, Category="候选掉落物", meta=(DisplayName="稀有度")) ELootTier Tier=ELootTier::Common;
+    UPROPERTY(EditAnywhere,meta=(DisplayName="抽取权重", ToolTip="同一稀有度内的相对权重。权重越大，抽中的机会越高。", ClampMin="1"), Category="候选掉落物") int32 Weight=1;
+    UPROPERTY(EditAnywhere,meta=(DisplayName="最少数量", ClampMin="1"), Category="候选掉落物") int32 MinCount=1;
+    UPROPERTY(EditAnywhere,meta=(DisplayName="最多数量", ClampMin="1"), Category="候选掉落物") int32 MaxCount=1;
 };
-USTRUCT()
+USTRUCT(meta=(DisplayName="搜刮物品池"))
 struct FRaidLootPool
 {
     GENERATED_BODY()
-    UPROPERTY(EditAnywhere) FName ID;
-    UPROPERTY(EditAnywhere) FString Label;
-    UPROPERTY(EditAnywhere,meta=(ClampMin="1",ClampMax="8")) int32 Width=4;
-    UPROPERTY(EditAnywhere,meta=(ClampMin="1",ClampMax="9")) int32 Height=3;
-    UPROPERTY(EditAnywhere,meta=(ClampMin="0",ClampMax="1")) float EmptyChance=0;
-    UPROPERTY(EditAnywhere) TMap<ELootTier,float> TierWeights;
-    UPROPERTY(EditAnywhere,meta=(ClampMin="0",ClampMax="1")) TArray<float> ContinueChances;
-    UPROPERTY(EditAnywhere,meta=(TitleProperty="Item")) TArray<FLootChoice> Choices;
+    UPROPERTY(EditAnywhere, Category="搜刮物品池", meta=(DisplayName="物品池标识")) FName ID;
+    UPROPERTY(EditAnywhere, Category="搜刮物品池", meta=(DisplayName="显示名称")) FString Label;
+    UPROPERTY(EditAnywhere,meta=(DisplayName="容器列数", ClampMin="1",ClampMax="8"), Category="搜刮物品池") int32 Width=4;
+    UPROPERTY(EditAnywhere,meta=(DisplayName="容器行数", ClampMin="1",ClampMax="9"), Category="搜刮物品池") int32 Height=3;
+    UPROPERTY(EditAnywhere,meta=(DisplayName="空箱概率", ToolTip="抽取第一份物品前判定。0 表示跳过空箱判定，1 表示一定为空。", ClampMin="0",ClampMax="1"), Category="搜刮物品池") float EmptyChance=0;
+    UPROPERTY(EditAnywhere, Category="搜刮物品池", meta=(DisplayName="各稀有度权重", ToolTip="先按相对权重抽选稀有度，再从这一档的候选物品中抽选。")) TMap<ELootTier,float> TierWeights;
+    UPROPERTY(EditAnywhere,meta=(DisplayName="逐份追加概率", ToolTip="第一个值是追加第二份物品的概率，后续值依次对应下一份。判定失败即停止，取值为 0 到 1。", ClampMin="0",ClampMax="1"), Category="搜刮物品池") TArray<float> ContinueChances;
+    UPROPERTY(EditAnywhere,meta=(DisplayName="候选物品", TitleProperty="Item"), Category="搜刮物品池") TArray<FLootChoice> Choices;
     void Roll(UInventoryComponent* Grid,FRandomStream& Random,bool Single=false) const;
 };
-USTRUCT()
+USTRUCT(meta=(DisplayName="怪物材料掉落项"))
 struct FMonsterMaterialDrop
 {
     GENERATED_BODY()
-    UPROPERTY(EditAnywhere) FName Item;
-    UPROPERTY(EditAnywhere,meta=(ClampMin="0",ClampMax="1")) float Chance=1;
-    UPROPERTY(EditAnywhere,meta=(ClampMin="1",ClampMax="99")) int32 MinCount=1;
-    UPROPERTY(EditAnywhere,meta=(ClampMin="1",ClampMax="99")) int32 MaxCount=1;
+    UPROPERTY(EditAnywhere, Category="怪物材料掉落项", meta=(DisplayName="物品标识")) FName Item;
+    UPROPERTY(EditAnywhere,meta=(DisplayName="掉落概率", ToolTip="每种材料独立判定。0.4 表示有 40% 的概率掉落该项。", ClampMin="0",ClampMax="1"), Category="怪物材料掉落项") float Chance=1;
+    UPROPERTY(EditAnywhere,meta=(DisplayName="最少数量", ToolTip="此项判定成功后，随机掉落数量的下限。", ClampMin="1",ClampMax="99"), Category="怪物材料掉落项") int32 MinCount=1;
+    UPROPERTY(EditAnywhere,meta=(DisplayName="最多数量", ToolTip="此项判定成功后，随机掉落数量的上限。", ClampMin="1",ClampMax="99"), Category="怪物材料掉落项") int32 MaxCount=1;
 };
-USTRUCT()
+USTRUCT(meta=(DisplayName="怪物掉落配置"))
 struct FMonsterLootProfile
 {
     GENERATED_BODY()
-    UPROPERTY(EditAnywhere) TSoftClassPtr<AActor> Monster;
-    UPROPERTY(EditAnywhere,meta=(TitleProperty="Item")) TArray<FMonsterMaterialDrop> Materials;
+    UPROPERTY(EditAnywhere, Category="怪物掉落配置", meta=(DisplayName="怪物类")) TSoftClassPtr<AActor> Monster;
+    UPROPERTY(EditAnywhere,meta=(DisplayName="可掉落的材料", TitleProperty="Item"), Category="怪物掉落配置") TArray<FMonsterMaterialDrop> Materials;
 };
 UCLASS(Config=Game,DefaultConfig,meta=(DisplayName="遗迹搜刮与地面掉落"))
 class WANGYI_API URaidLootSettings:public UDeveloperSettings
@@ -58,14 +58,14 @@ class WANGYI_API URaidLootSettings:public UDeveloperSettings
     GENERATED_BODY()
 public:
     virtual FName GetCategoryName()const override{return TEXT("Game");}
-    UPROPERTY(Config,EditAnywhere,Category="怪物死亡掉落",meta=(TitleProperty="Monster")) TArray<FMonsterLootProfile> MonsterDrops;
+    UPROPERTY(Config,EditAnywhere,Category="怪物死亡掉落",meta=(DisplayName="各怪物掉落表", TitleProperty="Monster")) TArray<FMonsterLootProfile> MonsterDrops;
     void DropFor(AActor* Enemy) const;
-    UPROPERTY(Config,EditAnywhere,Category="刷新",meta=(TitleProperty="ID")) TArray<FRaidLootPool> Pools;
-    UPROPERTY(Config,EditAnywhere,Category="搜索",meta=(ClampMin="1")) float SearchRadius=250;
-    UPROPERTY(Config,EditAnywhere,Category="搜索",meta=(ClampMin="1")) float SearchHeight=130;
-    UPROPERTY(Config,EditAnywhere,Category="地面",meta=(ClampMin="0",ClampMax="1")) float GroundChance=.55f;
-    UPROPERTY(Config,EditAnywhere,Category="物品",meta=(RequiredAssetDataTags="RowStructure=/Script/wangyi.ItemDefinition")) TSoftObjectPtr<UDataTable> ItemDefinitions;
-    UPROPERTY(VisibleAnywhere,Transient,Category="刷新") FString PoolReport;
+    UPROPERTY(Config,EditAnywhere,Category="刷新",meta=(DisplayName="搜刮物品池", TitleProperty="ID")) TArray<FRaidLootPool> Pools;
+    UPROPERTY(Config,EditAnywhere,Category="搜索",meta=(DisplayName="地面物品搜索半径", ClampMin="1")) float SearchRadius=250;
+    UPROPERTY(Config,EditAnywhere,Category="搜索",meta=(DisplayName="搜索最大高差", ClampMin="1")) float SearchHeight=130;
+    UPROPERTY(Config,EditAnywhere,Category="地面",meta=(DisplayName="地面物品出现概率", ClampMin="0",ClampMax="1")) float GroundChance=.55f;
+    UPROPERTY(Config,EditAnywhere,Category="物品",meta=(DisplayName="物品定义表", RequiredAssetDataTags="RowStructure=/Script/wangyi.ItemDefinition")) TSoftObjectPtr<UDataTable> ItemDefinitions;
+    UPROPERTY(VisibleAnywhere,Transient,Category="刷新", meta=(DisplayName="物品池检查结果")) FString PoolReport;
 #if WITH_EDITOR
     virtual void PostEditChangeProperty(FPropertyChangedEvent& Change)override;
 #endif
@@ -78,29 +78,30 @@ struct FLootRecord
     bool Searched=false;
     bool Unlocked=false;
 };
-UCLASS()
+UCLASS(meta=(DisplayName="本局搜刮记录"))
 class WANGYI_API URaidLootState:public UWorldSubsystem
 {
     GENERATED_BODY()
 public:
     int32 Seed=FMath::Rand();
     TMap<FString,FLootRecord> Records;
+    // Group state survives unloading a streamed level for the duration of this run.
+    TSet<FName> UnlockedChains;
     FRandomStream Stream(const FString& Key)const{return FRandomStream(HashCombine(Seed,GetTypeHash(Key)));}
 };
-UCLASS()
+UCLASS(meta=(DisplayName="地面掉落点"))
 class WANGYI_API ARaidGroundLoot:public AActor
 {
     GENERATED_BODY()
 public:
     ARaidGroundLoot();
-    UPROPERTY(VisibleAnywhere) TObjectPtr<UInventoryComponent> Items;
-    UPROPERTY(EditAnywhere,Category="Loot") FName Pool=TEXT("SurfaceGround");
-    UPROPERTY(EditAnywhere,Category="Loot",meta=(ClampMin="0",ClampMax="1")) float AppearanceChance=.55f;
-    UPROPERTY(EditAnywhere,Category="Loot") FString PointID;
+    UPROPERTY(VisibleAnywhere, Category="地面掉落点", meta=(DisplayName="物品容器")) TObjectPtr<UInventoryComponent> Items;
+    UPROPERTY(EditAnywhere,Category="搜刮", meta=(DisplayName="地面物品池标识")) FName Pool=TEXT("SurfaceGround");
+    UPROPERTY(EditAnywhere,Category="搜刮",meta=(DisplayName="出现概率", ClampMin="0",ClampMax="1")) float AppearanceChance=.55f;
+    UPROPERTY(EditAnywhere,Category="搜刮", meta=(DisplayName="刷新点标识")) FString PointID;
     bool Reachable(const AActor* Player)const;
     void Sync();
     virtual void BeginPlay() override;
 private:
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Visual;
 };
-

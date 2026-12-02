@@ -33,13 +33,15 @@ void ExerciseMonsterDeaths(UWorld* World)
     UE_LOG(LogTemp, Display, TEXT("[MonsterDeath] 玩家位置 %s；5 只怪刷在正前方 1000 处、左右各展开"),
         *Base.ToCompactString());
 
-    const TCHAR* Names[] = {TEXT("BP_MossGuard"), TEXT("BP_TombGuard"), TEXT("BP_SunSentinel"),
-        TEXT("BP_DeepWarden"), TEXT("BP_UncrownedKing")};
+    // 自 main 并入：路径改成完整包名（中文目录照抄；老英文路径 /Game/AI/BP_* 仍在，但这里跟 main 走）
+    const TCHAR* Names[] = {TEXT("/Game/怪物/普通怪物/苔石守卫/BP_苔石守卫"), TEXT("/Game/怪物/普通怪物/幽蓝墓卫/BP_幽蓝墓卫"), TEXT("/Game/怪物/区域首领/日轮圣卫/BP_日轮圣卫"),
+        TEXT("/Game/怪物/区域首领/深庭典狱长/BP_深庭典狱长"), TEXT("/Game/怪物/隐藏首领/无冕之王/BP_无冕之王")};
     const int32 Count = UE_ARRAY_COUNT(Names);
     for (int32 Index=0; Index<Count; ++Index)
     {
-        const FString Name=Names[Index];
-        const FString Path=FString::Printf(TEXT("/Game/AI/%s.%s_C"),*Name,*Name);
+        const FString Package=Names[Index];
+        const FString Name=FPaths::GetCleanFilename(Package);
+        const FString Path=FString::Printf(TEXT("%s.%s_C"),*Package,*Name);
         UClass* Class=LoadClass<ARuinsPatrolGuard>(nullptr,*Path);
         if (!Class) { UE_LOG(LogTemp,Error,TEXT("Death test missing %s"),*Name);continue; }
         const FVector SpawnLocation = Base + Forward * 1000.f

@@ -6,7 +6,7 @@
 #include "BehaviorTree/BTTaskNode.h"
 #include "BTTaskNode_Move.generated.h"
 
-UCLASS()
+UCLASS(meta=(DisplayName="移向目标"))
 class WANGYI_API UBTTaskNode_Move : public UBTTaskNode
 {
 	GENERATED_BODY()

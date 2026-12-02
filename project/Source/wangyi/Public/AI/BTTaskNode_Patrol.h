@@ -14,7 +14,7 @@
  * 注意：BT 节点是同一棵树的多个敌人共享的，"当前目标点"必须放每实例内存，
  * 写成成员变量会让所有怪互相串目标。
  */
-UCLASS()
+UCLASS(meta=(DisplayName="选择巡逻目的地"))
 class WANGYI_API UBTTaskNode_Patrol : public UBTTaskNode
 {
 	GENERATED_BODY()

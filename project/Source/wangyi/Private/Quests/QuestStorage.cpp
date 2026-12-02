@@ -95,8 +95,7 @@ bool URuinsQuests::TransferItem(UInventoryComponent* From,int32 UID,UInventoryCo
     if(!Allowed(From) || !Allowed(To))return false;
     const auto Before=From->Contents(),Other=To->Contents();
     if(Cast<ARaidGroundLoot>(To->GetOwner()))return false;
-    bool GroundSource=From->GetOwner() && From->GetOwner()->IsA<ARaidGroundLoot>();
-    if(!(GroundSource?To->MoveLootStack(From,UID,Rotated,Cell,Slot):To->Transfer(From,UID,Rotated,Cell,Slot)))return false;
+    if (!To->MoveDraggedItem(From,UID,Rotated,Cell,Slot)) return false;
     if((Hub() || From==Safe || To==Safe) && !SaveStorage()){
         From->LoadContents(Before);if(From!=To)To->LoadContents(Other);return false;
     }
@@ -114,7 +113,5 @@ bool URuinsQuests::DepositAll()
     if(SaveStorage())return true;
     CampPack->LoadContents(Before);Warehouse->LoadContents(Other);return false;
 }
-
-
 
 

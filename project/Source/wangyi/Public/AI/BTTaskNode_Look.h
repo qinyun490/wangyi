@@ -13,7 +13,7 @@
  * 注意：BT 节点是同一棵树的多个敌人共享的，"已经朝了多久"必须放在每实例内存里，
  * 不能写成节点的成员变量，否则多个怪会互相串。
  */
-UCLASS()
+UCLASS(meta=(DisplayName="看向目标"))
 class WANGYI_API UBTTaskNode_Look : public UBTTaskNode
 {
 	GENERATED_BODY()

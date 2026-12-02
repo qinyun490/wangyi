@@ -6,50 +6,50 @@
 #include "Engine/DataAsset.h"
 #include "Weapon_DataAsset.generated.h"
 
-UCLASS()
+UCLASS(meta=(DisplayName="武器参数配置"))
 class WANGYI_API UWeapon_DataAsset : public UDataAsset
 {
 	GENERATED_BODY()
 
 public:
 	/** 开一枪造成的伤害(点数)。霰弹枪是"每颗弹丸"的伤害,总伤害 = 伤害 × 弹丸数 */
-	UPROPERTY(EditAnywhere, Category = "Weapon", meta = (DisplayName = "伤害", ClampMin = 0))
+	UPROPERTY(EditAnywhere, Category="武器", meta = (DisplayName = "伤害", ClampMin = 0))
 	float Damage = 25.0f;
 
 	/** 射速(每秒发射数) */
-	UPROPERTY(EditAnywhere, Category = "Weapon", meta = (DisplayName = "射速", ClampMin = 0))
+	UPROPERTY(EditAnywhere, Category="武器", meta = (DisplayName = "射速", ClampMin = 0))
 	float RateOfFire = 10.0f;
 
 	/** 弹匣容量(发) */
-	UPROPERTY(EditAnywhere, Category = "Weapon", meta = (DisplayName = "弹匣容量", ClampMin = 1))
+	UPROPERTY(EditAnywhere, Category="武器", meta = (DisplayName = "弹匣容量", ClampMin = 1))
 	int32 MagazineSize = 30;
 
 	/** 换弹时间(秒) */
-	UPROPERTY(EditAnywhere, Category = "Weapon", meta = (DisplayName = "换弹时间", ClampMin = 0))
+	UPROPERTY(EditAnywhere, Category="武器", meta = (DisplayName = "换弹时间", ClampMin = 0))
 	float ReloadTime = 2.5f;
 
 	/** 基础扩散(度) */
-	UPROPERTY(EditAnywhere, Category = "Weapon", meta = (DisplayName = "基础扩散", ClampMin = 0))
+	UPROPERTY(EditAnywhere, Category="武器", meta = (DisplayName = "基础扩散", ClampMin = 0))
 	float BaseSpread = 3.0f;
 
 	/** 扩散恢复速度(度/秒,不开火时扩散每秒钟缩小多少) */
-	UPROPERTY(EditAnywhere, Category = "Weapon", meta = (DisplayName = "扩散恢复速度", ClampMin = 0))
+	UPROPERTY(EditAnywhere, Category="武器", meta = (DisplayName = "扩散恢复速度", ClampMin = 0))
 	float SpreadRecoverySpeed = 10.0f;
 
 	/** 有效射程(厘米) */
-	UPROPERTY(EditAnywhere, Category = "Weapon", meta = (DisplayName = "有效射程", ClampMin = 0))
+	UPROPERTY(EditAnywhere, Category="武器", meta = (DisplayName = "有效射程", ClampMin = 0))
 	float MaxRange = 10000.0f;
 
 	/** 后坐力(视角上抬幅度) */
-	UPROPERTY(EditAnywhere, Category = "Weapon", meta = (DisplayName = "后坐力", ClampMin = 0))
+	UPROPERTY(EditAnywhere, Category="武器", meta = (DisplayName = "后坐力", ClampMin = 0))
 	float Recoil = 1.5f;
 
 	/** 连发(true=按住连发,false=单发) */
-	UPROPERTY(EditAnywhere, Category = "Weapon", meta = (DisplayName = "连发"))
+	UPROPERTY(EditAnywhere, Category="武器", meta = (DisplayName = "连发"))
 	bool bIsAutomatic = true;
 
 	/** 是否可开镜(瞄准镜/ADS) */
-	UPROPERTY(EditAnywhere, Category = "Weapon", meta = (DisplayName = "可开镜"))
+	UPROPERTY(EditAnywhere, Category="武器", meta = (DisplayName = "可开镜"))
 	bool bCanAimDownSights = false;
 
 	/** 瞄准时扩散收紧比例:瞄准期间扩散的"地板"与每发涨幅都按它缩放(0.35 = 收紧到 35%)。
@@ -58,23 +58,23 @@ public:
 	float AimSpreadScale = 0.35f;
 
 	/** 霰弹枪每枪的弹丸数(其他枪械忽略此字段) */
-	UPROPERTY(EditAnywhere, Category = "Weapon", meta = (DisplayName = "弹丸数", ClampMin = 1))
+	UPROPERTY(EditAnywhere, Category="武器", meta = (DisplayName = "弹丸数", ClampMin = 1))
 	int32 PelletCount = 8;
 
 	/** 投掷物:爆炸伤害半径(厘米) */
-	UPROPERTY(EditAnywhere, Category = "Weapon", meta = (DisplayName = "爆炸半径", ClampMin = 0))
+	UPROPERTY(EditAnywhere, Category="武器", meta = (DisplayName = "爆炸半径", ClampMin = 0))
 	float ExplosionRadius = 300.0f;
 
 	/** 投掷物:引信时间(秒,出手到爆炸) */
-	UPROPERTY(EditAnywhere, Category = "Weapon", meta = (DisplayName = "引信时间", ClampMin = 0))
+	UPROPERTY(EditAnywhere, Category="武器", meta = (DisplayName = "引信时间", ClampMin = 0))
 	float FuseTime = 3.0f;
 
 	/** 投掷物:出手初速度(厘米/秒) */
-	UPROPERTY(EditAnywhere, Category = "Weapon", meta = (DisplayName = "投掷速度", ClampMin = 0))
+	UPROPERTY(EditAnywhere, Category="武器", meta = (DisplayName = "投掷速度", ClampMin = 0))
 	float ThrowSpeed = 2000.0f;
 
 	/** 近战:挥砍判定宽度(厘米,球体扫掠半径) */
-	UPROPERTY(EditAnywhere, Category = "Weapon", meta = (DisplayName = "近战判定半径", ClampMin = 0))
+	UPROPERTY(EditAnywhere, Category="武器", meta = (DisplayName = "近战判定半径", ClampMin = 0))
 	float MeleeRadius = 40.0f;
 
 	/** 近战:前摇时长(秒),挥砍动作从起手到判定生效 */
@@ -90,10 +90,10 @@ public:
 	float MeleeRecoveryTime = 0.5f;
 
 	/** 购买价格(经济系统) */
-	UPROPERTY(EditAnywhere, Category = "Weapon", meta = (DisplayName = "购买价格", ClampMin = 0))
+	UPROPERTY(EditAnywhere, Category="武器", meta = (DisplayName = "购买价格", ClampMin = 0))
 	int32 Price = 0;
 
 	/** 击杀奖励(经济系统) */
-	UPROPERTY(EditAnywhere, Category = "Weapon", meta = (DisplayName = "击杀奖励", ClampMin = 0))
+	UPROPERTY(EditAnywhere, Category="武器", meta = (DisplayName = "击杀奖励", ClampMin = 0))
 	int32 KillReward = 0;
 };

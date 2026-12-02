@@ -11,12 +11,12 @@ bool FRaidLootTest::RunTest(const FString&)
     const FName Shard=TEXT("RuinsShard");
     int32 UID=Ground->AddItemAuto(Shard,4);
     int32 Owned=Pack->AddItemAuto(Shard,8);
-    TestTrue(TEXT("Drop transfers only available room"),Pack->MoveLootStack(Ground,UID,false,{0,0},INDEX_NONE));
+    TestTrue(TEXT("Drop transfers only available room"),Pack->MoveDraggedItem(Ground,UID,false,{0,0},INDEX_NONE));
     FInventoryItem I;
     TestTrue(TEXT("Remainder stays on ground"),Ground->FindItem(UID,I) && I.StackCount==2);
     TestTrue(TEXT("Existing UID topped up"),Pack->FindItem(Owned,I) && I.StackCount==10);
     TestEqual(TEXT("Full bag collects zero"),Pack->ReceiveLoot(Shard,2),0);
-    TestFalse(TEXT("Full stack rejects drag"),Pack->MoveLootStack(Ground,UID,false,{0,0},INDEX_NONE));
+    TestFalse(TEXT("Full stack rejects drag"),Pack->MoveDraggedItem(Ground,UID,false,{0,0},INDEX_NONE));
 
     FRaidLootPool Pool;Pool.Width=3;Pool.Height=1;
     Pool.ContinueChances={0.f,.8f};Pool.TierWeights.Add(ELootTier::Fine,1);

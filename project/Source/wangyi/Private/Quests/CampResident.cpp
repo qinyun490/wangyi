@@ -1,4 +1,5 @@
 #include "Quests/CampResident.h"
+#include "Characters/ExplorerLocomotion.h"
 #include "Kismet/GameplayStatics.h"
 #include "Quests/CampStation.h"
 #include "Quests/RuinsQuests.h"
@@ -11,6 +12,8 @@
 ACampResident::ACampResident()
 {
     GetCapsuleComponent()->InitCapsuleSize(32,84);
+    UExplorerLocomotion::ConfigureBody(*this, true);
+    CreateDefaultSubobject<UExplorerLocomotion>(TEXT("ExplorerLocomotion"));
     auto* Eye=CreateDefaultSubobject<UCameraComponent>(TEXT("Eyes"));
     Eye->SetupAttachment(GetCapsuleComponent());Eye->SetRelativeLocation(FVector(0,0,65));
     Eye->bUsePawnControlRotation=true;Eye->FieldOfView=85;
@@ -22,8 +25,16 @@ void ACampResident::SetupPlayerInputComponent(UInputComponent* Input)
     Super::SetupPlayerInputComponent(Input);
     Input->BindAxisKey(EKeys::MouseX).AxisDelegate.GetDelegateForManualSet().BindLambda([this](float V){AddControllerYawInput(V);});
     Input->BindAxisKey(EKeys::MouseY).AxisDelegate.GetDelegateForManualSet().BindLambda([this](float V){AddControllerPitchInput(V);});
+    Input->BindKey(EKeys::SpaceBar, IE_Pressed, this, &ACampResident::CampJump);
+    Input->BindKey(EKeys::SpaceBar, IE_Released, this, &ACharacter::StopJumping);
     Input->BindKey(EKeys::E,IE_Pressed,this,&ACampResident::Interact);
 }
+void ACampResident::CampJump()
+{
+    const auto* Hub = GetWorld()->GetAuthGameMode<AQuestHubMode>();
+    if (Hub && !Hub->HasCampPanel()) Jump();
+}
+
 void ACampResident::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
@@ -56,7 +67,7 @@ void ACampResident::Interact()
     GetCharacterMovement()->StopMovementImmediately();
     switch (Station->StationType)
     {
-    case ECampStationType::Departure: UGameplayStatics::OpenLevel(this,TEXT("/Game/Maps/L_Ruins_v009")); break;
+    case ECampStationType::Departure: UGameplayStatics::OpenLevel(this,TEXT("/Game/地图/遗迹/L_遗迹总图")); break;
     case ECampStationType::Board: Hub->ShowBoard(); break;
     case ECampStationType::Craft: Hub->OpenCommerce(ECampAction::Craft); break;
     case ECampStationType::Shop: Hub->OpenCommerce(ECampAction::Buy); break;
@@ -69,7 +80,16 @@ void ACampHouseHUD::DrawHUD()
     Super::DrawHUD();
     auto* Resident = Cast<ACampResident>(GetOwningPawn());
     if (!Canvas || !Resident) return;
+    if (auto* Hub = GetWorld()->GetAuthGameMode<AQuestHubMode>(); Hub && Hub->HasCampPanel()) return;
     if (auto* Station = Resident->FocusedStation())
-        DrawText(Station->StationType == ECampStationType::Departure ? FString(TEXT("E  出发前往遗迹")) : FString::Printf(TEXT("E  打开%s"), *Station->DisplayName()), FLinearColor(.98,.93,.79), 28, Canvas->SizeY-64, nullptr, 1.25f);
+    {
+        const float S = FMath::Min(Canvas->SizeX / 1280.f, Canvas->SizeY / 720.f);
+        const float X = Canvas->SizeX * .5f - 118*S, Y = Canvas->SizeY * .76f;
+        DrawRect(FLinearColor(.017,.025,.031,.92),X,Y,236*S,42*S);
+        DrawRect(FLinearColor(.65,.4,.14),X,Y,236*S,S);
+        DrawText(TEXT("E"),FLinearColor(1,.72,.31),X+15*S,Y+10*S,nullptr,1.1f*S);
+        const FString Action = Station->StationType == ECampStationType::Departure ? FString(TEXT("出发前往遗迹")) : FString::Printf(TEXT("打开%s"),*Station->DisplayName());
+        DrawText(Action,FLinearColor(.97,.86,.66),X+49*S,Y+10*S,nullptr,1.1f*S);
+    }
 }
 

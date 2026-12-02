@@ -11,23 +11,23 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FJoinRoomRequested, int32, RoomIndex
 class UTextBlock;
 class UButton;
 
-UCLASS(Blueprintable)
+UCLASS(Blueprintable, meta=(DisplayName="房间条目"))
 class WANGYI_API URoomSlotWidget : public UUserWidget
 {
 	GENERATED_BODY()
 
 public:
-    UPROPERTY(BlueprintAssignable) FJoinRoomRequested OnJoinRequested;
+    UPROPERTY(BlueprintAssignable, meta=(DisplayName="请求加入时")) FJoinRoomRequested OnJoinRequested;
 	// 房间名
-	UPROPERTY(meta = (BindWidget))
+	UPROPERTY(meta = (DisplayName="房间名称文字", BindWidget))
 	UTextBlock* RoomNameText;
 
 	// 人数(格式:当前/上限)
-	UPROPERTY(meta = (BindWidget))
+	UPROPERTY(meta = (DisplayName="玩家人数文字", BindWidget))
 	UTextBlock* PlayerCountText;
 
 	// 加入按钮
-	UPROPERTY(meta = (BindWidget))
+	UPROPERTY(meta = (DisplayName="加入按钮", BindWidget))
 	UButton* JoinButton;
 
 	// 用房间数据填充这条目的显示

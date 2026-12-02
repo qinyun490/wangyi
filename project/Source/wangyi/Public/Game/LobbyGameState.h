@@ -11,7 +11,7 @@ class UInputMappingContext;
 // 房间列表变化时广播(客户端 OnRep_Rooms 触发,UI 订阅它自动刷新)
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnRoomsChanged);
 
-USTRUCT()
+USTRUCT(meta=(DisplayName="房间信息"))
 struct FRoomInfo
 {
 	GENERATED_BODY()
@@ -38,7 +38,7 @@ struct FRoomInfo
 		: RoomName(InRoomName), Mode(InMode), CurrentPlayers(InCurrentPlayers), MaxPlayers(InMaxPlayers), ServerAddress(InServerAddress) {}
 };
 
-UCLASS()
+UCLASS(meta=(DisplayName="大厅状态"))
 class WANGYI_API ALobbyGameState : public AGameStateBase
 {
 	GENERATED_BODY()
@@ -49,7 +49,7 @@ public:
 	TArray<FRoomInfo> Rooms;
 
 	// 房间列表变化时广播(客户端收到复制后触发,UI 订阅它重建列表)
-	UPROPERTY(BlueprintAssignable, Category = "Rooms")
+	UPROPERTY(BlueprintAssignable, Category="房间", meta=(DisplayName="房间列表变化时"))
 	FOnRoomsChanged OnRoomsChanged;
 
 	// 服务器权威:往列表加一个房间。只有服务器能调;客户端想加要走 RPC。

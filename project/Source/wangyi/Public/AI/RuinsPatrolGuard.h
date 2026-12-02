@@ -1,13 +1,37 @@
-// 系统：AI / 职责：遗迹巡逻守卫——带模型的怪物，沿 ARuinsPatrolPoint 组成的路线巡逻；感知到玩家后从巡逻树切到战斗树主动攻击；静态 Populate() 往子关卡批量刷守卫 / 信号：无 / 方法：Populate, GetPatrolTarget, AdvancePatrolTarget, Tick, BeginPlay, UpdateCombat / 依赖：AEnemyCharacter, ARuinsPatrolPoint, UBehaviorTree, USkeletalMesh, UAnimSequence, UAIDataAsset
+// 系统：AI / 职责：遗迹巡逻守卫——带模型的怪物，沿 ARuinsPatrolPoint 组成的路线巡逻；感知到玩家后从巡逻树切到战斗树主动攻击；同时承载 main 并入的「遭遇状态机」（伏击/精英/追击/攻击/归位）与 Boss 激光 / 信号：无 / 方法：Populate, SpawnOnRoute, Tick, BeginPlay, UpdateCombat, SenseEncounter, TryBeginStrike, TickStrike / 依赖：AEnemyCharacter, ARuinsPatrolPoint, UBehaviorTree, USkeletalMesh, UAnimSequence, UAIDataAsset, ARuinsBossBeam
 // 挂载场景：由 ARuinsMapGameMode 在子关卡加载后 Populate 出来；也可在关卡里直接摆
 #pragma once
 
 #include "AI/EnemyCharacter.h"
+#include "Subsystems/WorldSubsystem.h"
 #include "RuinsPatrolGuard.generated.h"
 
 class ARuinsPatrolPoint;
 class UAnimSequence;
 class UBehaviorTree;
+class ULevel;
+class ASurvivalGameMode;
+class UBlackboardComponent;
+class UPointLightComponent;
+class ARuinsBossBeam;
+
+// 遭遇系统的跨关卡状态（main 并入）：已被清掉的刷新槽位不能在同一局里重新长出来。
+// 放在 WorldSubsystem 而不是 Actor 上：子关卡卸载/重载后状态要能活下来。
+UCLASS(meta=(DisplayName="遗迹遭遇状态"))
+class WANGYI_API URuinsEncounterState : public UWorldSubsystem
+{
+    GENERATED_BODY()
+public:
+    // Dead route slots stay dead across level streaming. Living slots may reload.
+    TSet<FString> DefeatedSlots;
+};
+
+// main 并入的遭遇状态机枚举（RuinsEncounterTasks.cpp / 行为树 / 测试都读它，不能改名）
+UENUM(BlueprintType, meta=(DisplayName="怪物行动状态"))
+enum class ERuinsGuardState : uint8 { Patrol UMETA(DisplayName="巡逻"), Dormant UMETA(DisplayName="潜伏"), Chasing UMETA(DisplayName="追击"), Attacking UMETA(DisplayName="攻击"), Returning UMETA(DisplayName="归位"), Stopped UMETA(DisplayName="已停止") };
+
+UENUM(BlueprintType, meta=(DisplayName="怪物战斗风格"))
+enum class ERuinsCombatStyle : uint8 { Stone UMETA(DisplayName="苔石守卫"), Caster UMETA(DisplayName="幽蓝墓卫"), Sentinel UMETA(DisplayName="日轮圣卫"), Warden UMETA(DisplayName="深庭典狱长"), King UMETA(DisplayName="无冕之王") };
 
 UCLASS(Blueprintable)
 class WANGYI_API ARuinsPatrolGuard : public AEnemyCharacter
@@ -15,9 +39,22 @@ class WANGYI_API ARuinsPatrolGuard : public AEnemyCharacter
     GENERATED_BODY()
 public:
     ARuinsPatrolGuard();
-    static void Populate(ULevel* Level, TSubclassOf<ARuinsPatrolGuard> GuardClass);
+
+    // ==== 刷怪（main 的带预算/上限/伏击路线版本；调用方见 RoleBEncounterTests）====
+    static int32 Populate(ULevel* Level, TSubclassOf<ARuinsPatrolGuard> GuardClass,
+        ASurvivalGameMode* Mode, int32 SpawnBudget = 2, int32 LevelLimit = 16,
+        const TArray<FName>& AmbushRoutes = {});
+    // 在一条路线的第 Start 个点上刷一只，并登记槽位/遭遇配置
+    static ARuinsPatrolGuard* SpawnOnRoute(ULevel* Level, TSubclassOf<ARuinsPatrolGuard> Class,
+        const TArray<ARuinsPatrolPoint*>& Route, int32 Start, const FString& Slot, bool Ambush=false, bool Elite=false);
+
     virtual void Tick(float DeltaSeconds) override;
     virtual void BeginPlay() override;
+    virtual void Died() override;
+    virtual float TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent,
+        AController* EventInstigator, AActor* DamageCauser) override;
+    virtual void PossessedBy(AController* NewController) override;
+
     // 注意：GetPatrolTarget / AdvancePatrolTarget 已上提到 AEnemyCharacter（2026-12-02），
     // 本类不再自己声明，直接用基类那份——这样 5 种怪和守卫走的是同一套寻路。
 
@@ -30,7 +67,7 @@ public:
     // 里**一个战斗节点都没有**（已核对：无 Fire/Look/HasEnemy/MJTarget），而本工程没有
     // 编辑器侧改资产的通道。切到 develop 已经跑通的 BT_MJEnemy 能直接复用
     // Fire / Look / HasEnemy 装饰器 / MJTarget 服务，行为也和 5 种怪保持一致。
-    // 切回来**不会丢巡逻进度**：巡逻点存在本类 C++ 的 Points/NextPoint 里，
+    // 切回来**不会丢巡逻进度**：巡逻点存在基类 AEnemyCharacter 的 PatrolPoints 里，
     // 由 UBTTask_RuinsPatrolPoint 每次运行时向黑板写入 PatrolTarget，不在黑板里持久保存。
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat") TObjectPtr<UBehaviorTree> CombatTree;
 
@@ -42,13 +79,55 @@ public:
     //   ② 本类在 Tick 里检测"想走但速度≈0"，超时就找一条最近的横向可通行点绕过去；
     //   ③ 横向量按 UniqueID 取左/右——相遇的两只 ID 不同，会各自往相反方向让，打破对称，不会继续顶死。
     UPROPERTY(EditAnywhere, Category="Patrol", meta = (ClampMin = "0")) float StuckSpeedThreshold = 12.f;
-    UPROPERTY(EditAnywhere, Category="Patrol", meta = (ClampMin = "0")) float StuckSeconds = 0.7f;
     UPROPERTY(EditAnywhere, Category="Patrol", meta = (ClampMin = "0")) float DetourLateralDistance = 160.f;
     UPROPERTY(EditAnywhere, Category="Patrol", meta = (ClampMin = "0")) float DetourCooldownSeconds = 1.5f;
 
     // 算一个"绕开挡路者"的落脚点：从当前位置朝目标方向横向偏移，再投影到导航网格上。
     // 投影失败（该点不在导航网格上 / 没有导航数据）返回 false，调用方这次就放弃绕行，不要乱走。
     bool ComputeDetourPoint(const FVector& Target, FVector& OutPoint) const;
+
+    // ==== 遭遇状态机（自 main 并入：伏击/精英、追击超距归位、攻击前摇与多段命中）====
+
+    // 敌人被打醒/配置为伏击或精英。精英会一次性抬生命上限与伤害（只应用一次）
+    void ConfigureEncounter(bool bInAmbush, bool bInElite);
+    // 行为树服务（UBTService_RuinsSense）每帧调用：把感知结果写成黑板快照并推进遭遇状态
+    void SenseEncounter(UBlackboardComponent& Board, float DeltaSeconds);
+    bool TryBeginStrike(ACombatCharacter* Player);
+    bool TickStrike(ACombatCharacter* Player, float DeltaSeconds);
+    void EndStrike();
+    void RecordMoveFailure(FName Goal, UBlackboardComponent& Board);
+    void ClearMoveFailures() { ConsecutiveRecoveries = 0; }
+    void FinishReturn(UBlackboardComponent& Board);
+    void StopEncounter() { SetEncounterState(ERuinsGuardState::Stopped); }
+    float GetStrikeRange() const;
+    bool CanSeeTarget(const ACombatCharacter* Target, float Radius) const;
+
+    UPROPERTY(EditDefaultsOnly, Category="Combat", meta=(DisplayName="战斗风格")) ERuinsCombatStyle CombatStyle = ERuinsCombatStyle::Stone;
+    UPROPERTY(EditDefaultsOnly, Category="Combat", meta=(DisplayName="普通攻击动画")) TObjectPtr<UAnimSequence> AttackAnimation;
+    UPROPERTY(EditDefaultsOnly, Category="Combat", meta=(DisplayName="特殊攻击动画")) TObjectPtr<UAnimSequence> SpecialAnimation;
+    UPROPERTY(EditDefaultsOnly, Category="Combat", meta=(DisplayName="施法距离", ClampMin="100")) float CastRange = 1000.f;
+    UPROPERTY(EditDefaultsOnly, Category="Combat", meta=(DisplayName="远程保持距离", ClampMin="0")) float KeepDistance = 420.f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Encounter", meta=(DisplayName="启用伏击")) bool bAmbush = false;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Encounter", meta=(DisplayName="精英怪物")) bool bElite = false;
+    UPROPERTY(EditAnywhere, Category="Encounter", meta=(DisplayName="发现目标半径", ClampMin="0")) float DetectionRadius = 800.f;
+    UPROPERTY(EditAnywhere, Category="Encounter", meta=(DisplayName="伏击触发半径", ClampMin="0")) float AmbushRadius = 350.f;
+    UPROPERTY(EditAnywhere, Category="Encounter", meta=(DisplayName="最大追击半径", ClampMin="1")) float LeashRadius = 2200.f;
+    UPROPERTY(EditAnywhere, Category="Encounter", meta=(DisplayName="追击速度", ClampMin="1")) float ChaseSpeed = 360.f;
+    UPROPERTY(EditAnywhere, Category="Encounter", meta=(DisplayName="近战伤害", ClampMin="0")) float MeleeDamage = 12.f;
+    UPROPERTY(EditAnywhere, Category="Encounter", meta=(DisplayName="近战距离", ClampMin="1")) float MeleeRange = 150.f;
+    UPROPERTY(EditAnywhere, Category="Encounter", meta=(DisplayName="攻击前摇（秒）", ClampMin="0.1")) float AttackWindup = .45f;
+    UPROPERTY(EditAnywhere, Category="Encounter", meta=(DisplayName="攻击间隔（秒）", ClampMin="0.1")) float AttackInterval = 1.5f;
+    UPROPERTY(EditAnywhere, Category="Encounter", meta=(DisplayName="失去视线宽限（秒）", ClampMin="0.1")) float LostSightSeconds = 3.f;
+    // 卡住判定时间：既给"移动失败退避"（RecordMoveFailure）用，也给下面的绕行判定用。
+    // 两边原本各有一个同名成员（我们 0.7 / main 2.0），这里合成一个，保我们的默认值。
+    UPROPERTY(EditAnywhere, Category="Encounter", meta=(DisplayName="卡住判定时间（秒）", ClampMin="0.1")) float StuckSeconds = 0.7f;
+    UPROPERTY(BlueprintReadOnly, Category="Encounter", meta=(DisplayName="当前行动状态")) ERuinsGuardState EncounterState = ERuinsGuardState::Patrol;
+    UPROPERTY(BlueprintReadOnly, Category="Encounter", meta=(DisplayName="脱困次数")) int32 RecoveryCount = 0;
+    UPROPERTY(BlueprintReadOnly, Category="Encounter", meta=(DisplayName="已唤醒")) bool bAwakened = false;
+    UPROPERTY(BlueprintReadOnly, Category="Encounter", meta=(DisplayName="刷新位置标识")) FString SpawnSlot;
+    UFUNCTION(BlueprintImplementableEvent, Category="Encounter", meta=(DisplayName="攻击开始时")) void OnAttackStarted();
+    UFUNCTION(BlueprintImplementableEvent, Category="Encounter", meta=(DisplayName="唤醒时")) void OnAwakened();
 
 private:
     // 巡逻点与进度（Points/NextPoint/Direction）已上提到 AEnemyCharacter（2026-12-02），
@@ -71,4 +150,31 @@ private:
     void UpdateStuckDetour(float DeltaSeconds);
     float StuckTimer = 0.f;
     float DetourCooldown = 0.f;
+
+    // ==== 遭遇状态机内部状态（自 main 并入）====
+    bool bEncounterConfigured = false;
+    bool bEliteApplied = false;
+    FVector HomeLocation = FVector::ZeroVector;
+    FVector LastSeenLocation = FVector::ZeroVector;
+    float PatrolSpeed = 145.f;
+    float LostSightTime = 0.f;
+    double NextStrikeTime = 0.;
+    double NextMoveTime = 0.;
+    FName FailedGoal;
+    float AttackTime = 0, RecoveryEnd = 0, ImpactRange = 0;
+    int32 AttackNumber = 0, NextImpact = 0;
+    bool bCasting = false, bSpecial = false;
+    UPROPERTY(EditDefaultsOnly, Category="Combat|BossBeam", meta=(DisplayName="光束半径（厘米）", ClampMin="1", ClampMax="60"))
+    float LaserRadius = 13.f;
+    UPROPERTY(EditDefaultsOnly, Category="Combat|BossBeam", meta=(DisplayName="单束持续时间（秒）", ClampMin=".04", ClampMax="1.5"))
+    float LaserDuration = .32f;
+    UPROPERTY() TObjectPtr<class ARuinsBossBeam> Beam;
+    UPROPERTY() TObjectPtr<class UPointLightComponent> CastLight;
+    void ClearBeam();
+    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+    TArray<float> ImpactTimes;
+    void BeginStrike(ACombatCharacter* Player);
+    void ResolveStrike(ACombatCharacter* Player);
+    int32 ConsecutiveRecoveries = 0;
+    void SetEncounterState(ERuinsGuardState NewState);
 };

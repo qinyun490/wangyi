@@ -9,8 +9,8 @@ void ARuinsPassageStreamer::BeginPlay()
 {
     Super::BeginPlay();
 
-    Surface = UGameplayStatics::GetStreamingLevel(this, TEXT("L_Surface"));
-    Underground = UGameplayStatics::GetStreamingLevel(this, TEXT("L_Underground"));
+    Surface = UGameplayStatics::GetStreamingLevel(this, TEXT("L_地表"));
+    Underground = UGameplayStatics::GetStreamingLevel(this, TEXT("L_地下"));
 
     if (!TopTrigger || !BottomTrigger || !SurfaceExitTrigger || !SurfacePreloadTrigger || !Surface || !Underground)
     {
@@ -96,5 +96,4 @@ void ARuinsPassageStreamer::TryFinishPassage()
     LevelToUnload->SetShouldBeVisible(false);
     LevelToUnload->SetShouldBeLoaded(false);
 }
-
 

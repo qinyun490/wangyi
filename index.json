@@ -808,6 +808,18 @@
                           "rule":  "§1.5 收工前全量自动化测试必须通过",
                           "reason":  "自 main 并入的编辑器 PIE 测试 Wangyi.Inventory.DesignerLayout 在本仓无头自动化跑法下静默失败（它自己窗口里没有任何断言错误；同结构、同样起 PIE 的 CampCommerce/QuestBoard 都通过），2026-11-25 用 EAutomationTestFlags::Disabled 暂时禁用，待有人在真编辑器带 UI 跑一次定位后恢复",
                           "priority":  "中"
+                      },
+                      {
+                          "path":  "project/Source/wangyi/Private/AI/RuinsPatrolGuard.cpp",
+                          "rule":  "§3.2 单文件不超过 400 行",
+                          "reason":  "自 main 并入守卫遭遇状态机（感知/架设/攻击/返回/伏击/Boss 光束）后行数升至 646；拆分会牵动大量已配好的 BP 与行为树，暂记欠账（当前 646 行）",
+                          "priority":  "中"
+                      },
+                      {
+                          "path":  "project/Source/wangyi/Private/Characters/RuinsMapCharacter.cpp",
+                          "rule":  "§3.2 单文件不超过 400 行",
+                          "reason":  "自 main 并入战术地图底图与射击相关逻辑后升至 409 行（我方已拆出 _Camp.cpp 与 _Aim.cpp）；再拆需谨慎评估输入绑定（当前 409 行）",
+                          "priority":  "中"
                       }
                   ],
     "allowFiles":  [

@@ -168,6 +168,10 @@ private:
 
 	FTimerHandle DeathFinishTimer;
 
+	// 看门狗截止时间（自 main 并入）：定时器万一在一次投递中连发，也不会把动画播一半的
+	// 尸体提前销毁——超过这个时间点才无条件收尾。
+	double DeathCleanupDeadline = 0.0;
+
 	// 定时轮询：动画真的播到头（或本机是专用服务器）才允许销毁
 	void CheckDeathPlayback();
 };

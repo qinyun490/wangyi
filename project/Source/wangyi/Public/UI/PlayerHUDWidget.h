@@ -12,21 +12,21 @@ class UTextBlock;
 /**
  * 
  */
-UCLASS()
+UCLASS(meta=(DisplayName="玩家状态界面"))
 class WANGYI_API UPlayerHUDWidget : public UUserWidget
 {
 	GENERATED_BODY()
 	
-	UPROPERTY(meta = (BindWidget))
+	UPROPERTY(meta = (DisplayName="生命进度条", BindWidget))
 	UProgressBar* Health;
 
-	UPROPERTY(meta = (BindWidget))
+	UPROPERTY(meta = (DisplayName="弹药文字", BindWidget))
 	UTextBlock* AmmoText;
 	
-	UPROPERTY(meta = (BindWidget))
+	UPROPERTY(meta = (DisplayName="击败数", BindWidget))
 	UTextBlock* Kills;
 	
-	UPROPERTY(meta = (BindWidget))
+	UPROPERTY(meta = (DisplayName="死亡次数", BindWidget))
 	UTextBlock* Death;
 	
 public:

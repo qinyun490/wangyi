@@ -2,6 +2,8 @@
 #include "Quests/RuinsQuests.h"
 #include "Inventory/InventoryComponent.h"
 #include "Components/Button.h"
+#include "Components/Image.h"
+#include "Engine/Texture2D.h"
 #include "Components/TextBlock.h"
 #include "Components/GridPanel.h"
 #include "Components/GridSlot.h"
@@ -14,15 +16,38 @@ void UCampCommerceEntry::NativeOnInitialized()
     Super::NativeOnInitialized();
     EntryButton->OnClicked.AddDynamic(this,&UCampCommerceEntry::Choose);
 }
-void UCampCommerceEntry::Display(const FString& Label,int32 Delta)
+void UCampCommerceEntry::Display(const FString& Label,UTexture2D* Icon,int32 Delta)
 {
     EntryText->SetText(FText::FromString(Label));
+    if(EntryIcon){
+        EntryIcon->SetBrushFromTexture(Icon,false);
+        EntryIcon->SetVisibility(Icon?ESlateVisibility::HitTestInvisible:ESlateVisibility::Collapsed);
+    }
     if(AddedMark)AddedMark->SetVisibility(Delta>0?ESlateVisibility::HitTestInvisible:ESlateVisibility::Collapsed);
     if(SpentMark)SpentMark->SetVisibility(Delta<0?ESlateVisibility::HitTestInvisible:ESlateVisibility::Collapsed);
+}
+void UCampCommerceEntry::MarkSelected(bool bSelected)
+{
+    if(bSelected==bMarked)return;
+    FButtonStyle Style=EntryButton->GetStyle();
+    if(bSelected)IdleBrush=Style.Normal;
+    Style.SetNormal(bSelected?Style.Hovered:IdleBrush);
+    EntryButton->SetStyle(Style);
+    bMarked=bSelected;
+}
+FReply UCampCommerceScreen::NativeOnPreviewKeyDown(const FGeometry& Geometry,const FKeyEvent& Key)
+{
+    if(Key.GetKey()==EKeys::Escape)
+    {
+        if(!Key.IsRepeat())Back();
+        return FReply::Handled();
+    }
+    return Super::NativeOnPreviewKeyDown(Geometry,Key);
 }
 void UCampCommerceScreen::NativeOnInitialized()
 {
     Super::NativeOnInitialized();
+    SetIsFocusable(true);
     if(auto* UpgradeButton=Cast<UButton>(GetWidgetFromName(TEXT("UpgradeButton")))) UpgradeButton->OnClicked.AddDynamic(this,&UCampCommerceScreen::Upgrade);
     CloseButton->OnClicked.AddDynamic(this,&UCampCommerceScreen::Back);
     ConfirmButton->OnClicked.AddDynamic(this,&UCampCommerceScreen::Confirm);
@@ -31,7 +56,9 @@ void UCampCommerceScreen::NativeOnInitialized()
     if(ModeButton)ModeButton->OnClicked.AddDynamic(this,&UCampCommerceScreen::SwitchMode);
     QuantityInput->SetMinValue(1);QuantityInput->SetMaxValue(99);
     QuantityInput->SetMinSliderValue(1);QuantityInput->SetMaxSliderValue(99);
-    QuantityInput->SetDelta(1);QuantityInput->SetMaxFractionalDigits(0);
+    QuantityInput->SetDelta(1);
+    QuantityInput->SetMinFractionalDigits(0);
+    QuantityInput->SetMaxFractionalDigits(0);
     QuantityInput->OnValueChanged.AddDynamic(this,&UCampCommerceScreen::ChangeQuantity);
 }
 void UCampCommerceScreen::Open(URuinsQuests* InProfile,ECampAction Action,FSimpleDelegate Return)
@@ -58,7 +85,9 @@ void UCampCommerceScreen::ChangeMode(ECampAction Action)
             if(!Entry)continue;
             FString Label=Craft?FString::Printf(TEXT("%s × %d"),*NameFor(Settings->Recipes[I].Product),Settings->Recipes[I].Yield)
                               :FString::Printf(TEXT("%s   %d 币"),*NameFor(Settings->Prices[I].Item),Settings->Prices[I].Buy);
-            Entry->Display(Label);
+            const auto* Item=Profile->Warehouse->GetDefinition(Craft?Settings->Recipes[I].Product:Settings->Prices[I].Item);
+            Entry->Display(Label,Item?Item->Icon:nullptr);
+            Entry->CatalogIndex=I;
             Entry->SelectAction=FSimpleDelegate::CreateUObject(this,&UCampCommerceScreen::Select,I,int32(INDEX_NONE));
             CatalogList->AddChildToVerticalBox(Entry);
         }
@@ -70,8 +99,11 @@ void UCampCommerceScreen::ChangeMode(ECampAction Action)
             if(I==INDEX_NONE)continue;
             auto* Entry=CreateWidget<UCampCommerceEntry>(this,ListEntryClass);
             if(!Entry)continue;
-            Entry->Display(FString::Printf(TEXT("%s ×%d · %d 币/个"),*NameFor(Stack.ItemID),Stack.StackCount,Profile->UnitSalePrice(Settings->Prices[I].Sell)));
+            const auto* Item=Profile->Warehouse->GetDefinition(Stack.ItemID);
+            Entry->Display(FString::Printf(TEXT("%s ×%d · %d 币/个"),*NameFor(Stack.ItemID),Stack.StackCount,Profile->UnitSalePrice(Settings->Prices[I].Sell)),Item?Item->Icon:nullptr);
             Entry->SelectAction=FSimpleDelegate::CreateUObject(this,&UCampCommerceScreen::Select,I,Stack.UID);
+            Entry->CatalogIndex=I;
+            Entry->StackUID=Stack.UID;
             CatalogList->AddChildToVerticalBox(Entry);
         }
     }
@@ -121,19 +153,42 @@ void UCampCommerceScreen::UpdateQuote()
     Quote=Profile->QuoteCamp(Order);
     const auto* Settings=GetDefault<UCampCommerceSettings>();
     FString Detail;
+    FName CurrentItem;
     if(Order.Action==ECampAction::Craft && Settings->Recipes.IsValidIndex(Order.Index)){
         const auto& R=Settings->Recipes[Order.Index];
-        Detail=TEXT("制作：")+NameFor(R.Product);
-        for(const auto& Cost:R.Materials)Detail+=FString::Printf(TEXT("\n%s × %lld"),*NameFor(Cost.Item),int64(Profile->IngredientCount(Cost.Count))*Order.Quantity);
+        CurrentItem=R.Product;
+        Detail=FString::Printf(TEXT("%s  ×%lld"),*NameFor(R.Product),int64(R.Yield)*Order.Quantity);
+        const auto Stock=Profile->Warehouse->GetGridItems();
+        for(const auto& Cost:R.Materials)
+        {
+            int64 Owned=0;
+            for(const auto& Stack:Stock)if(Stack.ItemID==Cost.Item)Owned+=Stack.StackCount;
+            Detail+=FString::Printf(TEXT("\n%s   %lld / %lld"),*NameFor(Cost.Item),Owned,int64(Profile->IngredientCount(Cost.Count))*Order.Quantity);
+        }
     }else if(Settings->Prices.IsValidIndex(Order.Index) && Order.Action!=ECampAction::Craft){
         const auto& P=Settings->Prices[Order.Index];bool Sell=Order.Action==ECampAction::Sell;
-        Detail=FString::Printf(TEXT("%s %s  ·  %lld 委托币"),Sell?TEXT("出售"):TEXT("购买"),*NameFor(P.Item),int64(Sell?Profile->UnitSalePrice(P.Sell):P.Buy)*Order.Quantity);
+        CurrentItem=P.Item;
+        const int32 Unit=Sell?Profile->UnitSalePrice(P.Sell):P.Buy;
+        Detail=FString::Printf(TEXT("%s  ×%d\n%s  %lld 委托币"),*NameFor(P.Item),Order.Quantity,Sell?TEXT("回收所得"):TEXT("合计支出"),int64(Unit)*Order.Quantity);
     }else if(Order.Action==ECampAction::Sell)Detail=TEXT("请在仓库现状中点选要出售的物品。");
     DetailText->SetText(FText::FromString(Detail));
+    if(DetailIcon)
+    {
+        const auto* Definition=CurrentItem.IsNone()?nullptr:Profile->Warehouse->GetDefinition(CurrentItem);
+        UTexture2D* Icon=Definition?Definition->Icon:nullptr;
+        DetailIcon->SetBrushFromTexture(Icon,false);
+        DetailIcon->SetVisibility(Icon?ESlateVisibility::HitTestInvisible:ESlateVisibility::Hidden);
+    }
+    for(UWidget* Child:CatalogList->GetAllChildren())
+        if(auto* Row=Cast<UCampCommerceEntry>(Child))
+            Row->MarkSelected(Row->CatalogIndex==Order.Index && Row->StackUID==Order.UID);
     WalletText->SetText(FText::FromString(FString::Printf(TEXT("委托币  %d"),Profile->State->Credits)));
     const bool Valid=Quote.Issue.IsEmpty(),Preview=Valid && After;
     StatusText->SetText(FText::FromString(Valid?FString::Printf(TEXT("结算后余额：%d"),Quote.Credits):Quote.Issue));
-    LayoutText->SetText(FText::FromString(Preview?TEXT("结算后布局 · 绿色标出入库位置"):TEXT("仓库现状 · 橙色标出扣除位置")));
+    StatusText->SetColorAndOpacity(FSlateColor(Valid?FLinearColor(.50f,.83f,.70f):FLinearColor(.96f,.51f,.28f)));
+    LayoutText->SetText(FText::FromString(Preview?TEXT("结算预览"):TEXT("当前仓库")));
+    if(auto* Caption=Cast<UTextBlock>(GetWidgetFromName(TEXT("PreviewCaption"))))
+        Caption->SetText(FText::FromString(Preview?TEXT("查看当前仓库"):TEXT("查看结算预览")));
     ConfirmButton->SetIsEnabled(Valid);PreviewButton->SetIsEnabled(Valid);
     Available=0;
     if(!Valid){
@@ -171,14 +226,16 @@ void UCampCommerceScreen::PaintGrid(bool Preview)
         FString Label=FString::Printf(TEXT("%s ×%d"),*NameFor(I.ItemID),I.StackCount);
         if(Delta)Label+=FString::Printf(TEXT(" (%+d)"),Delta);
         Entry->SetToolTipText(FText::FromString(Label));
-        Entry->Display(Label,Delta);
+        const auto* Item=Bag->GetDefinition(I.ItemID);
+        const FString Count=Delta?FString::Printf(TEXT("%d (%+d)"),I.StackCount,Delta):FString::FromInt(I.StackCount);
+        Entry->Display(Item && Item->Icon && Entry->EntryIcon?Count:Label,Item?Item->Icon:nullptr,Delta);
         if(Order.Action==ECampAction::Sell && !Preview){
             int32 Index=Prices.IndexOfByPredicate([&](const auto& P){return P.Item==I.ItemID;});
             Entry->SelectAction=FSimpleDelegate::CreateUObject(this,&UCampCommerceScreen::Select,Index,I.UID);
+            Entry->MarkSelected(I.UID==Order.UID);
         }
         ItemWidgets.Add(Footprint);
     }
 }
-
 
 

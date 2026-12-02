@@ -6,7 +6,7 @@
 #include "BehaviorTree/BTTaskNode.h"
 #include "BTTaskNode_Fire.generated.h"
 
-UCLASS()
+UCLASS(meta=(DisplayName="向目标开火"))
 class WANGYI_API UBTTaskNode_Fire : public UBTTaskNode
 {
 	GENERATED_BODY()

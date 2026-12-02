@@ -9,7 +9,7 @@
 
 class UInputMappingContext;
 
-UCLASS()
+UCLASS(meta=(DisplayName="生存撤离状态"))
 class WANGYI_API ASurvivalGameState : public AGameStateBase
 {
 	GENERATED_BODY()

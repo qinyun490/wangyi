@@ -8,13 +8,13 @@
 
 class ACombatCharacter;
 class AEnemyCharacter;
-UENUM(BlueprintType)
-enum class EExtractionResult : uint8 { Waiting, Playing, Extracted, Dead, TimedOut };
+UENUM(BlueprintType, meta=(DisplayName="撤离结果"))
+enum class EExtractionResult : uint8 { Waiting UMETA(DisplayName="等待开始"), Playing UMETA(DisplayName="探索中"), Extracted UMETA(DisplayName="已撤离"), Dead UMETA(DisplayName="已死亡"), TimedOut UMETA(DisplayName="已超时") };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FExtractionUpdated);
 
-// Single-player extraction rules. UI reads this object through GetGameMode.
-UCLASS()
+// 单人撤离规则，界面通过游戏模式读取本局状态。
+UCLASS(meta=(DisplayName="生存撤离模式"))
 class WANGYI_API ASurvivalGameMode : public AMatchGameMode
 {
  GENERATED_BODY()
@@ -30,6 +30,9 @@ public:
  // 分阶段刷怪的"类型池"：非空时优先于 AIPawnClass，每次刷怪随机取一型
  // （5 种怪物类型就是这么都能上场的：光靠一个 AIPawnClass 永远只出一种）
  UPROPERTY(EditAnywhere, Category="Tide") TArray<TSubclassOf<AEnemyCharacter>> AIPawnClasses;
+ // 存活上限/刷新间隔的「属性默认值」（自 main 并入）：没配 ConfigData 的地图用它，配了就以配置为准。
+ UPROPERTY(EditAnywhere, Category="潮汐", meta=(DisplayName="存活敌人上限")) int32 MaxAliveEnemies=12;
+ UPROPERTY(EditAnywhere, Category="潮汐", meta=(DisplayName="刷新间隔")) float SpawnInterval=15.f;
  // 地图里摆了 AMJPatrolRoute 但没放 AMJPatrolSquadSpawner 时，自动补一个刷队器
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Squad") bool bEnsurePatrolSquadSpawner=true;
  // 自动补出来的刷队器用这个类（想换子类就填）
@@ -72,8 +75,8 @@ private:
  bool bHealthPurchased=false;
  mutable UMJGameConfigData* ConfigData=nullptr;
  int32 GetGoldLimit() const { return ConfigData ? ConfigData->GoldLimit : 999; }
- int32 GetMaxAliveEnemies() const { return ConfigData ? ConfigData->MaxAliveEnemies : 12; }
- float GetSpawnInterval() const { return ConfigData ? ConfigData->SpawnInterval : 15.f; }
+ int32 GetMaxAliveEnemies() const { return ConfigData ? ConfigData->MaxAliveEnemies : MaxAliveEnemies; }
+ float GetSpawnInterval() const { return ConfigData ? ConfigData->SpawnInterval : SpawnInterval; }
  void SpawnWave();
  // 地图里有巡逻路线但没放刷队器时，自动补一个（bEnsurePatrolSquadSpawner 控制）
  void EnsurePatrolSquadSpawner();

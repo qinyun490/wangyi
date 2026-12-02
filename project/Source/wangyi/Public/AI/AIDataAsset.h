@@ -6,7 +6,7 @@
 #include "Engine/DataAsset.h"
 #include "AIDataAsset.generated.h"
 
-UCLASS()
+UCLASS(meta=(DisplayName="敌人射击参数"))
 class WANGYI_API UAIDataAsset : public UDataAsset
 {
 	GENERATED_BODY()

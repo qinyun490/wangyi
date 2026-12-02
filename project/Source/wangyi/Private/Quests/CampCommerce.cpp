@@ -33,7 +33,8 @@ FCampQuote URuinsQuests::QuoteCamp(const FCampOrder& Order) const
         Output*=Recipe.Yield;
         for(const auto& Cost:Recipe.Materials)
         {
-            if(Cost.Count<1 || !Warehouse->GetDefinition(Cost.Item)) return Fail(TEXT("配方材料配置无效"));
+            const auto* Material=Warehouse->GetDefinition(Cost.Item);
+            if(Cost.Count<1 || !Material) return Fail(TEXT("配方材料配置无效"));
             int64 Need=int64(IngredientCount(Cost.Count))*Order.Quantity;
             TArray<int32> Candidates;
             for(int32 I=0;I<Q.Items.Num();++I)
@@ -52,7 +53,7 @@ FCampQuote URuinsQuests::QuoteCamp(const FCampOrder& Order) const
                 Need-=Take;
                 if(!Need) break;
             }
-            if(Need) return Fail(FString::Printf(TEXT("材料不足：%s 还差 %lld"),*Cost.Item.ToString(),Need));
+            if(Need) return Fail(FString::Printf(TEXT("%s 还差 %lld 个"),*Material->DisplayName.ToString(),Need));
         }
     }
     else
@@ -76,7 +77,7 @@ FCampQuote URuinsQuests::QuoteCamp(const FCampOrder& Order) const
         else
         {
             const int64 Total=int64(Price.Buy)*Order.Quantity;
-            if(Total>Q.Credits) return Fail(TEXT("委托币不足"));
+            if(Total>Q.Credits) return Fail(FString::Printf(TEXT("余额不足，还差 %lld 委托币"),Total-Q.Credits));
             Q.Credits-=Total;
         }
     }

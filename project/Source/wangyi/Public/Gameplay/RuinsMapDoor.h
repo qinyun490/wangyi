@@ -10,8 +10,8 @@ class AStaticMeshActor;
 class UBoxComponent;
 class ARuinsMapCharacter;
 
-// Bind the two closed glTF leaves. Their mesh origins normally are the hinges.
-UCLASS()
+// 指定关闭时的两侧门扇，模型原点通常位于铰链处。
+UCLASS(meta=(DisplayName="遗迹交互门"))
 class WANGYI_API ARuinsMapDoor : public AActor
 {
     GENERATED_BODY()
@@ -19,28 +19,28 @@ class WANGYI_API ARuinsMapDoor : public AActor
 public:
     ARuinsMapDoor();
     virtual void Tick(float DeltaSeconds) override;
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Door") FString DoorLabel = TEXT("Door");
-    UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Door|Leaves") TObjectPtr<AStaticMeshActor> LeftLeaf;
-    UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Door|Leaves") TObjectPtr<AStaticMeshActor> RightLeaf;
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Door|Leaves") bool bUseLeafOriginsAsHinges = true;
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Door|Leaves", meta=(EditCondition="!bUseLeafOriginsAsHinges")) FVector LeftHingeWorld = FVector::ZeroVector;
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Door|Leaves", meta=(EditCondition="!bUseLeafOriginsAsHinges")) FVector RightHingeWorld = FVector::ZeroVector;
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Door|Movement") float LeftOpenAngleDegrees = -90.f;
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Door|Movement") float RightOpenAngleDegrees = 90.f;
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Door|Movement", meta=(ClampMin="0", ClampMax="1")) float InitialOpenFraction = 0.f;
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Door|Movement", meta=(ClampMin="0.1")) float OpenSeconds = 1.f;
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Door|Lock") bool bLocked = false;
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Door|Lock") FName KeyId;
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Door|Interaction", meta=(ClampMin="100")) float InteractionRadius = 350.f;
-    UPROPERTY(BlueprintReadOnly, Category="Door") float OpenFraction = 0.f;
-    UPROPERTY(BlueprintReadOnly, Category="Door") bool bOpen = false;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="门", meta=(DisplayName="门的名称")) FString DoorLabel = TEXT("Door");
+    UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="门|门扇", meta=(DisplayName="左门扇")) TObjectPtr<AStaticMeshActor> LeftLeaf;
+    UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="门|门扇", meta=(DisplayName="右门扇")) TObjectPtr<AStaticMeshActor> RightLeaf;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="门|门扇", meta=(DisplayName="使用门扇原点作铰链")) bool bUseLeafOriginsAsHinges = true;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="门|门扇", meta=(DisplayName="左铰链世界坐标", EditCondition="!bUseLeafOriginsAsHinges")) FVector LeftHingeWorld = FVector::ZeroVector;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="门|门扇", meta=(DisplayName="右铰链世界坐标", EditCondition="!bUseLeafOriginsAsHinges")) FVector RightHingeWorld = FVector::ZeroVector;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="门|移动", meta=(DisplayName="左门开启角度")) float LeftOpenAngleDegrees = -90.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="门|移动", meta=(DisplayName="右门开启角度")) float RightOpenAngleDegrees = 90.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="门|移动", meta=(DisplayName="初始开启比例", ClampMin="0", ClampMax="1")) float InitialOpenFraction = 0.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="门|移动", meta=(DisplayName="开门时长（秒）", ClampMin="0.1")) float OpenSeconds = 1.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="门|门锁", meta=(DisplayName="已上锁")) bool bLocked = false;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="门|门锁", meta=(DisplayName="钥匙标识")) FName KeyId;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="门|交互", meta=(DisplayName="交互半径", ClampMin="100")) float InteractionRadius = 350.f;
+    UPROPERTY(BlueprintReadOnly, Category="门", meta=(DisplayName="当前开启比例")) float OpenFraction = 0.f;
+    UPROPERTY(BlueprintReadOnly, Category="门", meta=(DisplayName="已开启")) bool bOpen = false;
 
-    UFUNCTION(BlueprintCallable, Category="Door") bool Interact(ARuinsMapCharacter* Player);
-    UFUNCTION(BlueprintCallable, Category="Door") bool SetOpen(bool bNewOpen);
-    UFUNCTION(BlueprintCallable, Category="Door") void Unlock();
-    UFUNCTION(BlueprintCallable, Category="Door") void InitializeLeaves();
-    UFUNCTION(BlueprintPure, Category="Door") FVector GetInteractionLocation() const;
-    UFUNCTION(BlueprintPure, Category="Door") float InteractionDistance(const AActor* Player) const;
+    UFUNCTION(BlueprintCallable, Category="门", meta=(DisplayName="交互")) bool Interact(UPARAM(DisplayName="玩家") ARuinsMapCharacter* Player);
+    UFUNCTION(BlueprintCallable, Category="门", meta=(DisplayName="设置开关状态")) bool SetOpen(UPARAM(DisplayName="开启") bool bNewOpen);
+    UFUNCTION(BlueprintCallable, Category="门", meta=(DisplayName="解锁")) void Unlock();
+    UFUNCTION(BlueprintCallable, Category="门", meta=(DisplayName="初始化门扇")) void InitializeLeaves();
+    UFUNCTION(BlueprintPure, Category="门", meta=(DisplayName="获取交互位置")) FVector GetInteractionLocation() const;
+    UFUNCTION(BlueprintPure, Category="门", meta=(DisplayName="交互距离")) float InteractionDistance(UPARAM(DisplayName="玩家") const AActor* Player) const;
 
 protected:
     virtual void BeginPlay() override;

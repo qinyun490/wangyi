@@ -10,7 +10,7 @@ class UProjectileMovementComponent;
 class USphereComponent;
 class AController;
 
-UCLASS()
+UCLASS(meta=(DisplayName="武器投射物"))
 class WANGYI_API AWeapon_Projectile : public AActor
 {
 	GENERATED_BODY()
@@ -33,11 +33,11 @@ public:
 	float FuseTime = 3.f;
 
 	// 碰撞体(作根组件,让飞行体能被看见、能反弹)
-	UPROPERTY(VisibleAnywhere, Category = "Components")
+	UPROPERTY(VisibleAnywhere, Category="组件", meta=(DisplayName="碰撞组件"))
 	USphereComponent* CollisionComponent;
 
 	// 运动组件:提供初速度、重力、反弹
-	UPROPERTY(VisibleAnywhere, Category = "Movement")
+	UPROPERTY(VisibleAnywhere, Category="移动", meta=(DisplayName="投射物移动组件"))
 	UProjectileMovementComponent* ProjectileMovement;
 
 	// 发射:给定方向和初速度,并启动引信计时

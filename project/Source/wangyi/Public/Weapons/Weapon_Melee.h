@@ -28,7 +28,7 @@ enum class EMeleeSwingPhase : uint8
  * 部位判定：对扇形内的每个目标，从圆心朝"由高到低"多个采样高度各打一条射线，取最先命中的。
  * 这样"砍到头"才可能发生，而不是永远命中躯干中心。
  */
-UCLASS()
+UCLASS(meta=(DisplayName="近战武器"))
 class WANGYI_API AWeapon_Melee : public AWeapon_Base
 {
 	GENERATED_BODY()

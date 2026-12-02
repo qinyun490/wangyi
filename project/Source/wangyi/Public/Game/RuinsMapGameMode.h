@@ -8,7 +8,7 @@
 
 class ARuinsPatrolGuard;
 
-UCLASS()
+UCLASS(Config=Game, meta=(DisplayName="遗迹探索模式"))
 class WANGYI_API ARuinsMapGameMode : public ASurvivalGameMode
 {
     GENERATED_BODY()
@@ -19,12 +19,32 @@ public:
 private:
     // 已经刷过守卫的子关卡，避免同一层反复 Populate
     TSet<TWeakObjectPtr<ULevel>> PopulatedPatrolLevels;
-    UPROPERTY(EditDefaultsOnly, Category="Patrol") TSubclassOf<ARuinsPatrolGuard> SurfaceGuard;
-    UPROPERTY(EditDefaultsOnly, Category="Patrol") TSubclassOf<ARuinsPatrolGuard> UndergroundGuard;
+    UPROPERTY(EditDefaultsOnly, Category="巡逻", meta=(DisplayName="地表巡逻怪物类")) TSubclassOf<ARuinsPatrolGuard> SurfaceGuard;
+    UPROPERTY(EditDefaultsOnly, Category="巡逻", meta=(DisplayName="地下巡逻怪物类")) TSubclassOf<ARuinsPatrolGuard> UndergroundGuard;
     // 巡逻编队调度器（2026-12-02）：维持地表/地下总量上限（死亡补刷）+ 横穿队伍到终点离场
     UPROPERTY() TObjectPtr<class ARuinsSquadDirector> SquadDirector;
+
+    // ==== 首领刷新与祭坛（自 main 并入）====
+    // 由 Config 读（DefaultGame.ini 的 [/Script/wangyi.RuinsMapGameMode] 已配好两条概率）
+    UPROPERTY(EditDefaultsOnly, Category="首领", meta=(DisplayName="日轮圣卫类")) TSubclassOf<ARuinsPatrolGuard> SentinelClass;
+    UPROPERTY(EditDefaultsOnly, Category="首领", meta=(DisplayName="深庭典狱长类")) TSubclassOf<ARuinsPatrolGuard> WardenClass;
+    UPROPERTY(EditDefaultsOnly, Category="首领", meta=(DisplayName="无冕之王类")) TSubclassOf<ARuinsPatrolGuard> KingClass;
+    UPROPERTY(EditDefaultsOnly,Config, Category="首领",meta=(DisplayName="日轮圣卫刷新概率", ClampMin="0",ClampMax="1")) float SentinelChance=.65f;
+    UPROPERTY(EditDefaultsOnly,Config, Category="首领",meta=(DisplayName="深庭典狱长刷新概率", ClampMin="0",ClampMax="1")) float WardenChance=.65f;
+    bool bRolledBosses=false, bSpawnSentinel=false, bSpawnWarden=false;
+    bool bSunLit=false, bVaultLit=false;
+    friend class FRuinsRitualTest;
+    void UpdateBossRoom(ULevel* Level,bool Dungeon);
+
+    int32 NextPatrolLevel = 0;
     float ExtractionResultSeconds = 0.f;
     bool bReturningToCamp = false;
     float PatrolLevelCheck = 0.f;
+public:
+    // 巡逻刷新参数（自 main 并入）：伏击路线名、每个子关卡上限、每秒刷新预算
+    UPROPERTY(EditDefaultsOnly, Category="巡逻", meta=(DisplayName="伏击路线")) TArray<FName> AmbushRoutes = {TEXT("D05"), TEXT("U06")};
+    UPROPERTY(EditDefaultsOnly, Category="巡逻", meta=(DisplayName="每个子关卡的怪物上限", ClampMin="0")) int32 MaxEnemiesPerLevel = 16;
+    UPROPERTY(EditDefaultsOnly, Category="巡逻", meta=(DisplayName="每秒刷新数量上限", ClampMin="1",ClampMax="8")) int32 SpawnBudgetPerSecond = 2;
+    bool IsAltarLit(bool Dungeon)const {return Dungeon?bVaultLit:bSunLit;}
+    void LightAltar(bool Dungeon){(Dungeon?bVaultLit:bSunLit)=true;}
 };
-

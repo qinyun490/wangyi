@@ -6,7 +6,7 @@
 #include "Weapons/Weapon_Base.h"
 #include "Weapon_Shooting.generated.h"
 
-UCLASS()
+UCLASS(meta=(DisplayName="射击武器"))
 class WANGYI_API AWeapon_Shooting : public AWeapon_Base
 {
 	GENERATED_BODY()

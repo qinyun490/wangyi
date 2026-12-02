@@ -6,7 +6,7 @@
 #include "BehaviorTree/BTDecorator.h"
 #include "BTDecorator_HasLastLocation.generated.h"
 
-UCLASS()
+UCLASS(meta=(DisplayName="有最后目击位置"))
 class WANGYI_API UBTDecorator_HasLastLocation : public UBTDecorator
 {
 	GENERATED_BODY()

@@ -55,9 +55,10 @@ void AExtractionChest::BeginPlay()
 {
  Super::BeginPlay();
  if(PointID.IsEmpty())PointID=GetPathName();
- const bool Underground=GetLevel()->GetOutermost()->GetName().Contains(TEXT("Underground")) || GetActorLocation().Z < -2500;
+ const bool Underground=GetLevel()->GetOutermost()->GetName().EndsWith(TEXT("L_地下")) || GetActorLocation().Z < -2500;
  if(LootPool.IsNone())LootPool=Underground?TEXT("Altar"):((FCrc::StrCrc32(*GetName())%3)==0?TEXT("Armory"):TEXT("Crate"));
  auto* State=GetWorld()->GetSubsystem<URaidLootState>();
+ if(!ChainGroup.IsNone() && State->UnlockedChains.Contains(ChainGroup))bLocked=false;
  if(auto R=State->Records.Find(PointID)){
     bOpened=R->Searched;if(R->Unlocked)bLocked=false;
     if(auto Pool=GetDefault<URaidLootSettings>()->Find(LootPool)){
@@ -109,14 +110,22 @@ bool AExtractionChest::Open(ACombatCharacter* Player)
  if(!RelicID.IsNone())Loot->ReceiveLoot(RelicID,1);
  P->Roll(Loot,Random);
  bOpened=true;SyncLoot();Mode->AddGold(GoldReward);
- if (bTriggersChain && !ChainGroup.IsNone())
+ UnlockLinkedChests();
+ OnOpened();Show();return true;
+}
+bool AExtractionChest::UnlockLinkedChests()
+{
+ auto* State=GetWorld()->GetSubsystem<URaidLootState>();
+ if (HasAuthority() && bOpened && bTriggersChain && !ChainGroup.IsNone() && !State->UnlockedChains.Contains(ChainGroup))
  {
+  State->UnlockedChains.Add(ChainGroup);
   for (TActorIterator<AExtractionChest> It(GetWorld()); It; ++It)
   {
    if (*It!=this && It->ChainGroup==ChainGroup && It->bLocked) { It->bLocked=false; GetWorld()->GetSubsystem<URaidLootState>()->Records.FindOrAdd(It->PointID).Unlocked=true; It->OnUnlocked(); }
   }
+  return true;
  }
- OnOpened();Show();return true;
+ return false;
 }
 AExtractionGold::AExtractionGold() { RootComponent=CreateDefaultSubobject<USceneComponent>(TEXT("Root")); }
 bool AExtractionGold::CanInteract_Implementation(AActor* Interactor) const
@@ -166,6 +175,4 @@ void AExtractionFogZone::Tick(float DeltaSeconds)
   }
  }
 }
-
-
 

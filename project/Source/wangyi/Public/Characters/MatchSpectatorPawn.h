@@ -5,7 +5,7 @@
 #include "GameFramework/SpectatorPawn.h"
 #include "MatchSpectatorPawn.generated.h"
 
-UCLASS()
+UCLASS(meta=(DisplayName="对局观战角色"))
 class WANGYI_API AMatchSpectatorPawn : public ASpectatorPawn
 {
     GENERATED_BODY()
