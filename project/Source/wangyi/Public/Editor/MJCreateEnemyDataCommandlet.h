@@ -15,7 +15,8 @@
  * 手建 10 份 DataAsset 既慢又容易漏字段，用脚本生成可以随代码进版本库、重跑即对齐。
  *
  * 只写"真的有消费方"的字段：MaxHealth / MoveSpeed / GoldReward / WeaponClass /
- * 三处护甲 / SightRadius / HearingRadius / AttackRange / AIAsset，外加 EnemyID 与 Role。
+ * 三处部位受伤倍率（走 UEnemyData 默认值 2/1/0.7，不再逐型覆盖）/ SightRadius /
+ * HearingRadius / AttackRange / AIAsset，外加 EnemyID 与 Role。
  * UEnemyData 里暂未被读取的字段（AttackDamage / AttackInterval / LoseSightRadius / DropRelicID）
  * 保持类默认值，不填假数据——等有消费方了再补。
  */

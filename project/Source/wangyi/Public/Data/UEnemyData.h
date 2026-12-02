@@ -1,4 +1,4 @@
-// 系统：数据 / 职责：敌人数据资产——血量/移速/攻击/掉落/视力与听力分离/各部位护甲等级/武器与定位 / 信号：无 / 方法：GetArmorForPart（纯数据资产）/ 依赖：UDataAsset, MJEnemyTypes
+// 系统：数据 / 职责：敌人数据资产——血量/移速/攻击/掉落/视力与听力分离/各部位受伤倍率/武器与定位 / 信号：无 / 方法：GetDamageMultiplierForPart（纯数据资产）/ 依赖：UDataAsset, MJEnemyTypes
 // 挂载场景：作为 DataAsset 实例被 AMJEnemyBase 及其 5 个子类引用
 #pragma once
 
@@ -65,16 +65,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Perception", meta = (ClampMin = "0"))
 	float LoseSightRadius = 1500.f;
 
-	// ==== 护甲（各部位独立等级）====
-	// "精准打击弱点"就是靠这里：躯干重甲打不穿，头部轻甲就能打
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Armor")
-	EArmorLevel HeadArmor = EArmorLevel::None;
+	// ==== 部位受伤倍率（头/躯干/四肢）====
+	// "精准打击弱点"就是靠这里：头部 2 倍、躯干 1 倍、四肢 0.7 倍。
+	// 没有护甲/穿甲分级，伤害只跟部位倍率与生命上限有关。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Damage", meta = (ClampMin = "0"))
+	float HeadDamageMultiplier = 2.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Armor")
-	EArmorLevel TorsoArmor = EArmorLevel::None;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Damage", meta = (ClampMin = "0"))
+	float TorsoDamageMultiplier = 1.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Armor")
-	EArmorLevel LimbArmor = EArmorLevel::None;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Damage", meta = (ClampMin = "0"))
+	float LimbDamageMultiplier = 0.7f;
 
 	// ==== 掉落 ====
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Loot")
@@ -83,7 +84,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Loot")
 	FName DropRelicID; // 掉落的遗物 ID（可选）
 
-	// 取某个部位的护甲等级
-	UFUNCTION(BlueprintPure, Category = "Enemy|Armor")
-	EArmorLevel GetArmorForPart(EHitPart Part) const;
+	// 取某个部位的受伤倍率
+	UFUNCTION(BlueprintPure, Category = "Enemy|Damage")
+	float GetDamageMultiplierForPart(EHitPart Part) const;
 };

@@ -1,4 +1,4 @@
-// 系统：AI / 职责：强力型怪物实现——重甲、慢速、同步仇恨 / 信号：无 / 方法：构造函数设默认数值, OnAllySpottedPlayer / 依赖：AMJEnemyBase
+// 系统：AI / 职责：强力型怪物实现——血厚、慢速、同步仇恨 / 信号：无 / 方法：构造函数设默认数值, OnAllySpottedPlayer / 依赖：AMJEnemyBase
 // 挂载场景：资源点营地与巡逻队少量刷出
 
 #include "Characters/MJEnemy_Heavy.h"
@@ -18,13 +18,6 @@ AMJEnemy_Heavy::AMJEnemy_Heavy()
 	MaxHealth = 400.f;
 	Health = MaxHealth;
 	GoldReward = 45;
-
-	// 各部位护甲不同——这是"精准打击弱点绕开护甲"的落点：
-	// 躯干重甲(3)：低穿甲武器(弓=1)完全打不动
-	// 头部轻甲(1)：弓刚好够，且头部倍率 2.0
-	HeadArmor = EArmorLevel::Light;
-	TorsoArmor = EArmorLevel::Heavy;
-	LimbArmor = EArmorLevel::Medium;
 
 	// 感知：视力与听力都极差——所以它只能靠同伴发现玩家后同步仇恨才动
 	SightRadius = 300.f;

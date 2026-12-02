@@ -34,14 +34,13 @@
 namespace
 {
 	/** 运行时造一份武器数据（演示用，不入库） */
-	UWeapon_DataAsset* MakeDemoWeaponData(UObject* Outer, float Damage, float RateOfFire, int32 Magazine, float Range, EArmorLevel Pen, bool bMelee)
+	UWeapon_DataAsset* MakeDemoWeaponData(UObject* Outer, float Damage, float RateOfFire, int32 Magazine, float Range, bool bMelee)
 	{
 		UWeapon_DataAsset* Data = NewObject<UWeapon_DataAsset>(Outer);
 		Data->Damage = Damage;
 		Data->RateOfFire = RateOfFire;
 		Data->MagazineSize = Magazine;
 		Data->MaxRange = Range;
-		Data->PenetrationLevel = Pen;
 		if (bMelee)
 		{
 			Data->MeleeWindupTime = 0.35f;
@@ -62,7 +61,7 @@ namespace
 	}
 
 	/** 给一只怪配好武器与 AI 数据并起 AI */
-	void EquipDemoMonster(AEnemyCharacter* Enemy, UObject* Outer, bool bMelee, float Damage, float RateOfFire, float Range, EArmorLevel Pen)
+	void EquipDemoMonster(AEnemyCharacter* Enemy, UObject* Outer, bool bMelee, float Damage, float RateOfFire, float Range)
 	{
 		if (!Enemy || !Enemy->GetWorld()) return;
 
@@ -72,7 +71,7 @@ namespace
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		if (AWeapon_Base* Weapon = Enemy->GetWorld()->SpawnActor<AWeapon_Base>(WeaponClass, Enemy->GetActorLocation(), Enemy->GetActorRotation(), Params))
 		{
-			Weapon->WeaponData = MakeDemoWeaponData(Outer, Damage, RateOfFire, 30, Range, Pen, bMelee);
+			Weapon->WeaponData = MakeDemoWeaponData(Outer, Damage, RateOfFire, 30, Range, bMelee);
 			Weapon->SetOwner(Enemy);
 			Enemy->CurrentWeapon = Weapon;
 		}
@@ -107,14 +106,14 @@ void ASurvivalGameMode::MJDemoShowcase()
 	const FRotator Rot = Player->GetActorRotation();
 	const FVector Right = Player->GetActorRightVector();
 
-	// 1) 给玩家一把步枪：穿甲 = 中甲(2)。
-	//    这个数值是有意的——打强力型的躯干(重甲3)会被弹开，打头(轻甲1)才有伤害。
+	// 1) 给玩家一把步枪：伤害 25/发。
+	//    没有护甲分级，打哪里都按部位倍率结算——打头 2 倍、躯干 1 倍、四肢 0.7 倍。
 	{
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		if (AWeapon_Base* Weapon = World->SpawnActor<AWeapon_Base>(AWeapon_Shooting::StaticClass(), Base, Rot, Params))
 		{
-			Weapon->WeaponData = MakeDemoWeaponData(this, 25.f, 8.f, 30, 12000.f, EArmorLevel::Medium, false);
+			Weapon->WeaponData = MakeDemoWeaponData(this, 25.f, 8.f, 30, 12000.f, false);
 			Weapon->SetOwner(Player);
 			Player->CurrentWeapon = Weapon;
 		}
@@ -128,17 +127,16 @@ void ASurvivalGameMode::MJDemoShowcase()
 		float Damage;
 		float RateOfFire;
 		float Range;
-		EArmorLevel Penetration;
 		const TCHAR* Label;
 	};
 
 	const FDemoSpawn Spawns[] =
 	{
-		{ AMJEnemy_Basic::StaticClass(),   true,  12.f, 1.2f,  250.f,  EArmorLevel::Medium, TEXT("基础型 · 剑(穿甲2) · 视近听强") },
-		{ AMJEnemy_Ranged::StaticClass(),  false, 15.f, 0.8f,  3000.f, EArmorLevel::Medium, TEXT("远程型 · 弩(穿甲2) · 视远听差") },
-		{ AMJEnemy_Support::StaticClass(), false,  0.f, 0.5f,  100.f,  EArmorLevel::None,   TEXT("支援型 · 无攻击 · 减员/发现玩家会吹号") },
-		{ AMJEnemy_Scout::StaticClass(),   false, 14.f, 1.0f,  2000.f, EArmorLevel::Light,  TEXT("侦察型 · 弓(穿甲1) · 发现玩家射信号箭再突进") },
-		{ AMJEnemy_Heavy::StaticClass(),   true,  40.f, 0.6f,  300.f,  EArmorLevel::Heavy,  TEXT("强力型 · 重甲(躯干3/头1/四肢2) · 长剑穿甲3") },
+		{ AMJEnemy_Basic::StaticClass(),   true,  12.f, 1.2f,  250.f,  TEXT("基础型 · 剑 · 视近听强") },
+		{ AMJEnemy_Ranged::StaticClass(),  false, 15.f, 0.8f,  3000.f, TEXT("远程型 · 弩 · 视远听差") },
+		{ AMJEnemy_Support::StaticClass(), false,  0.f, 0.5f,  100.f,  TEXT("支援型 · 无攻击 · 减员/发现玩家会吹号") },
+		{ AMJEnemy_Scout::StaticClass(),   false, 14.f, 1.0f,  2000.f, TEXT("侦察型 · 弓 · 发现玩家射信号箭再突进") },
+		{ AMJEnemy_Heavy::StaticClass(),   true,  40.f, 0.6f,  300.f,  TEXT("强力型 · 高血量 · 长剑巨量伤害") },
 	};
 
 	const int32 Count = UE_ARRAY_COUNT(Spawns);
@@ -156,7 +154,7 @@ void ASurvivalGameMode::MJDemoShowcase()
 		AEnemyCharacter* Enemy = World->SpawnActor<AEnemyCharacter>(Spawns[Index].Class, Location, (Base - Location).Rotation(), Params);
 		if (!Enemy) continue;
 
-		EquipDemoMonster(Enemy, this, Spawns[Index].bMelee, Spawns[Index].Damage, Spawns[Index].RateOfFire, Spawns[Index].Range, Spawns[Index].Penetration);
+		EquipDemoMonster(Enemy, this, Spawns[Index].bMelee, Spawns[Index].Damage, Spawns[Index].RateOfFire, Spawns[Index].Range);
 
 		UE_LOG(LogTemp, Display, TEXT("[MJDemo] 刷出 %s｜控制器=%s｜武器=%s｜AI参数=%s｜死亡动画=%s"),
 			Spawns[Index].Label,
@@ -184,6 +182,6 @@ void ASurvivalGameMode::MJDemoShowcase()
 
 	UE_LOG(LogTemp, Display, TEXT("[MJDemo] ==== 演示就绪 ===="));
 	UE_LOG(LogTemp, Display, TEXT("[MJDemo] 左键开火 / R 换弹 / E 交互 / Tab 背包 / 1、2 买强化"));
-	UE_LOG(LogTemp, Display, TEXT("[MJDemo] 试着用穿甲2的步枪打强力型：打躯干(重甲)会被弹开、打头(轻甲)才有伤害"));
+	UE_LOG(LogTemp, Display, TEXT("[MJDemo] 试着用步枪打强力型：打头 2 倍伤害、打躯干 1 倍、打四肢 0.7 倍；它血厚，靠部位倍率才打得快"));
 	UE_LOG(LogTemp, Display, TEXT("[MJDemo] 打死巡逻队里的一只怪，队尾的支援型会延迟 1 秒吹号，附近怪会一起冲过来"));
 }

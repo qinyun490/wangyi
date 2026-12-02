@@ -157,7 +157,7 @@ void AWeapon_Melee::ResolveSwing()
 			continue;
 		}
 
-		// 用点伤害把命中信息传给受击方：怪物的护甲/部位判定就靠这个 HitInfo
+		// 用点伤害把命中信息传给受击方：怪物按"打中哪个部位"乘倍率就靠这个 HitInfo
 		const float FinalDamage = WeaponData->Damage * DamageMultiplier;
 		FPointDamageEvent DamageEvent(FinalDamage, BestHit, Forward, nullptr);
 		Target->TakeDamage(FinalDamage, DamageEvent, GetShooterController(), this);

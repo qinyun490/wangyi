@@ -17,10 +17,6 @@ AMJEnemy_Support::AMJEnemy_Support()
 	Health = MaxHealth;
 	GoldReward = 15;
 
-	HeadArmor = EArmorLevel::None;
-	TorsoArmor = EArmorLevel::None;
-	LimbArmor = EArmorLevel::None;
-
 	// 感知：视力与听力都很强——它得先看见玩家，号角才共享得出位置
 	SightRadius = 2000.f;
 	HearingRadius = 1600.f;

@@ -1,4 +1,4 @@
-// 系统：AI / 职责：强力型怪物——全身重甲、移速慢、视听极差；自身不主动发现玩家，靠其他怪发现后同步仇恨；分近战（长剑挥砍）与远程（巨弩）两型 / 信号：无 / 方法：构造函数设默认数值, OnAllySpottedPlayer / 依赖：AMJEnemyBase
+// 系统：AI / 职责：强力型怪物——血最厚（400）所以最耐打、移速慢、视听极差；自身不主动发现玩家，靠其他怪发现后同步仇恨；分近战（长剑挥砍）与远程（巨弩）两型 / 信号：无 / 方法：构造函数设默认数值, OnAllySpottedPlayer / 依赖：AMJEnemyBase
 // 挂载场景：资源点营地与巡逻队少量刷出
 #pragma once
 
@@ -6,7 +6,8 @@
 #include "Characters/MJEnemyBase.h"
 #include "MJEnemy_Heavy.generated.h"
 
-/** 强力型：躯干重甲(3) 头部轻甲(1) 四肢中甲(2)——低穿甲武器必须打头才有伤害 */
+/** 强力型：耐久只靠生命上限（400，五型最高）+ 五型共用的部位倍率（头2×/躯干1×/四肢0.7×）。
+ *  2026-12-02 起不再有护甲等级——原先"躯干重甲打不穿、必须爆头"的设定已随护甲机制一起移除。 */
 UCLASS()
 class WANGYI_API AMJEnemy_Heavy : public AMJEnemyBase
 {

@@ -14,14 +14,10 @@ AMJEnemy_Ranged::AMJEnemy_Ranged()
 	// 零资产兜底：远程型拿弩（数据资产里配了就以资产为准）
 	if (!WeaponClass) WeaponClass = AWeapon_Shooting::StaticClass();
 
-	// 远程型：血量低、视力很远、听力差、无甲、拿弩
+	// 远程型：血量低、视力很远、听力差、拿弩
 	MaxHealth = 55.f;
 	Health = MaxHealth;
 	GoldReward = 10;
-
-	HeadArmor = EArmorLevel::None;
-	TorsoArmor = EArmorLevel::Light;
-	LimbArmor = EArmorLevel::None;
 
 	// 感知：视力很远、听力差
 	SightRadius = 1800.f;

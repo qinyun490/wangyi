@@ -13,14 +13,10 @@ AMJEnemy_Basic::AMJEnemy_Basic()
 	// 零资产兜底：基础型拿剑近战（数据资产里配了就以资产为准）
 	if (!WeaponClass) WeaponClass = AWeapon_Melee::StaticClass();
 
-	// 基础型：血量低、视力近、听力强、无甲、拿剑近战
+	// 基础型：血量低、视力近、听力强、拿剑近战
 	MaxHealth = 60.f;
 	Health = MaxHealth;
 	GoldReward = 8;
-
-	HeadArmor = EArmorLevel::None;
-	TorsoArmor = EArmorLevel::None;
-	LimbArmor = EArmorLevel::None;
 
 	// 感知：视力近、听力强——基础型是靠"听"发现玩家的
 	SightRadius = 600.f;

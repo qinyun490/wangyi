@@ -189,7 +189,7 @@
                            {
                                "id":  "ENEMY-01",
                                "doc":  "docs/Agent/03_文件框架设计.md §3.6.4",
-                               "designPoint":  "怪物基类：占位体部位碰撞 + 按部位解析护甲与伤害",
+                               "designPoint":  "怪物基类：占位体部位碰撞 + 按部位受伤倍率结算伤害（护甲机制已移除）",
                                "checkType":  "symbol",
                                "checkTarget":  "project/Source/wangyi/Public/Characters/MJEnemyBase.h",
                                "symbol":  "AMJEnemyBase",
@@ -342,7 +342,7 @@
                            {
                                "id":  "ENEMY-18",
                                "doc":  "docs/Agent/03_文件框架设计.md §3.6.4",
-                               "designPoint":  "强力型数据资产已落盘（头轻甲/躯干重甲/四肢中甲）",
+                               "designPoint":  "强力型数据资产已落盘（400 血；部位倍率与其它四型一致，不再有护甲等级）",
                                "checkType":  "has",
                                "checkTarget":  "project/Content/Data/DA_Enemy_Heavy.uasset",
                                "symbol":  "",
@@ -724,6 +724,33 @@
                                "checkType":  "symbol",
                                "checkTarget":  "project/Source/wangyi/Private/AI/RuinsSquadDirector.cpp",
                                "symbol":  "Ruins.SquadStatus",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "ARMOR-01",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.6.4",
+                               "designPoint":  "部位受伤倍率：头 2× / 躯干 1× / 四肢 0.7×（五型共用，可被怪物数据覆写）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/Data/MJEnemyTypes.cpp",
+                               "symbol":  "GetHitPartMultiplier",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "ARMOR-02",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.6.4",
+                               "designPoint":  "伤害 = 基础伤害 × 部位倍率；不再有护甲/穿甲等级与「打不穿」判定",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Public/Characters/MJEnemyBase.h",
+                               "symbol":  "GetDamageMultiplierForPart",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "ARMOR-03",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.6.4",
+                               "designPoint":  "部位伤害倍率回归测试（倍率值 / 100→200·100·70 / 非正伤害为 0）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/Tests/EnemyTypesTests.cpp",
+                               "symbol":  "Wangyi.AI.PartDamageRules",
                                "status":  "ok"
                            }
                        ],

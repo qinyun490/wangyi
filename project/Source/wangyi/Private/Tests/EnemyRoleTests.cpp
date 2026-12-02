@@ -5,8 +5,11 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Characters/MJEnemyBase.h"
+#include "Characters/MJEnemy_Basic.h"
 #include "Characters/MJEnemy_Heavy.h"
 #include "Characters/MJEnemy_Ranged.h"
+#include "Characters/MJEnemy_Scout.h"
 #include "Characters/MJEnemy_Support.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -40,10 +43,18 @@ bool FMJEnemyRoleBehaviorTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Ranged heavy uses the ranged multiplier"), HeavyRanged->GetVariantDamageMultiplier(), 2.5f);
 	TestTrue(TEXT("Heavy multipliers actually amplify damage"), HeavyMelee->GetVariantDamageMultiplier() > 1.f);
 
-	// 强力型的部位护甲：躯干重甲、头部轻甲、四肢中甲
-	TestEqual(TEXT("Heavy torso is heavy armor"), HeavyMelee->TorsoArmor, EArmorLevel::Heavy);
-	TestEqual(TEXT("Heavy head is light armor"), HeavyMelee->HeadArmor, EArmorLevel::Light);
-	TestEqual(TEXT("Heavy limbs are medium armor"), HeavyMelee->LimbArmor, EArmorLevel::Medium);
+	// 不再有护甲分级：耐久只由生命上限决定，各型 MaxHealth 互不相同。
+	// （部位倍率是全类型共用的一套规则，由 Wangyi.AI.ArmorDamageRules 覆盖）
+	auto GetDefaultMaxHealth = [](UClass* Class)
+	{
+		const AMJEnemyBase* Defaults = Cast<AMJEnemyBase>(Class->GetDefaultObject());
+		return Defaults ? Defaults->MaxHealth : -1.f;
+	};
+	TestEqual(TEXT("Basic max health is 60"), GetDefaultMaxHealth(AMJEnemy_Basic::StaticClass()), 60.f);
+	TestEqual(TEXT("Ranged max health is 55"), GetDefaultMaxHealth(AMJEnemy_Ranged::StaticClass()), 55.f);
+	TestEqual(TEXT("Support max health is 50"), GetDefaultMaxHealth(AMJEnemy_Support::StaticClass()), 50.f);
+	TestEqual(TEXT("Scout max health is 65"), GetDefaultMaxHealth(AMJEnemy_Scout::StaticClass()), 65.f);
+	TestEqual(TEXT("Heavy max health is 400"), GetDefaultMaxHealth(AMJEnemy_Heavy::StaticClass()), 400.f);
 	TestTrue(TEXT("Heavy is slower than the basic type"), HeavyMelee->GetCharacterMovement()->MaxWalkSpeed < 300.f);
 
 	// ==== 支援型：延迟吹号，不是立刻响 ====

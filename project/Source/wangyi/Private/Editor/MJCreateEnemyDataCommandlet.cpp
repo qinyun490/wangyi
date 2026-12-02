@@ -69,9 +69,6 @@ namespace MJEnemyDataTools
 		float MaxHealth;
 		float MoveSpeed;
 		int32 GoldReward;
-		EArmorLevel HeadArmor;
-		EArmorLevel TorsoArmor;
-		EArmorLevel LimbArmor;
 		float SightRadius;
 		float HearingRadius;
 		float AttackRange;
@@ -84,29 +81,24 @@ namespace MJEnemyDataTools
 
 	const FTypeSpec Specs[] =
 	{
-		// 基础型：数量最多、视力近听力强、无甲、剑近战
+		// 基础型：数量最多、视力近听力强、剑近战
 		{ TEXT("Basic"),   EEnemyRole::Basic,     false, true,  60.f, 420.f,  8,
-		  EArmorLevel::None,  EArmorLevel::None,  EArmorLevel::None,
 		  600.f, 1200.f, 150.f,  6.f, 1.2f, 0.30f, 2, 1.2f },
 
-		// 远程型：视力很远听力差、躯干轻甲、弩、首发即射
+		// 远程型：视力很远听力差、弩、首发即射
 		{ TEXT("Ranged"),  EEnemyRole::Ranged,    true,  true,  55.f, 380.f, 10,
-		  EArmorLevel::None,  EArmorLevel::Light, EArmorLevel::None,
 		  1800.f, 300.f, 1200.f, 2.f, 0.8f, 0.15f, 3, 1.0f },
 
 		// 支援型：队尾、不攻击、视听都强（得先自己看见玩家，号角才共享得出位置）
 		{ TEXT("Support"), EEnemyRole::Support,   false, false, 50.f, 400.f, 15,
-		  EArmorLevel::None,  EArmorLevel::None,  EArmorLevel::None,
 		  2000.f, 1600.f, 0.f,   8.f, 1.5f, 0.50f, 1, 2.0f },
 
 		// 侦察型：移速最快、弓、射信号箭后突进
 		{ TEXT("Scout"),   EEnemyRole::Scout,     true,  true,  65.f, 600.f, 12,
-		  EArmorLevel::None,  EArmorLevel::None,  EArmorLevel::None,
 		  1700.f, 1300.f, 900.f, 3.f, 0.7f, 0.20f, 2, 0.8f },
 
-		// 强力型：血厚慢速视听极差、各部位护甲不同（躯干重甲打不穿、头部轻甲可破）、长剑
+		// 强力型：血厚慢速视听极差、长剑（各型共用同一套部位倍率）
 		{ TEXT("Heavy"),   EEnemyRole::HeavyMelee, false, true, 400.f, 220.f, 45,
-		  EArmorLevel::Light, EArmorLevel::Heavy, EArmorLevel::Medium,
 		  300.f, 200.f, 200.f,   4.f, 1.5f, 0.45f, 1, 1.8f },
 	};
 }
@@ -160,9 +152,6 @@ int32 UMJCreateEnemyDataCommandlet::Main(const FString& Params)
 		Data->MaxHealth = Spec.MaxHealth;
 		Data->MoveSpeed = Spec.MoveSpeed;
 		Data->GoldReward = Spec.GoldReward;
-		Data->HeadArmor = Spec.HeadArmor;
-		Data->TorsoArmor = Spec.TorsoArmor;
-		Data->LimbArmor = Spec.LimbArmor;
 		Data->SightRadius = Spec.SightRadius;
 		Data->HearingRadius = Spec.HearingRadius;
 		Data->AttackRange = Spec.AttackRange;
@@ -190,13 +179,10 @@ int32 UMJCreateEnemyDataCommandlet::Main(const FString& Params)
 			return 1;
 		}
 
-		UE_LOG(LogTemp, Display, TEXT("[MJCreateEnemyData] %s -> 武器 %s / AI %s / 头%s 躯干%s 四肢%s"),
+		UE_LOG(LogTemp, Display, TEXT("[MJCreateEnemyData] %s -> 武器 %s / AI %s"),
 			Spec.Type,
 			Reloaded->WeaponClass ? *Reloaded->WeaponClass->GetName() : TEXT("<无>"),
-			Reloaded->AIAsset ? *Reloaded->AIAsset->GetName() : TEXT("<无>"),
-			*GetArmorLevelText(Reloaded->HeadArmor).ToString(),
-			*GetArmorLevelText(Reloaded->TorsoArmor).ToString(),
-			*GetArmorLevelText(Reloaded->LimbArmor).ToString());
+			Reloaded->AIAsset ? *Reloaded->AIAsset->GetName() : TEXT("<无>"));
 	}
 
 	UE_LOG(LogTemp, Display, TEXT("[MJCreateEnemyData] 完成：%d 型 × (数值+AI)"), Created);

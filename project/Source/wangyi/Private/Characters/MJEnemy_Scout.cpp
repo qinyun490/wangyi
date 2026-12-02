@@ -14,14 +14,10 @@ AMJEnemy_Scout::AMJEnemy_Scout()
 	// 零资产兜底：侦察型拿弓（远程）
 	if (!WeaponClass) WeaponClass = AWeapon_Shooting::StaticClass();
 
-	// 侦察型：血低、移速最快、视力听力都不错、无甲
+	// 侦察型：血低、移速最快、视力听力都不错
 	MaxHealth = 65.f;
 	Health = MaxHealth;
 	GoldReward = 12;
-
-	HeadArmor = EArmorLevel::None;
-	TorsoArmor = EArmorLevel::None;
-	LimbArmor = EArmorLevel::None;
 
 	// 感知：较远视力 + 强听力
 	SightRadius = 1700.f;

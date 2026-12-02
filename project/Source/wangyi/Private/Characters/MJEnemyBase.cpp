@@ -82,7 +82,7 @@ void AMJEnemyBase::BeginPlay()
 	if (MonsterMesh && GetMesh())
 	{
 		GetMesh()->SetSkeletalMesh(MonsterMesh);
-		// 网格只做视觉：碰撞关掉，部位判定仍走占位体/胶囊的标签与高度推断，护甲规则一行都不用改
+		// 网格只做视觉：碰撞关掉，部位判定仍走占位体/胶囊的标签与高度推断，部位倍率规则一行都不用改
 		GetMesh()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		// 骨骼网格原点在脚底、胶囊原点在中心 → 下移半个胶囊高才贴地
 		GetMesh()->SetRelativeLocation(FVector(0.f, 0.f, -GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight()));
@@ -149,10 +149,10 @@ void AMJEnemyBase::ApplyEnemyData()
 		WeaponClass = EnemyData->WeaponClass;
 	}
 
-	// 护甲：数据资产覆盖角色上的默认值（策划想调就在资产里改）
-	HeadArmor = EnemyData->HeadArmor;
-	TorsoArmor = EnemyData->TorsoArmor;
-	LimbArmor = EnemyData->LimbArmor;
+	// 部位受伤倍率：数据资产覆盖角色上的默认值（策划想调就在资产里改）
+	HeadDamageMultiplier = EnemyData->HeadDamageMultiplier;
+	TorsoDamageMultiplier = EnemyData->TorsoDamageMultiplier;
+	LimbDamageMultiplier = EnemyData->LimbDamageMultiplier;
 
 	// 感知：视力/听力分开，同样由资产覆盖角色默认值
 	SightRadius = EnemyData->SightRadius;
@@ -268,14 +268,14 @@ void AMJEnemyBase::ApplyPerception()
 	SetSightRadius(SightRadius);
 }
 
-EArmorLevel AMJEnemyBase::GetArmorForPart(EHitPart Part) const
+float AMJEnemyBase::GetDamageMultiplierForPart(EHitPart Part) const
 {
 	switch (Part)
 	{
-	case EHitPart::Head: return HeadArmor;
-	case EHitPart::Limb: return LimbArmor;
+	case EHitPart::Head: return HeadDamageMultiplier;
+	case EHitPart::Limb: return LimbDamageMultiplier;
 	case EHitPart::Torso:
-	default:             return TorsoArmor;
+	default:             return TorsoDamageMultiplier;
 	}
 }
 
@@ -322,6 +322,12 @@ EHitPart AMJEnemyBase::GetPartForHit(const FHitResult& Hit) const
 
 float AMJEnemyBase::TakeDamage(float DamageAmount, FDamageEvent const& DamageEvent, AController* EventInstigator, AActor* DamageCauser)
 {
+	// 非正伤害直接返回：不改受击记录、不触发表现
+	if (DamageAmount <= 0.f)
+	{
+		return 0.f;
+	}
+
 	// 只有点伤害带命中信息（武器用 FPointDamageEvent 发起）；没有就按躯干算
 	FHitResult Hit;
 	bool bHasHitInfo = false;
@@ -333,28 +339,15 @@ float AMJEnemyBase::TakeDamage(float DamageAmount, FDamageEvent const& DamageEve
 
 	const EHitPart Part = bHasHitInfo ? GetPartForHit(Hit) : EHitPart::Torso;
 
-	// 穿甲等级来自攻击者的武器数据
-	EArmorLevel Penetration = EArmorLevel::None;
-	if (const AWeapon_Base* Weapon = Cast<AWeapon_Base>(DamageCauser))
-	{
-		if (Weapon->WeaponData)
-		{
-			Penetration = Weapon->WeaponData->PenetrationLevel;
-		}
-	}
-
-	const EArmorLevel PartArmor = GetArmorForPart(Part);
-	const float ResolvedDamage = ResolvePartDamage(DamageAmount, Penetration, PartArmor, Part);
+	// 伤害只由"基础伤害 × 部位倍率"决定；不再有护甲/穿甲的 0 伤害分支
+	const float Multiplier = GetDamageMultiplierForPart(Part);
+	const float ResolvedDamage = DamageAmount * Multiplier;
 
 	LastHitPart = Part;
-	LastHitArmor = PartArmor;
+	LastHitMultiplier = Multiplier;
 
-	// 打不穿：一点伤害都不造成，只给个"弹开了"的表现钩子
-	if (ResolvedDamage <= 0.f)
-	{
-		OnDamageDeflected(Part, PartArmor, bHasHitInfo ? Hit.ImpactPoint : GetActorLocation());
-		return 0.f;
-	}
+	// 记录这次打中的部位倍率（函数名为兼容蓝图保留，已不是"弹开"）
+	OnDamageDeflected(Part, Multiplier, bHasHitInfo ? Hit.ImpactPoint : GetActorLocation());
 
 	return Super::TakeDamage(ResolvedDamage, DamageEvent, EventInstigator, DamageCauser);
 }

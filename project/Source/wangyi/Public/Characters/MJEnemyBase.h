@@ -1,4 +1,4 @@
-// 系统：AI / 职责：5 种怪物类型的共同基类——占位体（头/躯干/四肢独立碰撞体）、按部位解析护甲与伤害、从数据资产套用数值 / 信号：无 / 方法：TakeDamage, GetPartForComponent, GetPartForHit, ApplyEnemyData / 依赖：AEnemyCharacter, UEnemyData, MJEnemyTypes
+// 系统：AI / 职责：5 种怪物类型的共同基类——占位体（头/躯干/四肢独立碰撞体）、按部位倍率结算伤害、从数据资产套用数值 / 信号：无 / 方法：TakeDamage, GetPartForComponent, GetPartForHit, ApplyEnemyData / 依赖：AEnemyCharacter, UEnemyData, MJEnemyTypes
 // 挂载场景：作为 AMJEnemy_Basic/Ranged/Support/Scout/Heavy 的父类；蓝图子类填 EnemyData 与武器
 #pragma once
 
@@ -15,8 +15,8 @@ class UAnimSequence;
 /**
  * 怪物基类。
  *
- * 部位与护甲：受击时先确定"打中哪个部位"，再用该部位的护甲等级与武器的穿甲等级结算
- * （护甲>穿甲=0、相等=75%、护甲<穿甲=全额），最后乘部位倍率（头2.0/躯干1.0/其他0.7）。
+ * 部位伤害：受击时先确定"打中哪个部位"，再乘该部位的受伤倍率（头2.0/躯干1.0/其他0.7）。
+ * 没有护甲/穿甲分级——同一套倍率对所有类型生效，耐久只由生命上限决定。
  *
  * 占位体阶段用三个基础几何体当部位碰撞体（头=球、躯干=方盒、四肢=圆柱）；
  * 美术资产到位后换成骨骼插槽 / 物理材质，判定逻辑不用改——只要组件标签仍是
@@ -30,7 +30,7 @@ class WANGYI_API AMJEnemyBase : public AEnemyCharacter
 public:
 	AMJEnemyBase();
 
-	// 这一型的数据资产：血量/移速/视听/各部位护甲/武器/掉落
+	// 这一型的数据资产：血量/移速/视听/各部位受伤倍率/武器/掉落
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy")
 	UEnemyData* EnemyData;
 
@@ -58,7 +58,7 @@ public:
 	// 变体伤害倍率：强力型的近战/远程"巨量伤害"覆写它，避免改共享的武器数据资产
 	virtual float GetVariantDamageMultiplier() const { return 1.0f; }
 
-	// 受击入口：解析部位与护甲后交给基类扣血。打不穿直接返回 0（不触发受伤）
+	// 受击入口：解析部位并乘上该部位倍率后交给基类扣血。非正伤害直接返回 0（不触发受伤）
 	virtual float TakeDamage(float DamageAmount, FDamageEvent const& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
 
 	// 组件 → 部位（靠组件标签）
@@ -81,24 +81,24 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Enemy")
 	EEnemyRole GetRole() const;
 
-	// ==== 各部位护甲等级 ====
+	// ==== 各部位受伤倍率 ====
 	// 子类在构造函数里给自己的默认值；如果填了 EnemyData，则由数据资产覆盖（方便策划调参）。
 	// 放在角色上而不是只放数据资产里，是为了"零资产也能跑"——不依赖编辑器里手建 DataAsset。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Armor")
-	EArmorLevel HeadArmor = EArmorLevel::None;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Damage", meta = (ClampMin = "0"))
+	float HeadDamageMultiplier = 2.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Armor")
-	EArmorLevel TorsoArmor = EArmorLevel::None;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Damage", meta = (ClampMin = "0"))
+	float TorsoDamageMultiplier = 1.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Armor")
-	EArmorLevel LimbArmor = EArmorLevel::None;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Damage", meta = (ClampMin = "0"))
+	float LimbDamageMultiplier = 0.7f;
 
-	// 取某个部位的护甲等级
-	UFUNCTION(BlueprintPure, Category = "Enemy|Armor")
-	EArmorLevel GetArmorForPart(EHitPart Part) const;
+	// 取某个部位的受伤倍率
+	UFUNCTION(BlueprintPure, Category = "Enemy|Damage")
+	float GetDamageMultiplierForPart(EHitPart Part) const;
 
 	// ==== 感知（视力与听力分开）====
-	// 和护甲一样放在角色上：子类构造函数即可自带数值，零资产也能跑；填了 EnemyData 则由资产覆盖。
+	// 和受伤倍率一样放在角色上：子类构造函数即可自带数值，零资产也能跑；填了 EnemyData 则由资产覆盖。
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Perception", meta = (ClampMin = "0"))
 	float SightRadius = 800.f;
 
@@ -108,7 +108,7 @@ public:
 	// ==== 模型与动画（2026-11-16 接入遗迹怪物模型）====
 	// 模型没填时，怪物就是三个占位几何体（头=球/躯干=方盒/四肢=圆柱）。
 	// 模型一旦填上，占位体转为"不可见判定体"：隐藏，但标签与碰撞照旧——
-	// 所以护甲/部位规则一行都不用改（正是本类头部注释预告的"美术到位后不用改判定"）。
+	// 所以部位倍率规则一行都不用改（正是本类头部注释预告的"美术到位后不用改判定"）。
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Visual")
 	TObjectPtr<USkeletalMesh> MonsterMesh;
 
@@ -122,16 +122,18 @@ public:
 	// 开火前播一段攻击动作（由 BTTaskNode_Fire 调用）
 	virtual void PlayAttackAnimation() override;
 
-	// 最近一次受击的部位与结算明细（供 HUD/调试显示"弹开了"）
+	// 最近一次受击的部位与结算明细（供 HUD/调试显示这次打中的部位倍率）
 	UPROPERTY(BlueprintReadOnly, Category = "Enemy|Body")
 	EHitPart LastHitPart = EHitPart::Torso;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Enemy|Body")
-	EArmorLevel LastHitArmor = EArmorLevel::None;
+	float LastHitMultiplier = 1.0f;
 
-	// 事件：这一击被护甲弹开了（伤害为 0）
+	// 事件：记录这一击命中的部位倍率。
+	// 名字沿用 OnDamageDeflected 以免断蓝图引用——现在不是"弹开"（已经没有 0 伤害分支），
+	// 只是把这次打中的部位倍率交给表现层。
 	UFUNCTION(BlueprintImplementableEvent, Category = "Enemy|Body")
-	void OnDamageDeflected(EHitPart Part, EArmorLevel Armor, const FVector& ImpactPoint);
+	void OnDamageDeflected(EHitPart Part, float Multiplier, const FVector& ImpactPoint);
 
 protected:
 	virtual void BeginPlay() override;
