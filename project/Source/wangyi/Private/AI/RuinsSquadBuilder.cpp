@@ -86,14 +86,23 @@ int32 FRuinsSquadBuilder::SpawnSquadsForLevel(ULevel* Level, bool bDungeon)
     int32 RouteIndex = 0;
     int32 SquadCount = 0;
 
+    // 总量上限：地表 30 / 地下 12（需求方口径：同时在场最多这么多只巡逻怪）
+    const int32 Cap = bDungeon ? DungeonEnemyCap : SurfaceEnemyCap;
+    // 有上限时不能"从第一条路线一路刷到上限"——那样 30 只全会挤在排序最前的 5 条路线上，
+    // 地图其余部分空着。这里改成在可用路线里**均匀抽**，让有限的名额摊到整张图。
+    const int32 MaxSquads = FMath::Max(1, Cap / FMath::Max(1, SquadSizeSmall));
+    const int32 RouteStep = FMath::Max(1, RouteNames.Num() / MaxSquads);
+
     for (const FName& RouteName : RouteNames)
     {
+        const int32 Considered = RouteIndex++;
+        // 隔 RouteStep 条路线刷一队（均匀分布）；名额用完后不再刷
+        if (Spawned >= Cap) break;
+        if (RouteStep > 1 && (Considered % RouteStep) != 0) continue;
+
         TArray<ARuinsPatrolPoint*>& Points = Routes[RouteName];
         Points.Sort([](const ARuinsPatrolPoint& A, const ARuinsPatrolPoint& B) { return A.Order < B.Order; });
         if (Points.Num() < 2) continue;
-
-        // 地下层封顶：到上限就不再往后的路线刷（这就是"减少地下怪物数量"）
-        if (bDungeon && Spawned >= DungeonEnemyCap) break;
 
         // 队伍档位看路线首点配的 GuardCount（1=普通 / 2=加强 / 3=大队）
         const int32 Strength = FMath::Clamp(Points[0]->GuardCount, 1, 3);
@@ -110,25 +119,40 @@ int32 FRuinsSquadBuilder::SpawnSquadsForLevel(ULevel* Level, bool bDungeon)
         for (int32 i = 0; i < Roster.Support; ++i) Order.Add(AMJEnemy_Support::StaticClass());
 
         int32 SpawnedInSquad = 0;
+        TArray<AEnemyCharacter*> Members;
         for (int32 Slot = 0; Slot < Order.Num(); ++Slot)
         {
-            if (bDungeon && Spawned >= DungeonEnemyCap) break;
+            if (Spawned >= Cap) break;
             // 沿路线错开：把队员按比例摊到路线上（不是按"点序号"硬取整，
             // 那样路点少时会两人同点）。同一段上再按排位做横向错开，避免胶囊重叠。
             const float Fraction = (Order.Num() > 1) ? (float)Slot / (float)Order.Num() : 0.f;
             const int32 StartIndex = FMath::Clamp(FMath::FloorToInt(Fraction * Points.Num()), 0, Points.Num() - 1);
             const float LateralOffset = ((Slot % 3) - 1) * 80.f;   // -80 / 0 / +80
-            if (SpawnOnRoute(Level, Order[Slot], Points, StartIndex, LateralOffset))
+            if (AEnemyCharacter* Member = SpawnOnRoute(Level, Order[Slot], Points, StartIndex, LateralOffset))
             {
+                Members.Add(Member);
                 ++Spawned;
                 ++SpawnedInSquad;
             }
         }
+
+        // ==== 队头领队（2026-12-02）====
+        // 第一个刷出来的队员是侦察型（Order 里侦察排最前），由它当领队沿路线走；
+        // 其余队员改成"跟着领队走"（BTTaskNode_Patrol 的跟随模式），而不是各自沿路线走——
+        // 这样队伍真的有队头，而不是一群各走各的散兵。领队死了跟随者会自动退回沿路线巡逻。
+        if (Members.Num() > 1)
+        {
+            AEnemyCharacter* Leader = Members[0];
+            for (int32 i = 1; i < Members.Num(); ++i)
+            {
+                Members[i]->AssignSquadLeader(Leader, i);
+            }
+        }
+
         ++SquadCount;
-        ++RouteIndex;
 
         // 强力型单独刷（不进队）：每 HeavyEveryNRoutes 条路线，在该路线中点放一只
-        if (RouteIndex % HeavyEveryNRoutes == 0 && !(bDungeon && Spawned >= DungeonEnemyCap))
+        if ((SquadCount % HeavyEveryNRoutes) == 0 && Spawned < Cap)
         {
             if (SpawnOnRoute(Level, AMJEnemy_Heavy::StaticClass(), Points, Points.Num() / 2, 0.f))
             {
@@ -136,13 +160,14 @@ int32 FRuinsSquadBuilder::SpawnSquadsForLevel(ULevel* Level, bool bDungeon)
             }
         }
 
-        UE_LOG(LogTemp, Display, TEXT("[Squad] %s：%s 强%d → 侦察%d 基础%d 远程%d 支援%d，实际刷出 %d 只"),
+        UE_LOG(LogTemp, Display, TEXT("[Squad] %s：%s 强%d → 侦察%d 基础%d 远程%d 支援%d，实际刷出 %d 只（领队=%s）"),
             *Level->GetName(), *RouteName.ToString(), Strength,
-            Roster.Scout, Roster.Basic, Roster.Ranged, Roster.Support, SpawnedInSquad);
+            Roster.Scout, Roster.Basic, Roster.Ranged, Roster.Support, SpawnedInSquad,
+            Members.Num() > 0 ? *Members[0]->GetName() : TEXT("<无>"));
     }
 
     UE_LOG(LogTemp, Display, TEXT("[Squad] %s 汇总：%d 条路线 → %d 支队伍，共 %d 只（地下=%d 上限=%d）"),
-        *Level->GetName(), RouteIndex, SquadCount, Spawned, bDungeon ? 1 : 0, DungeonEnemyCap);
+        *Level->GetName(), RouteIndex, SquadCount, Spawned, bDungeon ? 1 : 0, Cap);   // 用本次实际生效的上限，别硬写地下那个
 
     return Spawned;
 }

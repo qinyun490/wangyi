@@ -653,6 +653,33 @@
                                "checkTarget":  "project/Source/wangyi/Private/AI/BTTaskNode_Patrol.cpp",
                                "symbol":  "HasPatrolPoints",
                                "status":  "ok"
+                           },
+                           {
+                               "id":  "SQUAD-05",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.11",
+                               "designPoint":  "地表总量封顶 30 只（同时在场），且名额均匀摊到路线上而不是挤在前几条",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Public/AI/RuinsSquadBuilder.h",
+                               "symbol":  "SurfaceEnemyCap",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "SQUAD-06",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.11",
+                               "designPoint":  "侦察型当队头领队：其余队员记录领队与排位",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Public/AI/EnemyCharacter.h",
+                               "symbol":  "AssignSquadLeader",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "SQUAD-07",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.11",
+                               "designPoint":  "跟随模式：以领队身后「排位×180」为目标排队跟进，领队漂移半个间距才重寻路",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/AI/BTTaskNode_Patrol.cpp",
+                               "symbol":  "FollowSpacing",
+                               "status":  "ok"
                            }
                        ],
     "openQuestions":  [

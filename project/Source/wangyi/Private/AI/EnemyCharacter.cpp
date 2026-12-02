@@ -251,6 +251,15 @@ void AEnemyCharacter::AdvancePatrolTarget()
 	PatrolNextIndex = (PatrolNextIndex + PatrolDirection + PatrolPoints.Num()) % PatrolPoints.Num();
 }
 
+// ==== 编队领队（2026-12-02）====
+
+void AEnemyCharacter::AssignSquadLeader(AEnemyCharacter* InLeader, int32 InSlot)
+{
+	if (!IsValid(InLeader) || InLeader == this) return;
+	SquadLeader = InLeader;
+	SquadSlot = FMath::Max(1, InSlot);   // 1 起算：1 = 紧跟在领队后面
+}
+
 void AEnemyCharacter::SetSightRadius(float NewRadius)
 {
 	if (!SightConfig) return;

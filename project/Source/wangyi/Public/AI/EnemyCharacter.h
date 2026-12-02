@@ -81,6 +81,26 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AI|Patrol")
 	void AdvancePatrolTarget();
 
+	// ==== 编队领队（2026-12-02）====
+	// 一支队伍由队头的**侦察型**当领队，其余队员跟着它走（BTTaskNode_Patrol 的跟随模式），
+	// 而不是各自沿路线走——这样队伍真的有队头，而不是一群各走各的散兵。
+	// 领队死了/被销毁后弱引用失效，跟随者自动退回"沿路线巡逻"，不会原地发呆。
+	UPROPERTY(BlueprintReadOnly, Category = "AI|Patrol")
+	TWeakObjectPtr<AEnemyCharacter> SquadLeader;
+
+	// 跟随排位：1 = 紧跟领队，2/3… 依次往后（间距 = 排位 × 跟随间距）
+	UPROPERTY(BlueprintReadOnly, Category = "AI|Patrol")
+	int32 SquadSlot = 0;
+
+	UFUNCTION(BlueprintCallable, Category = "AI|Patrol")
+	void AssignSquadLeader(AEnemyCharacter* InLeader, int32 InSlot);
+
+	UFUNCTION(BlueprintPure, Category = "AI|Patrol")
+	bool HasSquadLeader() const { return SquadLeader.IsValid(); }
+
+	UFUNCTION(BlueprintPure, Category = "AI|Patrol")
+	AEnemyCharacter* GetSquadLeader() const { return SquadLeader.Get(); }
+
 	// 当前巡逻路线，没有则返回 nullptr
 	UFUNCTION(BlueprintPure, Category = "AI|Patrol")
 	AMJPatrolRoute* GetPatrolRoute() const { return PatrolRoute.Get(); }

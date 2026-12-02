@@ -37,6 +37,9 @@ public:
     // 地下层总量上限：超过就不再刷（"减少地下怪物数量"的具体落点）
     static constexpr int32 DungeonEnemyCap = 12;
 
+    // 地表总量上限：同时在场最多 30 只巡逻怪（需求方 2026-12-02 追加）
+    static constexpr int32 SurfaceEnemyCap = 30;
+
     // 每 N 条路线单独刷一只强力型（不进队）
     static constexpr int32 HeavyEveryNRoutes = 3;
 
