@@ -702,10 +702,10 @@
                            {
                                "id":  "SQUAD-10",
                                "doc":  "docs/Agent/03_文件框架设计.md §3.12",
-                               "designPoint":  "发现过玩家的队伍永久标记，不再允许在终点消失",
+                               "designPoint":  "在战的队伍不允许在终点消失；脱战后回到路线继续巡逻，走到终点照常离场",
                                "checkType":  "symbol",
                                "checkTarget":  "project/Source/wangyi/Private/AI/RuinsSquadDirector.cpp",
-                               "symbol":  "bEngaged",
+                               "symbol":  "bInCombat",
                                "status":  "ok"
                            }
                        ],

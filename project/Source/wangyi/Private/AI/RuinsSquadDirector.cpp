@@ -131,8 +131,9 @@ int32 ARuinsSquadDirector::TickExitDespawn()
     int32 Exited = 0;
     for (FSquad& Squad : Squads)
     {
-        // 只处理"横穿队伍"：开放路线 + 从未发现过玩家
-        if (!Squad.bTransit || Squad.bEngaged) continue;
+        // 只处理"横穿队伍"：开放路线 + **当前不在战斗**
+        // （在打的队伍不会被终点"吃掉"；脱战后它们会回到路线，走到这里就会离场）
+        if (!Squad.bTransit || Squad.bInCombat) continue;
         if (Squad.Members.Num() == 0 || Squad.Points.Num() < 2) continue;
 
         // 用队头（第 0 个成员＝侦察领队）判断是否走到终点
@@ -157,7 +158,7 @@ int32 ARuinsSquadDirector::TickExitDespawn()
         }
         Squad.Members.Reset();
         ++Exited;
-        UE_LOG(LogTemp, Display, TEXT("[Squad] %s 横穿到终点且未发现玩家 → 离场（%d 只）"),
+        UE_LOG(LogTemp, Display, TEXT("[Squad] %s 横穿到终点且已脱战 → 离场（%d 只）"),
             *Squad.RouteName.ToString(), Removed);
     }
     return Exited;
@@ -167,7 +168,7 @@ void ARuinsSquadDirector::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
 
-    // ① 每帧：清理已销毁的成员；并把"发现过玩家"永久钉在队伍上
+    // ① 每帧：清理已销毁的成员；并刷新"当前是否在战斗"（脱战后会自动回到路线巡逻）
     for (FSquad& Squad : Squads)
     {
         for (int32 i = Squad.Members.Num() - 1; i >= 0; --i)
@@ -177,17 +178,19 @@ void ARuinsSquadDirector::Tick(float DeltaSeconds)
                 Squad.Members.RemoveAt(i);
             }
         }
-        if (!Squad.bEngaged)
+        // 2026-12-02 改口径：原来是"发现过玩家就永久不离场"的粘性标记；
+        // 现在改成**当前是否在战斗**——脱战后队员会自己回到路线继续巡逻，
+        // 走到终点照常离场（这正是"脱战以后回到原路径继续巡逻然后离开"）。
+        bool bAnyInCombat = false;
+        for (const TWeakObjectPtr<AEnemyCharacter>& Member : Squad.Members)
         {
-            for (const TWeakObjectPtr<AEnemyCharacter>& Member : Squad.Members)
+            if (Member.IsValid() && Member->IsInCombat())
             {
-                if (Member.IsValid() && Member->IsInCombat())
-                {
-                    Squad.bEngaged = true;
-                    break;
-                }
+                bAnyInCombat = true;
+                break;
             }
         }
+        Squad.bInCombat = bAnyInCombat;
     }
     Squads.RemoveAll([](const FSquad& Squad) { return Squad.Members.Num() == 0; });
 
@@ -213,7 +216,13 @@ void ARuinsSquadDirector::Tick(float DeltaSeconds)
 
     if (Exited > 0 || Spawned > 0)
     {
-        UE_LOG(LogTemp, Display, TEXT("[Squad] 调度：离场 %d 队，补刷 %d 队 → 地表 %d/%d、地下 %d/%d"),
-            Exited, Spawned, CountAlive(false), SurfaceCap, CountAlive(true), DungeonCap);
+        // 在战队伍数（便于确认"脱战后才会离场"这条口径真的在起作用）
+        int32 CombatSquads = 0;
+        for (const FSquad& Squad : Squads)
+        {
+            if (Squad.bInCombat) ++CombatSquads;
+        }
+        UE_LOG(LogTemp, Display, TEXT("[Squad] 调度：离场 %d 队，补刷 %d 队 → 地表 %d/%d、地下 %d/%d（在战 %d 队）"),
+            Exited, Spawned, CountAlive(false), SurfaceCap, CountAlive(true), DungeonCap, CombatSquads);
     }
 }
