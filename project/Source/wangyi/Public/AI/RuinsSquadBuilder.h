@@ -55,6 +55,17 @@ public:
      */
     static FSquadRoster ComposeSquad(int32 TotalMembers);
 
+    /** 强度档位（路线首点 GuardCount 1/2/3）→ 队伍总人数（6/9/12） */
+    static int32 SquadSizeForStrength(int32 Strength);
+
+    /**
+     * 在一条路线上按编制刷出一支队伍。
+     * @param OutMembers 输出成员；**第一个是侦察型领队**，其余已通过 AssignSquadLeader 挂上它
+     * @return 实际刷出的数量（= OutMembers.Num()）
+     */
+    static int32 BuildSquad(ULevel* Level, const TArray<ARuinsPatrolPoint*>& Points, int32 Strength,
+        TArray<AEnemyCharacter*>& OutMembers, int32 MaxMembers = MAX_int32);
+
     /**
      * 扫一个子关卡里的路点、按路线刷编队。
      * @param Level    子关卡（持久层或流式层）

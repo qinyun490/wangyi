@@ -34,6 +34,55 @@ FRuinsSquadBuilder::FSquadRoster FRuinsSquadBuilder::ComposeSquad(int32 TotalMem
     return Roster;
 }
 
+int32 FRuinsSquadBuilder::SquadSizeForStrength(int32 Strength)
+{
+    const int32 S = FMath::Clamp(Strength, 1, 3);
+    return (S >= 3) ? SquadSizeLarge : (S == 2 ? SquadSizeMedium : SquadSizeSmall);
+}
+
+int32 FRuinsSquadBuilder::BuildSquad(ULevel* Level, const TArray<ARuinsPatrolPoint*>& Points, int32 Strength,
+    TArray<AEnemyCharacter*>& OutMembers, int32 MaxMembers)
+{
+    OutMembers.Reset();
+    if (!Level || Points.Num() < 2 || MaxMembers <= 0) return 0;
+
+    const FSquadRoster Roster = ComposeSquad(SquadSizeForStrength(Strength));
+
+    // 队员型别序列：侦察探路 → 基础中段 → 远程后段 → 支援压队尾。
+    // 排位直接决定"从第几个路点起步"，所以队伍是沿路线拉开的一列，不是挤在一坨。
+    TArray<TSubclassOf<AEnemyCharacter>> Order;
+    for (int32 i = 0; i < Roster.Scout;   ++i) Order.Add(AMJEnemy_Scout::StaticClass());
+    for (int32 i = 0; i < Roster.Basic;   ++i) Order.Add(AMJEnemy_Basic::StaticClass());
+    for (int32 i = 0; i < Roster.Ranged;  ++i) Order.Add(AMJEnemy_Ranged::StaticClass());
+    for (int32 i = 0; i < Roster.Support; ++i) Order.Add(AMJEnemy_Support::StaticClass());
+
+    for (int32 Slot = 0; Slot < Order.Num() && OutMembers.Num() < MaxMembers; ++Slot)
+    {
+        // 沿路线错开：按比例摊到路线上（不是按"点序号"硬取整，那样路点少时会两人同点），
+        // 同一段上再按排位做横向错开，避免胶囊重叠。
+        const float Fraction = (Order.Num() > 1) ? (float)Slot / (float)Order.Num() : 0.f;
+        const int32 StartIndex = FMath::Clamp(FMath::FloorToInt(Fraction * Points.Num()), 0, Points.Num() - 1);
+        const float LateralOffset = ((Slot % 3) - 1) * 80.f;   // -80 / 0 / +80
+        if (AEnemyCharacter* Member = SpawnOnRoute(Level, Order[Slot], Points, StartIndex, LateralOffset))
+        {
+            OutMembers.Add(Member);
+        }
+    }
+
+    // ==== 队头领队 ====
+    // 第一个刷出来的队员是侦察型（Order 里侦察排最前），由它当领队沿路线走；
+    // 其余队员跟着它走（BTTaskNode_Patrol 的跟随模式）。领队死了跟随者自动退回沿路线巡逻。
+    if (OutMembers.Num() > 1)
+    {
+        AEnemyCharacter* Leader = OutMembers[0];
+        for (int32 i = 1; i < OutMembers.Num(); ++i)
+        {
+            OutMembers[i]->AssignSquadLeader(Leader, i);
+        }
+    }
+    return OutMembers.Num();
+}
+
 AEnemyCharacter* FRuinsSquadBuilder::SpawnOnRoute(ULevel* Level, TSubclassOf<AEnemyCharacter> Class,
     const TArray<ARuinsPatrolPoint*>& Points, int32 StartIndex, float LateralOffset)
 {
@@ -106,48 +155,9 @@ int32 FRuinsSquadBuilder::SpawnSquadsForLevel(ULevel* Level, bool bDungeon)
 
         // 队伍档位看路线首点配的 GuardCount（1=普通 / 2=加强 / 3=大队）
         const int32 Strength = FMath::Clamp(Points[0]->GuardCount, 1, 3);
-        const int32 TotalMembers =
-            (Strength >= 3) ? SquadSizeLarge : (Strength == 2 ? SquadSizeMedium : SquadSizeSmall);
-        const FSquadRoster Roster = ComposeSquad(TotalMembers);
-
-        // 队员型别序列：侦察探路 → 基础中段 → 远程后段 → 支援压队尾。
-        // 排位直接决定"从第几个路点起步"，所以队伍是沿路线拉开的一列，不是挤在一坨。
-        TArray<TSubclassOf<AEnemyCharacter>> Order;
-        for (int32 i = 0; i < Roster.Scout;   ++i) Order.Add(AMJEnemy_Scout::StaticClass());
-        for (int32 i = 0; i < Roster.Basic;   ++i) Order.Add(AMJEnemy_Basic::StaticClass());
-        for (int32 i = 0; i < Roster.Ranged;  ++i) Order.Add(AMJEnemy_Ranged::StaticClass());
-        for (int32 i = 0; i < Roster.Support; ++i) Order.Add(AMJEnemy_Support::StaticClass());
-
-        int32 SpawnedInSquad = 0;
         TArray<AEnemyCharacter*> Members;
-        for (int32 Slot = 0; Slot < Order.Num(); ++Slot)
-        {
-            if (Spawned >= Cap) break;
-            // 沿路线错开：把队员按比例摊到路线上（不是按"点序号"硬取整，
-            // 那样路点少时会两人同点）。同一段上再按排位做横向错开，避免胶囊重叠。
-            const float Fraction = (Order.Num() > 1) ? (float)Slot / (float)Order.Num() : 0.f;
-            const int32 StartIndex = FMath::Clamp(FMath::FloorToInt(Fraction * Points.Num()), 0, Points.Num() - 1);
-            const float LateralOffset = ((Slot % 3) - 1) * 80.f;   // -80 / 0 / +80
-            if (AEnemyCharacter* Member = SpawnOnRoute(Level, Order[Slot], Points, StartIndex, LateralOffset))
-            {
-                Members.Add(Member);
-                ++Spawned;
-                ++SpawnedInSquad;
-            }
-        }
-
-        // ==== 队头领队（2026-12-02）====
-        // 第一个刷出来的队员是侦察型（Order 里侦察排最前），由它当领队沿路线走；
-        // 其余队员改成"跟着领队走"（BTTaskNode_Patrol 的跟随模式），而不是各自沿路线走——
-        // 这样队伍真的有队头，而不是一群各走各的散兵。领队死了跟随者会自动退回沿路线巡逻。
-        if (Members.Num() > 1)
-        {
-            AEnemyCharacter* Leader = Members[0];
-            for (int32 i = 1; i < Members.Num(); ++i)
-            {
-                Members[i]->AssignSquadLeader(Leader, i);
-            }
-        }
+        const int32 SpawnedInSquad = BuildSquad(Level, Points, Strength, Members, Cap - Spawned);
+        Spawned += SpawnedInSquad;
 
         ++SquadCount;
 
@@ -160,6 +170,8 @@ int32 FRuinsSquadBuilder::SpawnSquadsForLevel(ULevel* Level, bool bDungeon)
             }
         }
 
+        // 编制按同一口径重算一次，只为了打日志（实现仍是 BuildSquad 里那一份，不另写规则）
+        const FSquadRoster Roster = ComposeSquad(SquadSizeForStrength(Strength));
         UE_LOG(LogTemp, Display, TEXT("[Squad] %s：%s 强%d → 侦察%d 基础%d 远程%d 支援%d，实际刷出 %d 只（领队=%s）"),
             *Level->GetName(), *RouteName.ToString(), Strength,
             Roster.Scout, Roster.Basic, Roster.Ranged, Roster.Support, SpawnedInSquad,

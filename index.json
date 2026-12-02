@@ -680,6 +680,33 @@
                                "checkTarget":  "project/Source/wangyi/Private/AI/BTTaskNode_Patrol.cpp",
                                "symbol":  "FollowSpacing",
                                "status":  "ok"
+                           },
+                           {
+                               "id":  "SQUAD-08",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.12",
+                               "designPoint":  "编队调度器：维持地表/地下存活上限，死亡或离场后补刷",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Public/AI/RuinsSquadDirector.h",
+                               "symbol":  "ARuinsSquadDirector",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "SQUAD-09",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.12",
+                               "designPoint":  "横穿队伍到终点离场（整队销毁、不触发掉落），腾出的名额立刻补刷",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/AI/RuinsSquadDirector.cpp",
+                               "symbol":  "TickExitDespawn",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "SQUAD-10",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.12",
+                               "designPoint":  "发现过玩家的队伍永久标记，不再允许在终点消失",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/AI/RuinsSquadDirector.cpp",
+                               "symbol":  "bEngaged",
+                               "status":  "ok"
                            }
                        ],
     "openQuestions":  [

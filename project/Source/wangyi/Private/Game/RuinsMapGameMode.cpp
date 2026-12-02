@@ -9,6 +9,7 @@
 #include "UObject/ConstructorHelpers.h"
 #include "AI/RuinsPatrolGuard.h"
 #include "AI/RuinsSquadBuilder.h"
+#include "AI/RuinsSquadDirector.h"
 #include "Characters/MJEnemy_Basic.h"
 #include "Characters/MJEnemy_Ranged.h"
 #include "Characters/MJEnemy_Support.h"
@@ -79,11 +80,19 @@ void ARuinsMapGameMode::Tick(float DeltaSeconds)
             if (bDungeon || Name.EndsWith(TEXT("L_Surface")))
             {
                 PopulatedPatrolLevels.Add(Level);
-                // 2026-12-02：从"刷单体守卫"改成"刷有编制的队伍"——
-                // 所有怪只用五种类型、寻路复用守卫那套路点；地下层由 SpawnSquadsForLevel 封顶。
+                // 2026-12-02：从"刷单体守卫"改成"交给编队调度器"——
+                // 所有怪只用五种类型、寻路复用守卫那套路点；
+                // 调度器负责维持地表/地下上限（死亡补刷）与横穿队伍到终点离场。
                 // （原来的 ARuinsPatrolGuard::Populate + SurfaceGuard/UndergroundGuard 保留但不再使用，
                 //   守卫类与 5 个 BP_* 资产按需求方口径留着，不删。）
-                FRuinsSquadBuilder::SpawnSquadsForLevel(Level, bDungeon);
+                if (!SquadDirector)
+                {
+                    SquadDirector = GetWorld()->SpawnActor<ARuinsSquadDirector>();
+                }
+                if (SquadDirector)
+                {
+                    SquadDirector->RegisterLevel(Level, bDungeon);
+                }
             }
         }
     }

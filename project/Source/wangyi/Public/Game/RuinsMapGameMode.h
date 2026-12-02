@@ -21,6 +21,8 @@ private:
     TSet<TWeakObjectPtr<ULevel>> PopulatedPatrolLevels;
     UPROPERTY(EditDefaultsOnly, Category="Patrol") TSubclassOf<ARuinsPatrolGuard> SurfaceGuard;
     UPROPERTY(EditDefaultsOnly, Category="Patrol") TSubclassOf<ARuinsPatrolGuard> UndergroundGuard;
+    // 巡逻编队调度器（2026-12-02）：维持地表/地下总量上限（死亡补刷）+ 横穿队伍到终点离场
+    UPROPERTY() TObjectPtr<class ARuinsSquadDirector> SquadDirector;
     float ExtractionResultSeconds = 0.f;
     bool bReturningToCamp = false;
     float PatrolLevelCheck = 0.f;
