@@ -30,6 +30,12 @@ ASurvivalGameMode::ASurvivalGameMode()
 void ASurvivalGameMode::BeginPlay()
 {
 	Super::BeginPlay();
+	// 自证日志：一眼看清这张图有哪几套刷怪在跑。
+	// 2026-12-02 加——秘境图曾经同时跑着三套刷怪（编队调度器 / 波次 / 样条过境队），
+	// 表现就是"巡逻队互相卡位"，但静态看代码看不出来，只有把开关打出来才确认得了。
+	UE_LOG(LogTemp, Display, TEXT("[Spawn] 刷怪源：波次刷怪=%s，过境队补刷器=%s"),
+		bEnableWaveSpawning ? TEXT("开") : TEXT("关"),
+		bEnsurePatrolSquadSpawner ? TEXT("开") : TEXT("关"));
 	EnsurePatrolSquadSpawner();
 }
 
@@ -112,7 +118,9 @@ void ASurvivalGameMode::AdvanceRun(float DeltaSeconds)
 	ExitProgress = bInsideExit ? ExitProgress + OpenDelta : 0.f;
 	if (bInsideExit && ExitProgress >= FMath::Max(0.1f, GetExtractionDuration())) { FinishRun(EExtractionResult::Extracted); return; }
 	SpawnCountdown -= DeltaSeconds;
-	if (SpawnCountdown <= 0.f) { SpawnWave(); SpawnCountdown = FMath::Max(1.f, GetSpawnInterval()) / (TideStage + 1); }
+	// bEnableWaveSpawning=false 的地图（秘境图）不在这里刷：那边由编队调度器负责。
+	// 保留 SpawnWave 本身——团队/比赛模式仍然用它。
+	if (bEnableWaveSpawning && SpawnCountdown <= 0.f) { SpawnWave(); SpawnCountdown = FMath::Max(1.f, GetSpawnInterval()) / (TideStage + 1); }
 	OnUpdated.Broadcast();
 }
 

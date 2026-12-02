@@ -5,6 +5,7 @@
 #include "AIController.h"
 #include "AI/EnemyCharacter.h"
 #include "BehaviorTree/BlackboardComponent.h"
+#include "Characters/MJEnemyBase.h"
 #include "GameFramework/Pawn.h"
 #include "Weapons/Weapon_Base.h"
 #include "AI/AIDataAsset.h"
@@ -49,6 +50,23 @@ void UBTTaskNode_Fire::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* NodeMe
 	{
 		FinishLatentTask(OwnerComp, EBTNodeResult::Succeeded);
 		return;
+	}
+
+	// ==== 近战优先（2026-12-02）====
+	// 就近有目标就先砍一刀，再考虑开火。放在弹药/换弹判定之前是有意的：
+	// 远程型"没子弹 → 换弹 → return"那条路会一直卡住，贴脸时连还手都没有；
+	// 近战走的是 AMJEnemyBase 的独立实现，不吃武器状态。
+	// 五种怪共用这一处，所以不用改二进制行为树 BT_MJEnemy。
+	// 注意这里是 TickTask（返回 void）：用 FinishLatentTask(Succeeded) 结束本节点，
+	// 让行为树下一帧重新进节点——冷却没好的话 CanMelee 为 false，自然落到下面的开火逻辑。
+	if (AMJEnemyBase* MJEnemy = Cast<AMJEnemyBase>(Character))
+	{
+		if (MJEnemy->CanMelee(Enemy))
+		{
+			MJEnemy->PerformMelee(Enemy);
+			FinishLatentTask(OwnerComp, EBTNodeResult::Succeeded);
+			return;
+		}
 	}
 
 	if (!Character->AICharacterAsset) return;

@@ -33,6 +33,11 @@ public:
  // 存活上限/刷新间隔的「属性默认值」（自 main 并入）：没配 ConfigData 的地图用它，配了就以配置为准。
  UPROPERTY(EditAnywhere, Category="潮汐", meta=(DisplayName="存活敌人上限")) int32 MaxAliveEnemies=12;
  UPROPERTY(EditAnywhere, Category="潮汐", meta=(DisplayName="刷新间隔")) float SpawnInterval=15.f;
+ // 是否由本模式自己按 SpawnInterval 刷波（默认开：单人/团队模式靠它维持压力）。
+ // 秘境图由编队调度器 ARuinsSquadDirector 统一负责，ARuinsMapGameMode 构造里会关掉——
+ // 两套刷怪同时往同一片区域塞人，队形必然互相卡位（需求方 2026-12-02 反馈）。
+ UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Spawn", meta=(DisplayName="启用波次刷怪"))
+ bool bEnableWaveSpawning = true;
  // 地图里摆了 AMJPatrolRoute 但没放 AMJPatrolSquadSpawner 时，自动补一个刷队器
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Squad") bool bEnsurePatrolSquadSpawner=true;
  // 自动补出来的刷队器用这个类（想换子类就填）

@@ -5,9 +5,17 @@
 #include "AI/EnemyCharacter.h"
 #include "AI/RuinsPatrolPoint.h"
 #include "AI/RuinsSquadBuilder.h"
+#include "AIController.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"   // TActorIterator（控制台命令里找调度器）
+#include "Game/SurvivalGameMode.h"
+#include "Gameplay/MJPatrolRoute.h"
+#include "Navigation/PathFollowingComponent.h"   // EPathFollowingStatus
+#include "NavigationPath.h"                      // 导航诊断（FindPathToLocationSynchronously 的返回值）
+#include "NavigationSystem.h"                    // 导航诊断（ProjectPointToNavigation / 默认导航数据）
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Systems/MJPatrolSquadSpawner.h"
 
 ARuinsSquadDirector::ARuinsSquadDirector()
 {
@@ -51,6 +59,11 @@ void ARuinsSquadDirector::RegisterLevel(ULevel* Level, bool bDungeon)
 
     UE_LOG(LogTemp, Display, TEXT("[Squad] 登记 %s：%d 条路线（其中开放/横穿路线 %d 条），地下=%d"),
         *Level->GetName(), Entry.RouteNames.Num(), TransitCount, bDungeon ? 1 : 0);
+
+    // 一行看清"这张图现在到底有几套刷怪在跑"（2026-12-02 加）。
+    // 之前秘境图同时跑着编队调度器 / 波次刷怪 / 样条过境队三套，表现是巡逻队互相卡位，
+    // 但没有一处日志能直接看出来——只能靠翻代码猜。这里把实际生效的源打出来。
+    UE_LOG(LogTemp, Display, TEXT("[Squad] 刷怪源：%s"), *DescribeSpawnSources());
 
     Levels.Add(MoveTemp(Entry));
 
@@ -182,10 +195,15 @@ void ARuinsSquadDirector::Tick(float DeltaSeconds)
         // 2026-12-02 改口径：原来是"发现过玩家就永久不离场"的粘性标记；
         // 现在改成**当前是否在战斗**——脱战后队员会自己回到路线继续巡逻，
         // 走到终点照常离场（这正是"脱战以后回到原路径继续巡逻然后离开"）。
+        //
+        // 2026-12-02 修：原来读 Member->IsInCombat()，但 ACombatCharacter::bInCombat 只在**玩家**身上
+        // 会被 NotifyDetectedBy 置位，怪物自己的那个标记永远是 false —— 于是"在战 0 队"是恒定值，
+        // 横穿队伍在交火中照样被终点吃掉、消失。改成读怪物自己的当前目标（CurrentEnemy）。
         bool bAnyInCombat = false;
         for (const TWeakObjectPtr<AEnemyCharacter>& Member : Squad.Members)
         {
-            if (Member.IsValid() && Member->IsInCombat())
+            const AEnemyCharacter* Enemy = Member.Get();
+            if (Enemy && Enemy->Health > 0.f && Enemy->CurrentEnemy.IsValid())
             {
                 bAnyInCombat = true;
                 break;
@@ -194,6 +212,9 @@ void ARuinsSquadDirector::Tick(float DeltaSeconds)
         Squad.bInCombat = bAnyInCombat;
     }
     Squads.RemoveAll([](const FSquad& Squad) { return Squad.Members.Num() == 0; });
+
+    // ①.5 每帧：队头卡住看门狗（"原地不动"的兜底；与补刷节奏无关，所以放在刷新早退之前）
+    TickHeadWatchdog(DeltaSeconds);
 
     // ② 按刷新周期：先处理离场，再按上限补刷（死亡也算空缺）
     RefreshTimer -= DeltaSeconds;
@@ -228,6 +249,9 @@ void ARuinsSquadDirector::Tick(float DeltaSeconds)
     }
 }
 
+// ==== 队头卡住看门狗（2026-12-02）====
+// 判定完全基于"时间窗口内的实际位移"，不看瞬时速度：BTTask_Wait / 到点停等等等都会让速度短暂为 0，
+// 用速度判会误伤（守卫那边踩过：90 秒空绕 559 次）。位移小于阈值才说明真的没挪窝。
 void ARuinsSquadDirector::DumpStatus() const
 {
     UE_LOG(LogTemp, Display, TEXT("[Squad] ==== 编队状态：地表 %d/%d、地下 %d/%d，共 %d 支队伍，已登记 %d 层 ===="),

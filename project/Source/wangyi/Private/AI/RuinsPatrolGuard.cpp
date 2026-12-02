@@ -51,6 +51,13 @@ ARuinsPatrolGuard::ARuinsPatrolGuard()
     // 守卫之间迎头相遇会互相顶死：以前双方都只会硬挤，谁也不让。
     // 开 RVO 避让让它们在移动中互相绕行（引擎给这类"两个 mover 迎头相遇"的标准解法）。
     // 本工程此前从未开过避让，所以"两只面对面卡住"是必然出现的，不是偶发。
+    //
+    // 2026-12-02 澄清（别再照着错因改）：RVO 走的是世界里的 UAvoidanceManager（纯速度修正），
+    // **跟 RecastNavMesh / UCrowdManager 没关系**。日志里那句
+    //   LogCrowdFollowing: Warning: Unable to find RecastNavMesh instance while trying to create UCrowdManager
+    // 来自 UCrowdManager::CreateCrowdManager（AIModule/Private/Navigation/CrowdManager.cpp），
+    // 触发方是 UNavigationSystemV1 在 DoInitialSetup / navmesh 更新时建 crowd manager，
+    // 而本工程没有任何 UCrowdFollowingComponent 使用者。所以这条警告是引擎噪音，不是避让开错。
     if (UCharacterMovementComponent* Move = GetCharacterMovement())
     {
         Move->bUseRVOAvoidance = true;
@@ -449,7 +456,10 @@ void ARuinsPatrolGuard::RecordMoveFailure(FName Goal, UBlackboardComponent& Boar
     FailedGoal = Goal;
     ++RecoveryCount;
     ++ConsecutiveRecoveries;
-    if (UWorld* World = GetWorld()) NextMoveTime = World->GetTimeSeconds() + FMath::Max(.1f, StuckSeconds);
+    // 退避用 MoveFailureBackoffSeconds（main 口径 2.0），不再借 StuckSeconds（0.7，绕行口径）：
+    // 借用的后果是"移动失败 → 0.7 秒就重试 → 又失败"，高频重试在画面里就是原地抖动。
+    // 用成 StuckSeconds 的地方只剩 UpdateStuckDetour 与 UBTTask_RuinsMoveToPoint 的"无进展"超时。
+    if (UWorld* World = GetWorld()) NextMoveTime = World->GetTimeSeconds() + FMath::Max(.1f, MoveFailureBackoffSeconds);
     Board.SetValueAsBool(TEXT("MoveAvailable"), false);
     if (Goal == TEXT("PatrolTarget"))
         AdvancePatrolTarget();

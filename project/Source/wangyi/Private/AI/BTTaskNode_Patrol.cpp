@@ -18,7 +18,55 @@ namespace
 	{
 		FVector CurrentTarget = FVector::ZeroVector;
 		bool bHasTarget = false;
+		// 上一次下发的目标是不是"跟队"目标（模式 -1）。
+		// 领队一死，跟随者必须先把这个记忆丢掉：否则它会拿"领队的最后位置"当参照，
+		// 判断"我已经在目标附近了"，于是永远不往自己的路点下指令 —— 表现就是站在原地不动。
+		bool bFollowingLeader = false;
 	};
+
+	/**
+	 * 统一的"去某个路点"调用（2026-12-02 修"原地不动"的真因）。
+	 *
+	 * 必须显式打开 bProjectDestinationToNavigation：
+	 * AAIController::MoveToLocation 的这个参数**默认是 false**，而巡逻路点是手摆在关卡里的，
+	 * 常常比地面高/低一点、或者压在台阶边沿——不投影就当场 Failed，行为树那边看起来什么都正常，
+	 * 实际上一帧都没走。真机日志实测：MoveStatus=Idle、速度 0、离目标 22m、MoveTo 返回 0(Failed)，
+	 * 而导航系统和"人是否在导航网格上"都是好的。
+	 *
+	 * bAllowPartialPath 保持 true：目标仍不可达时也走到能走的最远处，总比原地站着强。
+	 */
+	EPathFollowingRequestResult::Type MoveToNavPoint(AAIController* Controller, const FVector& Location, float AcceptanceRadius)
+	{
+		if (!Controller)
+		{
+			return EPathFollowingRequestResult::Failed;
+		}
+		const EPathFollowingRequestResult::Type Result = Controller->MoveToLocation(Location, AcceptanceRadius,
+			/*bStopOnOverlap*/ true, /*bUsePathfinding*/ true,
+			/*bProjectDestinationToNavigation*/ true, /*bCanStrafe*/ true,
+			/*FilterClass*/ nullptr, /*bAllowPartialPath*/ true);
+		if (Result != EPathFollowingRequestResult::Failed)
+		{
+			return Result;
+		}
+
+		// 寻路失败 → 退化成"直线走过去"（bUsePathfinding=false）。
+		// 2026-12-02 真机实测：这张图里导航数据是好的（RecastNavMesh-Default，本 Pawn 也拿得到），
+		// 但两点之间找不到连通路径（FindPathToLocationSynchronously 返回 0 个点），
+		// 于是所有巡逻 MoveTo 全部 Failed —— 表现就是整队站着不动。
+		// 导航网格不连通是地图层面的问题（不归这段代码管），但"站着不动"可以在这里兜住：
+		// 能走多远走多远，撞墙有碰撞挡着，总比原地发呆强。
+		static bool bWarnedOnce = false;
+		if (!bWarnedOnce)
+		{
+			bWarnedOnce = true;
+			UE_LOG(LogTemp, Warning, TEXT("[AI] 巡逻寻路失败（这张图的导航网格多半不连通），已退化为直线移动；只提示一次"));
+		}
+		return Controller->MoveToLocation(Location, AcceptanceRadius,
+			/*bStopOnOverlap*/ true, /*bUsePathfinding*/ false,
+			/*bProjectDestinationToNavigation*/ false, /*bCanStrafe*/ true,
+			/*FilterClass*/ nullptr, /*bAllowPartialPath*/ true);
+	}
 }
 
 UBTTaskNode_Patrol::UBTTaskNode_Patrol()
@@ -40,6 +88,7 @@ void UBTTaskNode_Patrol::InitializeMemory(UBehaviorTreeComponent& OwnerComp, uin
 	{
 		Memory->CurrentTarget = FVector::ZeroVector;
 		Memory->bHasTarget = false;
+		Memory->bFollowingLeader = false;
 	}
 }
 
@@ -95,7 +144,7 @@ EBTNodeResult::Type UBTTaskNode_Patrol::ExecuteTask(UBehaviorTreeComponent& Owne
 	if (!bFound) return EBTNodeResult::Failed;
 
 	const EPathFollowingRequestResult::Type MoveResult =
-		AIController->MoveToLocation(RandomPoint, AcceptanceRadius);
+		MoveToNavPoint(AIController, RandomPoint, AcceptanceRadius);
 
 	if (MoveResult == EPathFollowingRequestResult::AlreadyAtGoal)
 	{
@@ -131,9 +180,15 @@ void UBTTaskNode_Patrol::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* Node
 	AMJPatrolRoute* Route = Character ? Character->GetPatrolRoute() : nullptr;
 
 	// ---- 模式 -1：跟随编队领队（2026-12-02）----
-	if (Character && Character->HasSquadLeader())
+	AEnemyCharacter* Leader = (Character && Character->HasSquadLeader()) ? Character->GetSquadLeader() : nullptr;
+	if (!IsValid(Leader))
 	{
-		AEnemyCharacter* Leader = Character->GetSquadLeader();
+		// 领队没了（可能就在这一帧被销毁）：当作"没有领队"，直接落到下面的模式 0。
+		// HasSquadLeader() 已经排除了 PendingKill，这里只是双保险，避免解引用已销毁对象。
+		Leader = nullptr;
+	}
+	if (Character && Leader)
+	{
 		// 目标点 = 领队位置往它身后退「排位 × 间距」：排位 1 紧跟，2/3… 依次往后成一条纵队
 		constexpr float FollowSpacing = 180.f;
 		const FVector TargetLocation = Leader->GetActorLocation()
@@ -142,7 +197,7 @@ void UBTTaskNode_Patrol::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* Node
 		FBTPatrolTaskMemory* Memory = CastInstanceNodeMemory<FBTPatrolTaskMemory>(NodeMemory);
 		// 只有"没下发过"或"领队已经漂出半个间距"才重新下指令——
 		// 否则每帧重下 MoveTo 会把寻路一直打回起点（这是模式 1 里踩过的同一个坑）。
-		const bool bNeedNewTarget = !Memory || !Memory->bHasTarget ||
+		const bool bNeedNewTarget = !Memory || !Memory->bHasTarget || !Memory->bFollowingLeader ||
 			FVector::DistSquared(TargetLocation, Memory->CurrentTarget) > FMath::Square(FollowSpacing * 0.5f);
 		if (bNeedNewTarget)
 		{
@@ -150,8 +205,9 @@ void UBTTaskNode_Patrol::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* Node
 			{
 				Memory->CurrentTarget = TargetLocation;
 				Memory->bHasTarget = true;
+				Memory->bFollowingLeader = true;
 			}
-			AIController->MoveToLocation(TargetLocation, AcceptanceRadius);
+			MoveToNavPoint(AIController, TargetLocation, AcceptanceRadius);
 		}
 		return;
 	}
@@ -169,6 +225,13 @@ void UBTTaskNode_Patrol::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* Node
 		const FVector Location = AIPawn->GetActorLocation();
 		const FVector TargetLocation = Target->GetActorLocation();
 		FBTPatrolTaskMemory* Memory = CastInstanceNodeMemory<FBTPatrolTaskMemory>(NodeMemory);
+
+		// 从"跟队"切回"沿路点"的第一帧：把跟队目标作废，强制下面给新路点下一次移动指令。
+		if (Memory && Memory->bFollowingLeader)
+		{
+			Memory->bHasTarget = false;
+			Memory->bFollowingLeader = false;
+		}
 
 		// 到点就推进（闭环/折返由 AdvancePatrolTarget 处理），并清掉"已下发目标"标记，
 		// 这样下一帧会给新目标重新下移动指令
@@ -188,7 +251,7 @@ void UBTTaskNode_Patrol::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* Node
 				Memory->CurrentTarget = TargetLocation;
 				Memory->bHasTarget = true;
 			}
-			AIController->MoveToLocation(TargetLocation, AcceptanceRadius);
+			MoveToNavPoint(AIController, TargetLocation, AcceptanceRadius);
 		}
 		return;
 	}
@@ -222,7 +285,7 @@ void UBTTaskNode_Patrol::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* Node
 				Memory->CurrentTarget = NewTarget;
 				Memory->bHasTarget = true;
 			}
-			AIController->MoveToLocation(NewTarget, AcceptanceRadius);
+			MoveToNavPoint(AIController, NewTarget, AcceptanceRadius);
 		}
 		return;
 	}

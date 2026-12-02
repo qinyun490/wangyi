@@ -58,6 +58,39 @@ public:
 	// 变体伤害倍率：强力型的近战/远程"巨量伤害"覆写它，避免改共享的武器数据资产
 	virtual float GetVariantDamageMultiplier() const { return 1.0f; }
 
+	// ==== 近战：让"贴脸"的怪也有主动攻击手段（2026-12-02）====
+	// 之前工程里唯一的近战手段是 ARuinsPatrolGuard::BeginStrike/TickStrike/ResolveStrike，
+	// 它绑死在守卫自己的 CombatStyle / ImpactTimes / ARuinsBossBeam 上，五种怪一个都用不了；
+	// 于是远程/支援型被玩家贴到脸上时只会继续"对射"或者干站着 —— 真机上就是"怪物不会攻击"。
+	// 这里在基类补一套最朴素的近战，五种怪自动继承。**不改 BT_MJEnemy**（二进制资产，改不了）：
+	// 判定挂在已有的 UBTTaskNode_Fire 里，近距离优先砍、远了照旧开火。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Melee", meta = (DisplayName = "近战距离（厘米）", ClampMin = "0"))
+	float MeleeRange = 200.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Melee", meta = (DisplayName = "近战伤害", ClampMin = "0"))
+	float MeleeDamage = 25.f;
+
+	// 前摇：挥出去到真正结算伤害的间隔（给对方反应时间，也让动作看得出来）
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Melee", meta = (DisplayName = "近战前摇（秒）", ClampMin = "0"))
+	float MeleeWindup = 0.35f;
+
+	// 冷却：两次近战之间的最短间隔
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Melee", meta = (DisplayName = "近战间隔（秒）", ClampMin = "0"))
+	float MeleeInterval = 1.2f;
+
+	// 目标是否在近战范围内、且冷却已好、且目标还能吃伤害。
+	// MeleeRange <= 0 表示这一型不近战（支援型就是这么配的）。
+	UFUNCTION(BlueprintPure, Category = "Enemy|Melee")
+	bool CanMelee(AActor* Target) const;
+
+	// 真正打一下：面向目标 → 播攻击动作 → 等前摇 → 身前 120° 内结算一次伤害。
+	// 伤害走 Target->TakeDamage（会自然套上部位倍率，部位按躯干算）。
+	UFUNCTION(BlueprintCallable, Category = "Enemy|Melee")
+	void PerformMelee(AActor* Target);
+
+	// 纯函数版的距离/冷却判定（不起世界也能测，Wangyi.AI.MeleeAttack 用它）。
+	static bool IsMeleeReady(float Distance, float Range, double NowSeconds, double NextTimeSeconds);
+
 	// 受击入口：解析部位并乘上该部位倍率后交给基类扣血。非正伤害直接返回 0（不触发受伤）
 	virtual float TakeDamage(float DamageAmount, FDamageEvent const& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
 
@@ -155,4 +188,11 @@ protected:
 
 	// 造一个部位碰撞体（占位几何体 + 标签 + 位置/尺寸）
 	void SetupBodyPart(UStaticMeshComponent* Part, const TCHAR* MeshPath, const TCHAR* Tag, const FVector& RelativeLocation, const FVector& RelativeScale);
+
+private:
+	// 前摇结束后真正结算这一下（PerformMelee 用定时器排到 MeleeWindup 之后）
+	void ResolveMeleeHit(AActor* Target);
+
+	// 下一次允许近战的时刻（世界时间，秒）
+	double NextMeleeTime = 0.0;
 };

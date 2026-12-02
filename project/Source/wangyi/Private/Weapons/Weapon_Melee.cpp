@@ -86,12 +86,15 @@ bool AWeapon_Melee::TraceBestPart(UWorld* World, const FVector& Origin, AActor* 
 	const float CenterXY_X = Target->GetActorLocation().X;
 	const float CenterXY_Y = Target->GetActorLocation().Y;
 
-	const int32 LayerCount = FMath::Max(1, ArcSampleLayers);
+	// 命名注（2026-12-02）：原来叫 LayerCount，和 RuinsTacticalMap.cpp 里匿名命名空间常量
+	// LayerCount 撞名。加了新源文件后 unity 分组一变，两者被编进同一个 unity 文件，
+	// MSVC 的 C4459（声明遮蔽）在本工程是错误，工程就编不过了。改个名，语义不变。
+	const int32 SampleLayerCount = FMath::Max(1, ArcSampleLayers);
 	const float Margin = (TopZ - BottomZ) * 0.12f;
 
-	for (int32 Layer = 0; Layer < LayerCount; ++Layer)
+	for (int32 Layer = 0; Layer < SampleLayerCount; ++Layer)
 	{
-		const float Alpha = (LayerCount == 1) ? 0.5f : static_cast<float>(Layer) / static_cast<float>(LayerCount - 1);
+		const float Alpha = (SampleLayerCount == 1) ? 0.5f : static_cast<float>(Layer) / static_cast<float>(SampleLayerCount - 1);
 		const float SampleZ = FMath::Lerp(TopZ - Margin, BottomZ + Margin, Alpha);
 		const FVector SamplePoint(CenterXY_X, CenterXY_Y, SampleZ);
 

@@ -26,6 +26,9 @@ AMJEnemy_Scout::AMJEnemy_Scout()
 	// 弓箭：中距离射击
 	AttackRange = 900.f;
 
+	// 近战（2026-12-02）：侦察型被贴身时也能拉弓近距离抽一下，距离同远程型（150）
+	MeleeRange = 150.f;
+
 	if (UCharacterMovementComponent* Movement = GetCharacterMovement())
 	{
 		Movement->MaxWalkSpeed = 600.f;

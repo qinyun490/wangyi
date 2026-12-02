@@ -39,6 +39,17 @@ ARuinsMapGameMode::ARuinsMapGameMode()
     DefaultPawnClass = ARuinsMapCharacter::StaticClass();
     HUDClass = ARuinsMapHUD::StaticClass();
 
+    // ==== 刷怪源唯一化（需求方 2026-12-02：巡逻队互相卡位）====
+    // 秘境图的怪只由 ARuinsSquadDirector（编队调度器）刷。之前同时还有另外两套在跑：
+    //   ① ASurvivalGameMode::AdvanceRun 里的波次刷怪：按 SpawnInterval 往带 AIPoint 标签的
+    //      ATargetPoint 塞 AIPawnClasses，和编队怪挤同一片区域；它还按"全世界存活数"算上限，
+    //      编队怪一多它就自己静默，属于时灵时不灵的隐藏第二套——必须显式关掉，而不是靠它撞上限。
+    //   ② EnsurePatrolSquadSpawner 补出来的 AMJPatrolSquadSpawner：按样条路线再刷一套过境队，
+    //      和编队的"横穿队伍"走同一批走廊。
+    // 注意：AMJResourcePoint 的驻军不在这里管（那是资源点设计的一部分，保留）。
+    bEnableWaveSpawning = false;
+    bEnsurePatrolSquadSpawner = false;
+
     // 分阶段刷怪的类型池：5 种怪物类型（03 §3.6.4 的基础/远程/支援/侦察/强力）。
     // 用池而不是单个 AIPawnClass，是为了让 5 种真的都能上场——单个 AIPawnClass 永远只出一种，
     // M3 的"5 种怪物类型各自机制正确"就没法体现。

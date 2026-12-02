@@ -10,7 +10,9 @@
 #include "Data/UEnemyData.h"
 #include "Engine/DamageEvents.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/Controller.h"
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Weapons/Weapon_Base.h"
@@ -70,6 +72,17 @@ AMJEnemyBase::AMJEnemyBase()
 	if (SphereMesh.Succeeded()) HeadPart->SetStaticMesh(SphereMesh.Object);
 	if (CubeMesh.Succeeded()) TorsoPart->SetStaticMesh(CubeMesh.Object);
 	if (CylinderMesh.Succeeded()) LimbPart->SetStaticMesh(CylinderMesh.Object);
+
+	// 相互避让（2026-12-02，治"巡逻队互相卡位"）：
+	// 编队里 6 只怪沿同一条走廊走，之前**谁都没有开避让**（整个工程只有守卫开了），
+	// 于是迎头/并排时只会互相硬挤，谁也过不去。这里打开引擎的 RVO 避让：
+	// 它是 UAvoidanceManager 的纯速度修正，**不需要 RecastNavMesh**（那套是 UCrowdFollowingComponent 用的）。
+	// 半径 240 略小于守卫的 300：编队间距 180，再大就会把队伍互相推开、反而走不成列。
+	if (UCharacterMovementComponent* Movement = GetCharacterMovement())
+	{
+		Movement->bUseRVOAvoidance = true;
+		Movement->AvoidanceConsiderationRadius = 240.f;
+	}
 }
 
 void AMJEnemyBase::BeginPlay()
@@ -351,6 +364,8 @@ float AMJEnemyBase::TakeDamage(float DamageAmount, FDamageEvent const& DamageEve
 
 	return Super::TakeDamage(ResolvedDamage, DamageEvent, EventInstigator, DamageCauser);
 }
+
+// ==== 近战（2026-12-02）====
 
 void AMJEnemyBase::SetupBodyPart(UStaticMeshComponent* Part, const TCHAR* MeshPath, const TCHAR* Tag, const FVector& RelativeLocation, const FVector& RelativeScale)
 {

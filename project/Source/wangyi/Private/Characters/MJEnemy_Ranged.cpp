@@ -26,6 +26,10 @@ AMJEnemy_Ranged::AMJEnemy_Ranged()
 	// 远程：拉开距离打，别贴上来
 	AttackRange = 1200.f;
 
+	// 近战（2026-12-02）：远程型不是"不会近战"，而是"被贴脸时只能拿枪托砸一下"——
+	// 距离比基础型的 200 更短，保证它的主要手段仍然是远程，近战只是兜底。
+	MeleeRange = 150.f;
+
 	if (UCharacterMovementComponent* Movement = GetCharacterMovement())
 	{
 		Movement->MaxWalkSpeed = 380.f;

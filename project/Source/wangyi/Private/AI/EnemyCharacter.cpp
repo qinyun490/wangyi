@@ -95,6 +95,13 @@ void AEnemyCharacter::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
+	// 领队被销毁、但弱引用这一帧还"有效"：立刻清掉，跟随者当帧就退回沿路点巡逻。
+	// 不清的话跟随者会一直朝"已经不在的领队"要位置（原地发呆）。
+	if (SquadLeader.IsValid() && !IsValid(SquadLeader.Get()))
+	{
+		SquadLeader.Reset();
+	}
+
 	if (!AICharacterAsset) return;
 
 	AimoffsetTimer += DeltaTime;

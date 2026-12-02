@@ -77,6 +77,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AI|Patrol")
 	class ARuinsPatrolPoint* GetPatrolTarget() const;
 
+	// 当前目标路点在这条路线里的序号（日志/调试用；不做路线切换）
+	UFUNCTION(BlueprintPure, Category = "AI|Patrol")
+	int32 GetPatrolTargetIndex() const { return PatrolNextIndex; }
+
 	// 推进到下一个路点（闭环则绕回，开区间则到端点折返）
 	UFUNCTION(BlueprintCallable, Category = "AI|Patrol")
 	void AdvancePatrolTarget();
@@ -95,8 +99,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AI|Patrol")
 	void AssignSquadLeader(AEnemyCharacter* InLeader, int32 InSlot);
 
+	// 领队还在不在。注意这里**不能只信 TWeakObjectPtr::IsValid()**：
+	// 领队被 Destroy() 之后，弱引用在"这一帧还没被清"的窗口里仍可能为真，
+	// 跟随者就会朝一具马上要消失的尸体走（表现就是原地不动）。
+	// 全局 IsValid() 会连 PendingKill / BeingDestroyed 一起排除。
 	UFUNCTION(BlueprintPure, Category = "AI|Patrol")
-	bool HasSquadLeader() const { return SquadLeader.IsValid(); }
+	bool HasSquadLeader() const { return IsValid(SquadLeader.Get()); }
 
 	UFUNCTION(BlueprintPure, Category = "AI|Patrol")
 	AEnemyCharacter* GetSquadLeader() const { return SquadLeader.Get(); }

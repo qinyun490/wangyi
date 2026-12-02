@@ -119,9 +119,14 @@ public:
     UPROPERTY(EditAnywhere, Category="Encounter", meta=(DisplayName="攻击前摇（秒）", ClampMin="0.1")) float AttackWindup = .45f;
     UPROPERTY(EditAnywhere, Category="Encounter", meta=(DisplayName="攻击间隔（秒）", ClampMin="0.1")) float AttackInterval = 1.5f;
     UPROPERTY(EditAnywhere, Category="Encounter", meta=(DisplayName="失去视线宽限（秒）", ClampMin="0.1")) float LostSightSeconds = 3.f;
-    // 卡住判定时间：既给"移动失败退避"（RecordMoveFailure）用，也给下面的绕行判定用。
-    // 两边原本各有一个同名成员（我们 0.7 / main 2.0），这里合成一个，保我们的默认值。
+    // 卡住判定时间：给下面的**绕行判定**用（"想走但没动"多久算被挡住）。
+    // 2026-12-02 拆开：合并时它同时被"绕行判定"和"移动失败退避"（RecordMoveFailure）用，
+    // 而两边原本各有一个同名成员（我们 0.7 / main 2.0）。合成一个之后退避只有 0.7 秒，
+    // 行为树失败 → 0.7 秒就重试 → 再失败，日志上看起来就是原地抖动。这里只保留绕行口径。
     UPROPERTY(EditAnywhere, Category="Encounter", meta=(DisplayName="卡住判定时间（秒）", ClampMin="0.1")) float StuckSeconds = 0.7f;
+    // 移动失败后的退避时间（main 口径 2.0）：RecordMoveFailure 用它压下一次重试，
+    // 避免"失败 → 立刻重试 → 又失败"的高频抖动。
+    UPROPERTY(EditAnywhere, Category="Encounter", meta=(DisplayName="移动失败退避（秒）", ClampMin="0.1")) float MoveFailureBackoffSeconds = 2.f;
     UPROPERTY(BlueprintReadOnly, Category="Encounter", meta=(DisplayName="当前行动状态")) ERuinsGuardState EncounterState = ERuinsGuardState::Patrol;
     UPROPERTY(BlueprintReadOnly, Category="Encounter", meta=(DisplayName="脱困次数")) int32 RecoveryCount = 0;
     UPROPERTY(BlueprintReadOnly, Category="Encounter", meta=(DisplayName="已唤醒")) bool bAwakened = false;

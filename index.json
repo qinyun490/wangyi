@@ -752,6 +752,60 @@
                                "checkTarget":  "project/Source/wangyi/Private/Tests/EnemyTypesTests.cpp",
                                "symbol":  "Wangyi.AI.PartDamageRules",
                                "status":  "ok"
+                           },
+                           {
+                               "id":  "MELEE-01",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.14",
+                               "designPoint":  "近距离近战：距离/冷却/前摇/身前120°判定，伤害走 TakeDamage 套部位倍率",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Public/Characters/MJEnemyBase.h",
+                               "symbol":  "CanMelee",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "MELEE-02",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.14",
+                               "designPoint":  "攻击节点先判近战再开火（二进制行为树改不了，所以在已有节点里做远近分支）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/AI/BTTaskNode_Fire.cpp",
+                               "symbol":  "CanMelee",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "MELEE-03",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.14",
+                               "designPoint":  "近战回归测试（距离/冷却边界、五型配置、实例可打与不可打）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/Tests/MeleeAttackTests.cpp",
+                               "symbol":  "Wangyi.AI.MeleeAttack",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "SPAWN-01",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.14",
+                               "designPoint":  "秘境图刷怪源唯一化：关掉波次刷怪与样条过境队，只留编队调度器",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/Game/RuinsMapGameMode.cpp",
+                               "symbol":  "bEnableWaveSpawning",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "SQUAD-13",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.14",
+                               "designPoint":  "队头卡住看门狗：位移锚点判定，卡住就换路点并重下移动指令",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/AI/RuinsSquadDirector_Watchdog.cpp",
+                               "symbol":  "TickHeadWatchdog",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "SQUAD-14",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.14",
+                               "designPoint":  "寻路失败兜底：投影到导航网格失败就直线过去（导航网格不连通时不至于整队站死）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/AI/BTTaskNode_Patrol.cpp",
+                               "symbol":  "MoveToNavPoint",
+                               "status":  "ok"
                            }
                        ],
     "openQuestions":  [
