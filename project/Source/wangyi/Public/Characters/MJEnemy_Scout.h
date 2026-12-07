@@ -23,6 +23,22 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Scout", meta = (ClampMin = "1"))
 	float ChargeSpeedMultiplier = 1.5f;
 
+	// 突进的**独立上限**（厘米/秒）。为什么需要：基类常规移速上限（默认 500）会把"500×1.5"夹回 500，
+	// 等于把"射完突进"整条设计抹平；突进单独给一个更高的天花板（默认 650），
+	// 让这条设计看得见，同时**仍低于玩家冲刺速度（950）**，不违背"怪物别太快"的口径。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Scout", meta = (ClampMin = "0"))
+	float ChargeSpeedCap = 650.f;
+
+	// 是否已经突进过（2026-12-07）：**幂等锁存**。原来虽然靠 bHasSpottedPlayer 的一次性锁存挡住了
+	// 反复累乘，但只要以后有人重置那个标记（或换一条触发路径），`*=` 就会把移速越叠越高。
+	// 这里自己记住"突进只做一次"，反复触发也改不动速度。
+	UPROPERTY(BlueprintReadOnly, Category = "Enemy|Scout")
+	bool bCharged = false;
+
+	/** 突进后的目标速度（纯函数，便于测试/日志）：基础 × 倍率，但**永远不越过移速上限** */
+	UFUNCTION(BlueprintPure, Category = "Enemy|Scout")
+	static float ComputeChargeSpeed(float BaseSpeed, float Multiplier, float Cap);
+
 	// 射一发信号箭，返回落点；无人可射时返回 false
 	UFUNCTION(BlueprintCallable, Category = "Enemy|Scout")
 	bool FireSignalArrow(const FVector& TargetLocation);

@@ -30,10 +30,8 @@ AMJEnemy_Ranged::AMJEnemy_Ranged()
 	// 距离比基础型的 200 更短，保证它的主要手段仍然是远程，近战只是兜底。
 	MeleeRange = 150.f;
 
-	if (UCharacterMovementComponent* Movement = GetCharacterMovement())
-	{
-		Movement->MaxWalkSpeed = 380.f;
-	}
+	// 移速走统一入口（内含上限夹紧）
+	ApplyWalkSpeed(380.f);
 }
 
 void AMJEnemy_Ranged::TickEnemyBehavior(float DeltaSeconds, bool bJustSpotted)

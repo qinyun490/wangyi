@@ -5,6 +5,7 @@
 
 #include "AI/EnemyCharacter.h"
 #include "AI/RuinsPatrolPoint.h"
+#include "AI/RuinsSquadDiag.h"
 #include "AIController.h"
 #include "Gameplay/MJPatrolRoute.h"
 #include "NavigationSystem.h"
@@ -73,6 +74,40 @@ UBTTaskNode_Patrol::UBTTaskNode_Patrol()
 {
 	NodeName = TEXT("MJ Patrol");
 	bNotifyTick = true;
+}
+
+// ==== 跟随方向选择（2026-12-07 治"巡逻队原地转圈"）====
+bool UBTTaskNode_Patrol::ComputeFollowDirection(const FVector& LeaderVelocity, const FVector& LeaderLocation,
+	const FVector& LeaderNextPatrolPoint, bool bHasNextPatrolPoint, FVector& OutDirection)
+{
+	// ① 领队速度方向：人在走的时候最稳 —— 速度方向不随"转身"变化
+	if (LeaderVelocity.Size2D() >= FollowMinLeaderSpeed)
+	{
+		OutDirection = LeaderVelocity.GetSafeNormal2D();
+		if (!OutDirection.IsNearlyZero())
+		{
+			return true;
+		}
+	}
+
+	// ② 路线方向：下一个路点是固定的，领队原地转身也不会让目标点绕着它画圆
+	if (bHasNextPatrolPoint)
+	{
+		OutDirection = (LeaderNextPatrolPoint - LeaderLocation).GetSafeNormal2D();
+		if (!OutDirection.IsNearlyZero())
+		{
+			return true;
+		}
+	}
+
+	// ③ 站着不动又没有下一路点 → 没有稳定方向可用，调用方应当原地待命
+	OutDirection = FVector::ZeroVector;
+	return false;
+}
+
+FVector UBTTaskNode_Patrol::ComputeFollowTarget(const FVector& LeaderLocation, const FVector& Direction, int32 Slot)
+{
+	return LeaderLocation - Direction * (FollowSpacing * FMath::Max(0, Slot));
 }
 
 uint16 UBTTaskNode_Patrol::GetInstanceMemorySize() const
@@ -189,16 +224,38 @@ void UBTTaskNode_Patrol::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* Node
 	}
 	if (Character && Leader)
 	{
-		// 目标点 = 领队位置往它身后退「排位 × 间距」：排位 1 紧跟，2/3… 依次往后成一条纵队
-		constexpr float FollowSpacing = 180.f;
-		const FVector TargetLocation = Leader->GetActorLocation()
-			- Leader->GetActorForwardVector() * (FollowSpacing * Character->SquadSlot);
-
 		FBTPatrolTaskMemory* Memory = CastInstanceNodeMemory<FBTPatrolTaskMemory>(NodeMemory);
+
+		// 方向取"稳定方向"（① 领队速度方向 ② 路线方向），**不再**用领队的前向向量：
+		// 领队原地转身会让前向向量画圆，跟随者就跟着绕圈（2026-12-07 治"原地转圈"）。
+		const ARuinsPatrolPoint* LeaderNext = Leader->GetPatrolTarget();
+		FVector Direction = FVector::ZeroVector;
+		const bool bHasDirection = ComputeFollowDirection(Leader->GetVelocity(), Leader->GetActorLocation(),
+			LeaderNext ? LeaderNext->GetActorLocation() : FVector::ZeroVector, LeaderNext != nullptr, Direction);
+		if (!bHasDirection)
+		{
+			// 领队站着不动、又拿不到路线方向 → **不下发移动指令**，原地待命（别绕着它画圈）。
+			// "已下发目标"的记忆一并作废：等领队真的动起来（或有了下一路点）再重新下发。
+			if (Memory)
+			{
+				Memory->bHasTarget = false;
+				Memory->bFollowingLeader = false;
+			}
+			return;
+		}
+
+		// 目标点 = 领队位置往"稳定方向"的身后退「排位 × 间距」：排位 1 紧跟，2/3… 依次往后成一条纵队
+		const FVector TargetLocation = ComputeFollowTarget(Leader->GetActorLocation(), Direction, Character->SquadSlot);
+		const FVector OwnLocation = AIPawn->GetActorLocation();
+
+		// 已经在位就别再发：离目标点 ≤ 到达半径 × 1.5 时重下只会在原地反复打回寻路，把自己绕在原地
+		const bool bAlreadyInPlace = Memory && Memory->bHasTarget && Memory->bFollowingLeader
+			&& FVector::DistSquared2D(OwnLocation, TargetLocation) <= FMath::Square(AcceptanceRadius * 1.5f);
+
 		// 只有"没下发过"或"领队已经漂出半个间距"才重新下指令——
 		// 否则每帧重下 MoveTo 会把寻路一直打回起点（这是模式 1 里踩过的同一个坑）。
-		const bool bNeedNewTarget = !Memory || !Memory->bHasTarget || !Memory->bFollowingLeader ||
-			FVector::DistSquared(TargetLocation, Memory->CurrentTarget) > FMath::Square(FollowSpacing * 0.5f);
+		const bool bNeedNewTarget = !bAlreadyInPlace && (!Memory || !Memory->bHasTarget || !Memory->bFollowingLeader ||
+			FVector::DistSquared(TargetLocation, Memory->CurrentTarget) > FMath::Square(FollowSpacing * 0.5f));
 		if (bNeedNewTarget)
 		{
 			if (Memory)
@@ -208,6 +265,16 @@ void UBTTaskNode_Patrol::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* Node
 				Memory->bFollowingLeader = true;
 			}
 			MoveToNavPoint(AIController, TargetLocation, AcceptanceRadius);
+		}
+
+		// 跟随诊断（只在 Ruins.SquadDiag 打开时打）：自己 / 目标 / 方向来源，用来确认"不再绕圈"
+		if (GRuinsSquadDiag > 0)
+		{
+			const TCHAR* SourceLabel = (Leader->GetVelocity().Size2D() >= FollowMinLeaderSpeed)
+				? TEXT("领队速度方向") : TEXT("路线方向");
+			UE_LOG(LogTemp, Display, TEXT("[Squad] 跟随诊断 %s：自己 (%.0f, %.0f) → 目标 (%.0f, %.0f)（方向来源=%s、排位 %d、间距 %.0f、已在位=%d）"),
+				*Character->GetName(), OwnLocation.X, OwnLocation.Y, TargetLocation.X, TargetLocation.Y,
+				SourceLabel, Character->SquadSlot, FollowSpacing * Character->SquadSlot, bAlreadyInPlace ? 1 : 0);
 		}
 		return;
 	}

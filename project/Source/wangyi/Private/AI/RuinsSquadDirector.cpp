@@ -5,6 +5,7 @@
 #include "AI/EnemyCharacter.h"
 #include "AI/RuinsPatrolPoint.h"
 #include "AI/RuinsSquadBuilder.h"
+#include "AI/RuinsSquadDiag.h"
 #include "AIController.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
@@ -16,6 +17,18 @@
 #include "NavigationSystem.h"                    // 导航诊断（ProjectPointToNavigation / 默认导航数据）
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Systems/MJPatrolSquadSpawner.h"
+
+// ==== 诊断开关（2026-12-07）====
+// 重诊断（同步全路径查询 / 点投影 / 导航数据名）只在它打开时才做。
+// 默认 0：看门狗热路径上一次都不做 —— 这是"卡顿"的直接成因（导航网格不连通时，
+// 多数队伍长期处于卡住状态，每队每几秒就来一次同步寻路 + 一条超长日志）。
+int32 GRuinsSquadDiag = 0;
+static FAutoConsoleVariableRef GRuinsSquadDiagRef(
+    TEXT("Ruins.SquadDiag"),
+    GRuinsSquadDiag,
+    TEXT("编队重诊断（0=关，>0=开）：打开后队头看门狗才做同步寻路/点投影并把完整诊断打进日志；默认只打一行短日志"),
+    ECVF_Default);
+
 
 ARuinsSquadDirector::ARuinsSquadDirector()
 {
@@ -64,6 +77,9 @@ void ARuinsSquadDirector::RegisterLevel(ULevel* Level, bool bDungeon)
     // 之前秘境图同时跑着编队调度器 / 波次刷怪 / 样条过境队三套，表现是巡逻队互相卡位，
     // 但没有一处日志能直接看出来——只能靠翻代码猜。这里把实际生效的源打出来。
     UE_LOG(LogTemp, Display, TEXT("[Squad] 刷怪源：%s"), *DescribeSpawnSources());
+
+    // 开局移速审计（2026-12-07）：谁比玩家快，一行看清（只在第一次登记时打一次）
+    LogWalkSpeedAudit(/*bForce*/ false);
 
     Levels.Add(MoveTemp(Entry));
 
@@ -213,8 +229,38 @@ void ARuinsSquadDirector::Tick(float DeltaSeconds)
     }
     Squads.RemoveAll([](const FSquad& Squad) { return Squad.Members.Num() == 0; });
 
-    // ①.5 每帧：队头卡住看门狗（"原地不动"的兜底；与补刷节奏无关，所以放在刷新早退之前）
-    TickHeadWatchdog(DeltaSeconds);
+    // ①.5 定时（**不是每帧**）：队头卡住看门狗（"原地不动"的兜底；与补刷节奏无关，所以放在刷新早退之前）。
+    //     2026-12-07 治"卡顿"：原来每帧跑，而这张图导航网格不连通、多数队伍长期"卡住"，
+    //     于是每帧都在做重诊断（同步寻路）→ 周期性顿卡。现在按 HeadWatchdogInterval 定时跑，
+    //     并把**实际经过的时间**传进去（不是硬编码 0.5），掉帧/长帧时窗口计时才不会失真。
+    HeadWatchdogTimer -= DeltaSeconds;
+    if (HeadWatchdogTimer <= 0.f)
+    {
+        const float WatchdogElapsed = FMath::Max(0.01f, HeadWatchdogInterval - HeadWatchdogTimer);
+        HeadWatchdogTimer = HeadWatchdogInterval;
+
+        const double WatchdogStart = FPlatformTime::Seconds();
+        PerfLastSquadCount = TickHeadWatchdog(WatchdogElapsed);
+        const double WatchdogSeconds = FPlatformTime::Seconds() - WatchdogStart;
+
+        ++PerfCallCount;
+        PerfTotalSeconds += WatchdogSeconds;
+        PerfMaxSeconds = FMath::Max(PerfMaxSeconds, WatchdogSeconds);
+
+        // 可量的自证：每满一个窗口打一行，卡顿有没有被治住看这里的"均/峰"就够了。
+        // 耗时用真实前后取差（FPlatformTime::Seconds），不是估算。
+        PerfTimer -= DeltaSeconds;
+        if (PerfTimer <= 0.f)
+        {
+            const double AvgMs = (PerfCallCount > 0) ? (PerfTotalSeconds / PerfCallCount * 1000.0) : 0.0;
+            UE_LOG(LogTemp, Display, TEXT("[Perf] 编队看门狗：本轮 %d 队 / 耗时 %.2f ms（近 %.1f 秒 %d 次调用，峰 %.2f ms）"),
+                PerfLastSquadCount, AvgMs, PerfLogInterval, PerfCallCount, PerfMaxSeconds * 1000.0);
+            PerfTimer = PerfLogInterval;
+            PerfCallCount = 0;
+            PerfTotalSeconds = 0.0;
+            PerfMaxSeconds = 0.0;
+        }
+    }
 
     // ② 按刷新周期：先处理离场，再按上限补刷（死亡也算空缺）
     RefreshTimer -= DeltaSeconds;
@@ -254,12 +300,17 @@ void ARuinsSquadDirector::Tick(float DeltaSeconds)
 // 用速度判会误伤（守卫那边踩过：90 秒空绕 559 次）。位移小于阈值才说明真的没挪窝。
 void ARuinsSquadDirector::DumpStatus() const
 {
+    // 人工敲命令时顺带两件事：① 移速审计（谁太快一眼有数）② 每队的**完整诊断**
+    // （同步寻路 + 点投影 + 导航数据名）。这两件都是"热路径上默认一次都不做"的重活，
+    // 放在手动命令里正合适 —— 人也等着看结果，跑得起。
+    LogWalkSpeedAudit(/*bForce*/ true);
+
     UE_LOG(LogTemp, Display, TEXT("[Squad] ==== 编队状态：地表 %d/%d、地下 %d/%d，共 %d 支队伍，已登记 %d 层 ===="),
         CountAlive(false), SurfaceCap, CountAlive(true), DungeonCap, Squads.Num(), Levels.Num());
 
     for (const FSquad& Squad : Squads)
     {
-        const AEnemyCharacter* Head = Squad.Members.Num() > 0 ? Squad.Members[0].Get() : nullptr;
+        AEnemyCharacter* Head = Squad.Members.Num() > 0 ? Squad.Members[0].Get() : nullptr;
         float DistToExitMeters = -1.f;
         if (Head && Squad.Points.Num() > 0)
         {
@@ -272,8 +323,21 @@ void ARuinsSquadDirector::DumpStatus() const
             Squad.bTransit ? TEXT("横穿") : TEXT("闭环"),
             Squad.bInCombat ? 1 : 0,
             DistToExitMeters);
+
+        // 完整诊断（同步寻路）：只有手动命令走这一条，默认看门狗不打
+        AAIController* AI = IsValid(Head) ? Cast<AAIController>(Head->GetController()) : nullptr;
+        if (IsValid(Head) && IsValid(AI))
+        {
+            UE_LOG(LogTemp, Display, TEXT("[Squad]   %-28s 诊断：MoveStatus=%d%s"),
+                *Squad.RouteName.ToString(), (int32)AI->GetMoveStatus(),
+                *CollectHeavyDiag(Head, Head->GetActorLocation(), Head->GetPatrolTarget()));
+        }
     }
 }
+
+// ==== 开局移速审计（2026-12-07）====
+// 实现见 RuinsSquadDirector_Audit.cpp（原文件加它之后超 400 行，按职责拆出）。
+// 调用点：RegisterLevel 第一次登记时打一次；Ruins.SquadStatus 手动触发时也会再打一次。
 
 #if !UE_BUILD_SHIPPING
 // 自测入口：控制台敲 Ruins.SquadStatus 就能看到当前编队全貌（上限/存活/在战/队头到出口的距离）。

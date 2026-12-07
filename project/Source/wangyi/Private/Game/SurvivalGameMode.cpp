@@ -5,6 +5,7 @@
 #include "MyCharacter.h"
 #include "AI/EnemyCharacter.h"
 #include "AI/RuinsPatrolGuard.h"
+#include "Characters/MJEnemyBase.h"   // 移速统一入口（ApplyWalkSpeed，含上限夹紧）
 #include "AIController.h"
 #include "BrainComponent.h"
 #include "Gameplay/ExtractionActors.h"
@@ -246,7 +247,17 @@ void ASurvivalGameMode::SpawnWave()
 		// 走 GetConfigData() 而不是直接解引用 ConfigData：没有配置资产时它会兜底建一份默认实例。
 		// 直接 ConfigData-> 会在"配置资产为空"时空指针崩溃——本行以前就是这么写的，
 		// 只是因为 AIPawnClass 一直为空、这条路径跑不到才没暴露。
-		Enemy->GetCharacterMovement()->MaxWalkSpeed *= GetConfigData()->StrongMonsterSpeedMultiplier;
+		//
+		// 2026-12-07：强化怪的移速倍率也走**统一入口**（内含上限夹紧），否则这一处 *= 就是
+		// "怪物移动速度太快"的另一个来源。非 AMJEnemyBase 的敌人（如巡逻守卫）刻意不动它。
+		if (AMJEnemyBase* MJEnemy = Cast<AMJEnemyBase>(Enemy))
+		{
+			MJEnemy->ApplyWalkSpeed(MJEnemy->GetCharacterMovement()->MaxWalkSpeed * GetConfigData()->StrongMonsterSpeedMultiplier);
+		}
+		else
+		{
+			Enemy->GetCharacterMovement()->MaxWalkSpeed *= GetConfigData()->StrongMonsterSpeedMultiplier;
+		}
 	}
 }
 

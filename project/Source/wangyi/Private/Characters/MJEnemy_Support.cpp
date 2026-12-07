@@ -26,10 +26,8 @@ AMJEnemy_Support::AMJEnemy_Support()
 	// 写出来而不是靠基类默认值，是为了让人一眼看出"这一型是故意不近战的"。
 	MeleeRange = 0.f;
 
-	if (UCharacterMovementComponent* Movement = GetCharacterMovement())
-	{
-		Movement->MaxWalkSpeed = 400.f;
-	}
+	// 移速走统一入口（内含上限夹紧）
+	ApplyWalkSpeed(400.f);
 }
 
 bool AMJEnemy_Support::RequestHorn()

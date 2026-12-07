@@ -26,10 +26,8 @@ AMJEnemy_Heavy::AMJEnemy_Heavy()
 	// 攻击距离随变体走：近战型贴脸挥砍、远程型远远地射巨弩
 	AttackRange = bMeleeVariant ? 200.f : 1500.f;
 
-	if (UCharacterMovementComponent* Movement = GetCharacterMovement())
-	{
-		Movement->MaxWalkSpeed = 220.f;
-	}
+	// 移速走统一入口（内含上限夹紧）
+	ApplyWalkSpeed(220.f);
 }
 
 void AMJEnemy_Heavy::OnAllySpottedPlayer(AActor* Player, const FVector& PlayerLocation)

@@ -58,6 +58,23 @@ public:
 	// 变体伤害倍率：强力型的近战/远程"巨量伤害"覆写它，避免改共享的武器数据资产
 	virtual float GetVariantDamageMultiplier() const { return 1.0f; }
 
+	// ==== 移速（2026-12-07 治"怪物移动速度太快"）====
+	// 工程里改怪移速的地方不止一处（数据资产、侦察突进倍率、波次强化倍率、潮汐阶段倍率…），
+	// 而**没有任何上限兜底**：任何一处 `*=` 都能把移速推到离谱值，观感就是"怪物突然变快"。
+	// 这里给一个统一入口 + 上限夹紧：**所有改怪移速的地方都必须走 ApplyWalkSpeed**。
+	// 默认 500 比侦察型的基础 600 还低 —— 按需求方"太快"的口径收紧（侦察型也会被收到 500）。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Move", meta = (DisplayName = "移速上限（厘米/秒）", ClampMin = "0"))
+	float MaxWalkSpeedCap = 500.f;
+
+	/** 统一移速入口：夹到 [0, 上限]，被夹住时打一条 Warn（"同型 + 同目标值"只报一次）。
+	    CapOverride <= 0 → 用本类 MaxWalkSpeedCap；> 0 → 用调用方给的"本次上限"
+	    （侦察型的"射完突进"就用它自己的 ChargeSpeedCap，否则会被常规上限抹平）。 */
+	UFUNCTION(BlueprintCallable, Category = "Enemy|Move", meta = (DisplayName = "套用移速（含上限夹紧）"))
+	void ApplyWalkSpeed(float Desired, float CapOverride = -1.f);
+
+	/** 纯函数版夹紧（不起世界也能测，Wangyi.AI.EnemyMoveSpeed 用它） */
+	static float ClampWalkSpeed(float Desired, float Cap);
+
 	// ==== 近战：让"贴脸"的怪也有主动攻击手段（2026-12-02）====
 	// 之前工程里唯一的近战手段是 ARuinsPatrolGuard::BeginStrike/TickStrike/ResolveStrike，
 	// 它绑死在守卫自己的 CombatStyle / ImpactTimes / ARuinsBossBeam 上，五种怪一个都用不了；

@@ -25,8 +25,6 @@ AMJEnemy_Basic::AMJEnemy_Basic()
 	// 近战：必须贴到剑够得着的距离
 	AttackRange = 150.f;
 
-	if (UCharacterMovementComponent* Movement = GetCharacterMovement())
-	{
-		Movement->MaxWalkSpeed = 420.f;
-	}
+	// 移速走统一入口（内含上限夹紧）
+	ApplyWalkSpeed(420.f);
 }

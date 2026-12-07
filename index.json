@@ -806,6 +806,78 @@
                                "checkTarget":  "project/Source/wangyi/Private/AI/BTTaskNode_Patrol.cpp",
                                "symbol":  "MoveToNavPoint",
                                "status":  "ok"
+                           },
+                           {
+                               "id":  "PERF-01",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.15",
+                               "designPoint":  "卡顿：看门狗从每帧改成定时（0.5s）并按实际经过时间计时，同时打 [Perf] 耗时可量",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Public/AI/RuinsSquadDirector.h",
+                               "symbol":  "HeadWatchdogInterval",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "PERF-02",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.15",
+                               "designPoint":  "卡顿：同步寻路/点投影/导航数据等重诊断只在 Ruins.SquadDiag 打开时做，默认不进热路径",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Public/AI/RuinsSquadDiag.h",
+                               "symbol":  "GRuinsSquadDiag",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "PERF-03",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.15",
+                               "designPoint":  "卡顿：换路点/重下移动指令每队最小间隔 2 秒，避免反复 MoveTo 打回寻路",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/AI/RuinsSquadDirector_Watchdog.cpp",
+                               "symbol":  "RepathMinInterval",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "MOVE-01",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.15",
+                               "designPoint":  "太快：怪物移速统一入口 + 上限夹紧（默认上限 500），被夹住打一条去重 Warn",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Public/Characters/MJEnemyBase.h",
+                               "symbol":  "ApplyWalkSpeed",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "MOVE-02",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.15",
+                               "designPoint":  "太快：侦察突进用独立上限 ChargeSpeedCap(650)，常规上限不再把突进抹平",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Public/Characters/MJEnemy_Scout.h",
+                               "symbol":  "ChargeSpeedCap",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "FOLLOW-01",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.15",
+                               "designPoint":  "转圈：跟随方向取稳定方向（领队速度方向 → 路线方向 → 原地待命），不再绕领队前向画圆",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/AI/BTTaskNode_Patrol.cpp",
+                               "symbol":  "ComputeFollowDirection",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "MOVE-03",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.15",
+                               "designPoint":  "移速回归测试：夹紧纯函数 / 五型上限 / 幂等 / 突进独立上限",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/Tests/EnemyMoveSpeedTests.cpp",
+                               "symbol":  "Wangyi.AI.EnemyMoveSpeed",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "FOLLOW-02",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.15",
+                               "designPoint":  "跟随方向回归测试：速度方向优先 / 低于阈值走路线方向 / 无方向返回 false",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/Tests/PatrolFollowTests.cpp",
+                               "symbol":  "Wangyi.AI.PatrolFollow",
+                               "status":  "ok"
                            }
                        ],
     "openQuestions":  [

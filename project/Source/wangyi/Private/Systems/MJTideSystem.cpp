@@ -1,6 +1,7 @@
 #include "Systems/MJTideSystem.h"
 
 #include "AI/EnemyCharacter.h"
+#include "Characters/MJEnemyBase.h"   // 移速统一入口（ApplyWalkSpeed，含上限夹紧）
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -87,8 +88,14 @@ void AMJTideSystem::SpawnWave()
 		Enemy->SpawnDefaultController();
 	}
 
-	// 后期阶段用移速倍率做出"强化怪"变体
-	if (UCharacterMovementComponent* Movement = Enemy->GetCharacterMovement())
+	// 后期阶段用移速倍率做出"强化怪"变体。
+	// 2026-12-07：这一处 `*=` 也走统一入口（内含上限夹紧），否则它就是"怪物移动速度太快"的
+	// 另一个来源——尤其它跟编队调度器叠加时。非 AMJEnemyBase 的敌人（如巡逻守卫）刻意不动它。
+	if (AMJEnemyBase* MJEnemy = Cast<AMJEnemyBase>(Enemy))
+	{
+		MJEnemy->ApplyWalkSpeed(MJEnemy->GetCharacterMovement()->MaxWalkSpeed * FMath::Max(0.01f, Stage.SpeedMultiplier));
+	}
+	else if (UCharacterMovementComponent* Movement = Enemy->GetCharacterMovement())
 	{
 		Movement->MaxWalkSpeed *= FMath::Max(0.01f, Stage.SpeedMultiplier);
 	}

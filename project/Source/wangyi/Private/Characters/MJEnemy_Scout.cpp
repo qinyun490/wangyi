@@ -29,10 +29,14 @@ AMJEnemy_Scout::AMJEnemy_Scout()
 	// 近战（2026-12-02）：侦察型被贴身时也能拉弓近距离抽一下，距离同远程型（150）
 	MeleeRange = 150.f;
 
-	if (UCharacterMovementComponent* Movement = GetCharacterMovement())
-	{
-		Movement->MaxWalkSpeed = 600.f;
-	}
+	// 移速走统一入口（内含上限夹紧）：零资产/数据资产之后都会再套一次
+	ApplyWalkSpeed(600.f);
+}
+
+float AMJEnemy_Scout::ComputeChargeSpeed(float BaseSpeed, float Multiplier, float Cap)
+{
+	// 乘完还要过上限：上限低于"基础 × 倍率"时结果就是上限（不会冲出上限）
+	return FMath::Min(BaseSpeed * FMath::Max(0.f, Multiplier), FMath::Max(0.f, Cap));
 }
 
 bool AMJEnemy_Scout::FireSignalArrow(const FVector& TargetLocation)
@@ -69,9 +73,18 @@ void AMJEnemy_Scout::TickEnemyBehavior(float DeltaSeconds, bool bJustSpotted)
 	//        同时本身射完箭矢后快速朝玩家移动并攻击玩家"
 	FireSignalArrow(Target->GetActorLocation());
 
-	// 射完就突进：提高移速（一次性，避免反复叠加）
-	if (UCharacterMovementComponent* Movement = GetCharacterMovement())
+	// 射完就突进：提高移速。**幂等** —— bCharged 一旦置位，后续任何一次触发都不会再改速度，
+	// 堵住"反复触发把 600 累乘成 900、1350…"这类隐患（也不怕以后有人重置 bHasSpottedPlayer）。
+	// 上限用**突进自己的 ChargeSpeedCap**（默认 650）：常规上限 500 会把这个 1.5 倍抹平，
+	// 那条"射完突进"的设计就白写了；650 仍低于玩家冲刺 950，不会冲出"怪物太快"的口径。
+	if (!bCharged)
 	{
-		Movement->MaxWalkSpeed *= ChargeSpeedMultiplier;
+		bCharged = true;
+		if (UCharacterMovementComponent* Movement = GetCharacterMovement())
+		{
+			ApplyWalkSpeed(
+				ComputeChargeSpeed(Movement->MaxWalkSpeed, ChargeSpeedMultiplier, ChargeSpeedCap),
+				ChargeSpeedCap);
+		}
 	}
 }

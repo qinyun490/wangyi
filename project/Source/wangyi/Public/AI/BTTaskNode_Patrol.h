@@ -22,6 +22,27 @@ class WANGYI_API UBTTaskNode_Patrol : public UBTTaskNode
 public:
 	UBTTaskNode_Patrol();
 
+	// ==== 跟随方向选择（2026-12-07 治"巡逻队原地转圈"）====
+	// 原来跟随目标点用的是**领队的前向向量**（Leader->GetActorForwardVector()）：
+	// 领队只要原地转身（寻路失败时 AI 仍在转、或朝目标旋转），目标点就绕着它画圆，
+	// 跟随者跟着绕圈 —— 真机表现就是"巡逻队在原地转圈"。
+	// 改成"稳定方向"，按优先级取：
+	//   ① 领队速度方向（速度 >= FollowMinLeaderSpeed 时最稳：人在走，方向不会因为转身而跳）；
+	//   ② 路线方向（领队的下一个路点 - 领队位置：路点是固定的，不随转身变化）；
+	//   ③ 两者都拿不到（站着不动且没有下一路点）→ 返回 false，调用方直接原地待命。
+	// 纯函数、不依赖世界，便于回归测试（Wangyi.AI.PatrolFollow）。
+	static bool ComputeFollowDirection(const FVector& LeaderVelocity, const FVector& LeaderLocation,
+		const FVector& LeaderNextPatrolPoint, bool bHasNextPatrolPoint, FVector& OutDirection);
+
+	// 纯函数：跟随目标点 = 领队位置 - 稳定方向 ×（间距 × 排位）
+	static FVector ComputeFollowTarget(const FVector& LeaderLocation, const FVector& Direction, int32 Slot);
+
+	// 跟随间距（厘米）：排位 1 紧跟领队，2/3… 依次往后成一条纵队
+	static constexpr float FollowSpacing = 180.f;
+
+	// 算作"领队在移动"的最小速度（厘米/秒）：低于它就不用速度方向，改用路线方向
+	static constexpr float FollowMinLeaderSpeed = 50.f;
+
 	virtual EBTNodeResult::Type ExecuteTask(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory) override;
 	virtual void TickTask(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory, float DeltaSeconds) override;
 	virtual uint16 GetInstanceMemorySize() const override;

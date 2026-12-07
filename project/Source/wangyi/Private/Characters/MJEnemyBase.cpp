@@ -151,10 +151,8 @@ void AMJEnemyBase::ApplyEnemyData()
 	Health = MaxHealth;
 	GoldReward = EnemyData->GoldReward;
 
-	if (UCharacterMovementComponent* Movement = GetCharacterMovement())
-	{
-		Movement->MaxWalkSpeed = EnemyData->MoveSpeed;
-	}
+	// 移速：走统一入口（内含上限夹紧），不要在别处直接写 Movement->MaxWalkSpeed
+	ApplyWalkSpeed(EnemyData->MoveSpeed);
 
 	// 武器：数据资产里配了就用它的，否则保留角色自带的 WeaponClass
 	if (EnemyData->WeaponClass)

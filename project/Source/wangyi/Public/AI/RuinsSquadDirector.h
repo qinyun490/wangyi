@@ -6,6 +6,7 @@
 #include "GameFramework/Actor.h"
 #include "RuinsSquadDirector.generated.h"
 
+class AAIController;
 class AEnemyCharacter;
 class ARuinsPatrolPoint;
 class ULevel;
@@ -35,6 +36,9 @@ public:
         FVector HeadAnchor = FVector::ZeroVector;
         float HeadNoProgressSeconds = 0.f;
         bool bHeadAnchorValid = false;
+        // 上一次"换路点 / 重下移动指令"的世界时刻（秒）。两条触发分支都受它的最小间隔约束
+        // （RepathMinInterval，2026-12-07 治"卡顿"）：反复 MoveTo 会把寻路请求一直打回起点。
+        float LastRepathTime = -1000.f;
     };
 
     /** 由 GameMode 在子关卡可见后调用：登记该层的路线，并立刻按上限刷满 */
@@ -77,6 +81,26 @@ public:
     UPROPERTY(EditAnywhere, Category = "Squad", meta = (DisplayName = "队头被推挤重下指令窗口（秒）", ClampMin = "1"))
     float HeadPushRetryWindow = 6.f;
 
+    // ==== 限频与自证（2026-12-07 治"卡顿"）====
+    // 看门狗原来**每帧**跑，而这张图导航网格不连通、多数队伍长期处于"卡住"状态，
+    // 于是每帧都在做重诊断 → 周期性顿卡。改成定时跑；实际经过的时间由累加器给出（不用硬编码）。
+    UPROPERTY(EditAnywhere, Category = "Squad", meta = (DisplayName = "队头看门狗间隔（秒）", ClampMin = "0.05"))
+    float HeadWatchdogInterval = 0.5f;
+
+    // 同一支队伍两次"换路点 / 重下移动指令"之间的最小间隔（秒）：给寻路留出完成时间，
+    // 避免刚下发就被下一次触发打回起点。
+    UPROPERTY(EditAnywhere, Category = "Squad", meta = (DisplayName = "重下指令最小间隔（秒）", ClampMin = "0.5"))
+    float RepathMinInterval = 2.f;
+
+    // [Perf] 看门狗耗时日志的打印间隔（秒）：每满一个窗口打一行，
+    // 这样"卡顿到底有没有被治住"能直接看数字，而不是靠体感。
+    UPROPERTY(EditAnywhere, Category = "Squad", meta = (DisplayName = "看门狗耗时日志间隔（秒）", ClampMin = "1"))
+    float PerfLogInterval = 5.f;
+
+    // 开局移速审计（只在第一次登记路线时打一次）：谁太快，一行看清。
+    UPROPERTY(EditAnywhere, Category = "Squad", meta = (DisplayName = "打印开局移速审计"))
+    bool bLogWalkSpeedAudit = true;
+
 private:
     /** 一个子关卡里的路线集合 */
     struct FLevelRoutes
@@ -91,6 +115,15 @@ private:
     TArray<FSquad> Squads;
     float RefreshTimer = 0.f;
 
+    // 看门狗 / 耗时统计的累加器（2026-12-07）
+    float HeadWatchdogTimer = 0.f;
+    float PerfTimer = 0.f;
+    int32 PerfCallCount = 0;        // 本窗口内看门狗跑了几次
+    double PerfTotalSeconds = 0.0;  // 本窗口内累计耗时
+    double PerfMaxSeconds = 0.0;    // 本窗口内单次最坏耗时（"有没有尖峰"就靠它看）
+    int32 PerfLastSquadCount = 0;   // 最近一次看门狗评估了几支队伍
+    mutable bool bSpeedAuditLogged = false; // 开局移速审计只打一次（DumpStatus 里 bForce 跳过它）
+
     // 该层当前**存活**的巡逻怪数量（死亡/离场后自动不算）
     int32 CountAlive(bool bDungeon) const;
 
@@ -100,8 +133,16 @@ private:
     // 横穿队伍到终点：未发现玩家就整队销毁（离场）。返回离场队伍数
     int32 TickExitDespawn();
 
-    // 队头卡住看门狗：每队看队头，窗口内没位移就推进路点 / 重下移动指令
-    void TickHeadWatchdog(float DeltaSeconds);
+    // 队头卡住看门狗：定时看队头，窗口内没位移就推进路点 / 重下移动指令。
+    // 返回值 = 本次真正评估过的队伍数（[Perf] 日志用）
+    int32 TickHeadWatchdog(float DeltaSeconds);
+
+    // 重诊断串（同步寻路 / 点投影 / 导航数据名）：**只有** Ruins.SquadDiag 打开，
+    // 或人工敲 Ruins.SquadStatus 时才调用 —— 默认热路径上一次都不做。
+    FString CollectHeavyDiag(AEnemyCharacter* Head, const FVector& Now, const ARuinsPatrolPoint* Next) const;
+
+    // 开局移速审计：五种怪的 CDO 移速 vs 玩家的行走/冲刺速度；bForce=true 时忽略"只打一次"
+    void LogWalkSpeedAudit(bool bForce) const;
 
     // 当前实际生效的刷怪源（写进登记日志，方便一眼确认没有第二套在刷）
     FString DescribeSpawnSources() const;
