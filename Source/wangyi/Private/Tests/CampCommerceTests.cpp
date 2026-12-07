@@ -59,14 +59,14 @@ bool FVerifyCampCommerce::Update()
     Test->TestTrue(TEXT("purchase commits"),Q->ConfirmCamp(Order,Plan));
     Test->TestEqual(TEXT("purchase charged once"),Q->State->Credits,84);
     Test->TestFalse(TEXT("stale preview rejected"),Q->ConfirmCamp(Order,Plan));
-    Order.Action=ECampAction::Sell;Order.UID=Second;Order.Quantity=2;
+    Order.Action=ECampAction::Sell;Order.UID=INDEX_NONE;Order.Quantity=11;
     Plan=Q->QuoteCamp(Order);
-    Test->TestTrue(TEXT("selected stack sold"),Q->ConfirmCamp(Order,Plan));
+    Test->TestTrue(TEXT("one order sells across stacks"),Q->ConfirmCamp(Order,Plan));
     FInventoryItem Remaining;
-    Test->TestTrue(TEXT("selected UID has one left"),Q->Warehouse->FindItem(Second,Remaining) && Remaining.StackCount==1);
-    Test->TestTrue(TEXT("neighbor stack untouched"),Q->Warehouse->FindItem(First,Remaining) && Remaining.StackCount==10);
+    Test->TestTrue(TEXT("second stack has two left"),Q->Warehouse->FindItem(Second,Remaining) && Remaining.StackCount==2);
+    Test->TestTrue(TEXT("first stack exhausted"),!Q->Warehouse->FindItem(First,Remaining));
     auto* Saved=Cast<URuinsQuestSave>(UGameplayStatics::LoadGameFromSlot(Slot,0));
-    Test->TestTrue(TEXT("wallet and inventory saved together"),Saved && Saved->Credits==92 && Saved->WarehouseItems.Num()==2);
+    Test->TestTrue(TEXT("wallet and inventory saved together"),Saved && Saved->Credits==128 && Saved->WarehouseItems.Num()==1);
     Order.Action=ECampAction::Buy;Order.Quantity=99;
     Test->TestFalse(TEXT("unaffordable batch rejected"),Q->QuoteCamp(Order).Issue.IsEmpty());
     Q->Warehouse->LoadContents({});Q->Warehouse->GridWidth=1;
@@ -116,8 +116,8 @@ bool FVerifyCampCommerce::Update()
             Selected->EntryButton->OnClicked.Broadcast();Qty->SetValue(2);Qty->OnValueChanged.Broadcast(2);
             Confirm->OnClicked.Broadcast();
             Test->TestEqual(TEXT("Sale paid once"),Q->State->Credits,8);
-            Test->TestTrue(TEXT("Designer selection retains exact UID"),Q->Warehouse->FindItem(Second,Remaining) && Remaining.StackCount==4);
-            Test->TestTrue(TEXT("Other stack untouched"),Q->Warehouse->FindItem(First,Remaining) && Remaining.StackCount==10);
+            Test->TestTrue(TEXT("grid click selects the item type"),Q->Warehouse->FindItem(Second,Remaining) && Remaining.StackCount==6);
+            Test->TestTrue(TEXT("sale draws from the first stack"),Q->Warehouse->FindItem(First,Remaining) && Remaining.StackCount==8);
         }else Test->AddError(TEXT("Warehouse item template unavailable"));
     }else Test->AddError(TEXT("Shop designer asset failed to load"));
     Test->TestFalse(TEXT("Insufficient credits reject upgrade"),Q->UpgradeFacility(ECampFacility::Storage));
@@ -131,7 +131,7 @@ bool FVerifyCampCommerce::Update()
     Q->State->Credits=1000;
     Settings->ShopCosts.Level2.Add(TEXT("SunSigil"),1);
     Test->TestFalse(TEXT("Missing second ingredient cancels upgrade"),Q->UpgradeFacility(ECampFacility::Shop));
-    Test->TestTrue(TEXT("Failed upgrade leaves materials and wallet intact"),Q->Warehouse->FindItem(First,Remaining) && Remaining.StackCount==10 && Q->State->Credits==1000);
+    Test->TestTrue(TEXT("Failed upgrade leaves materials and wallet intact"),Q->Warehouse->FindItem(First,Remaining) && Remaining.StackCount==8 && Q->State->Credits==1000);
     Settings->ShopCosts.Level2.Remove(TEXT("SunSigil"));
     Q->State->WarehouseRows=Q->Warehouse->GridHeight;
     auto ClickUpgrade=[&](const TCHAR* Path, ECampAction Action){
@@ -143,7 +143,7 @@ bool FVerifyCampCommerce::Update()
     Test->TestEqual(TEXT("Shop button upgrades facility"),Q->State->ShopLevel,2);
     Test->TestTrue(TEXT("Materials drawn across both stacks"),!Q->Warehouse->FindItem(First,Remaining) && Q->Warehouse->FindItem(Second,Remaining) && Remaining.StackCount==3);
     Order.Action=ECampAction::Sell;Order.Index=0;Order.Quantity=2;Order.UID=Second;
-    Test->TestEqual(TEXT("Higher payout on selected stack"),Q->QuoteCamp(Order).Credits,Q->State->Credits+10);
+    Test->TestEqual(TEXT("Higher payout for the item type"),Q->QuoteCamp(Order).Credits,Q->State->Credits+10);
     ClickUpgrade(TEXT("/Game/界面/营地/WBP_合成台.WBP_合成台_C"),ECampAction::Craft);
     Test->TestEqual(TEXT("Craft button upgrades facility"),Q->State->CraftLevel,2);
     Order.Action=ECampAction::Craft;Order.Quantity=1;
@@ -153,6 +153,21 @@ bool FVerifyCampCommerce::Update()
     Test->TestFalse(TEXT("Cap prevents another charge"),Q->UpgradeFacility(ECampFacility::Storage));
     Saved=Cast<URuinsQuestSave>(UGameplayStatics::LoadGameFromSlot(Slot,0));
     Test->TestTrue(TEXT("Upgrades and cost persist"),Saved && Saved->StorageLevel==3 && Saved->WarehouseRows==17 && Saved->CraftLevel==2 && Saved->ShopLevel==2 && Saved->Credits==500);
+    Q->Warehouse->LoadContents({});
+    Q->Warehouse->GridWidth=1;
+    Q->Warehouse->GridHeight=1;
+    const FString RaidClaim=TEXT("RaidClaimTest");
+    const TArray<TPair<FName, int32>> Loot={{Cost.Item, 2}, {Cost.Item, 1}};
+    Test->TestTrue(TEXT("claim is saved before travel"),Q->RememberRaidClaim(RaidClaim));
+    Test->TestFalse(TEXT("partial warehouse fit rolls back"),Q->ImportRaidClaim(RaidClaim,Loot));
+    Test->TestTrue(TEXT("warehouse remains unchanged"),Q->Warehouse->Contents().IsEmpty());
+    Test->TestTrue(TEXT("failed claim remains pending"),Q->State->PendingRaidClaims.Contains(RaidClaim));
+    Q->Warehouse->GridWidth=2;
+    Test->TestTrue(TEXT("retry deposits all stacks"),Q->ImportRaidClaim(RaidClaim,Loot));
+    Test->TestFalse(TEXT("duplicate response cannot deposit again"),Q->ImportRaidClaim(RaidClaim,Loot));
+    const auto* Reloaded=Cast<URuinsQuestSave>(UGameplayStatics::LoadGameFromSlot(Slot,0));
+    Test->TestTrue(TEXT("items and claim removal are persisted together"),
+        Reloaded && Reloaded->WarehouseItems.Num()==2 && !Reloaded->PendingRaidClaims.Contains(RaidClaim));
     UGameplayStatics::DeleteGameInSlot(Slot,0);
     return true;
 }

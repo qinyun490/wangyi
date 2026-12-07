@@ -19,7 +19,6 @@
 #include "Engine/StaticMesh.h"
 #include "EngineUtils.h"
 #include "Components/StaticMeshComponent.h"
-#include "Game/SurvivalGameMode.h"
 #include "Gameplay/ExtractionActors.h"
 #include "Gameplay/RaidLoot.h"
 #include "Kismet/GameplayStatics.h"

@@ -15,6 +15,13 @@ class WANGYI_API URuinsEncounterState : public UWorldSubsystem
 {
     GENERATED_BODY()
 public:
+    virtual void OnWorldBeginPlay(UWorld& World) override;
+    FTimerHandle GridTimer;
+    TSet<TWeakObjectPtr<AActor>> GridInvokers;
+    TSet<TWeakObjectPtr<class UCharacterMovementComponent>> GridHolds;
+
+    void UpdateGrid();
+    TMap<FName,double> LastNear;
     // Dead route slots stay dead across level streaming. Living slots may reload.
     TSet<FString> DefeatedSlots;
 };
@@ -31,6 +38,8 @@ class WANGYI_API ARuinsPatrolGuard : public AEnemyCharacter
     GENERATED_BODY()
 public:
     ARuinsPatrolGuard();
+    bool bGridPaused=false;
+    double GridLastActive=0;
     static ARuinsPatrolGuard* SpawnOnRoute(ULevel* Level,TSubclassOf<ARuinsPatrolGuard> Class,
         const TArray<ARuinsPatrolPoint*>& Route,int32 Start,const FString& Slot,bool Ambush=false,bool Elite=false);
     UPROPERTY(EditDefaultsOnly, Category="战斗", meta=(DisplayName="战斗风格")) ERuinsCombatStyle CombatStyle = ERuinsCombatStyle::Stone;
@@ -113,3 +122,7 @@ private:
     int32 ConsecutiveRecoveries = 0;
     void SetEncounterState(ERuinsGuardState NewState);
 };
+
+
+
+

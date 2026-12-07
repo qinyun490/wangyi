@@ -11,8 +11,6 @@ void AMatchPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AMatchPlayerState, Death);
 	DOREPLIFETIME(AMatchPlayerState, Kills);
-	DOREPLIFETIME(AMatchPlayerState, Team);
-	DOREPLIFETIME(AMatchPlayerState, Money);
 }
 
 UPlayerHUDWidget* AMatchPlayerState::GetHUDWidget() const
@@ -39,14 +37,4 @@ void AMatchPlayerState::OnRep_Kills()
 	{
 		HUD->UpdateKills(Kills);
 	}
-}
-
-void AMatchPlayerState::OnRep_Team()
-{
-	// 骨架阶段先空着;将来做阵营 UI 时,在这里刷新阵营显示。
-}
-
-void AMatchPlayerState::OnRep_Money()
-{
-	// 骨架阶段先空着;将来做经济 UI(买枪菜单、金钱显示)时,在这里刷新。
 }

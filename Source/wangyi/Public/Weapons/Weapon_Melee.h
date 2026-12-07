@@ -17,5 +17,6 @@ class WANGYI_API AWeapon_Melee : public AWeapon_Base
 
 public:
 	virtual void Fire(FVector StartLocation, FVector AimDirection) override;
+    void TraceSwing(FVector StartLocation, FVector AimDirection);
 	void SFire(FVector StartLocation, FVector AimDirection);
 };

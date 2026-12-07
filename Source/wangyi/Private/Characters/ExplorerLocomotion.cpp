@@ -52,10 +52,71 @@ void UExplorerLocomotion::TickComponent(float Delta, ELevelTick Tick, FActorComp
     UpdatePose(Delta);
 }
 
+bool UExplorerLocomotion::PlayAttack(UAnimSequence* Sequence, FSimpleDelegate OnImpact,
+    TDelegate<void(float, float)> OnWindow)
+{
+    if (!Sequence || Attack) return false;
+    const auto* Release = Sequence->AuthoredSyncMarkers.FindByPredicate(
+        [](const FAnimSyncMarker& Marker) { return Marker.MarkerName == TEXT("Release"); });
+    if (!ensureMsgf(Release, TEXT("%s requires a Release sync marker"), *Sequence->GetName())) return false;
+    auto* Owner = CastChecked<ACharacter>(GetOwner());
+    bOrientBeforeAttack = Owner->GetCharacterMovement()->bOrientRotationToMovement;
+    Owner->GetCharacterMovement()->bOrientRotationToMovement = false;
+    if (Owner->HasAuthority()) Owner->SetActorRotation(FRotator(0, Owner->GetControlRotation().Yaw, 0));
+    Attack = Sequence;
+    Impact = MoveTemp(OnImpact);
+    AttackWindow = MoveTemp(OnWindow);
+    WindowStart = FMath::Max(0.f, Release->Time - 2.f/30.f);
+    WindowEnd = FMath::Min(Sequence->GetPlayLength(), Release->Time + 3.f/30.f);
+    for (const FAnimSyncMarker& Marker : Sequence->AuthoredSyncMarkers)
+    {
+        if (Marker.MarkerName == TEXT("AttackStart")) WindowStart = Marker.Time;
+        if (Marker.MarkerName == TEXT("AttackEnd")) WindowEnd = Marker.Time;
+    }
+    AttackTime = 0.f;
+    ReleaseTime = Release->Time;
+    Current = nullptr;
+    Owner->GetMesh()->PlayAnimation(Sequence, false);
+    Owner->GetMesh()->SetPlayRate(1.f);
+    return true;
+}
+
+void UExplorerLocomotion::StopAttack()
+{
+    if (!Attack) return;
+    Attack = nullptr;
+    Impact.Unbind();
+    AttackWindow.Unbind();
+    CastChecked<ACharacter>(GetOwner())->GetCharacterMovement()->bOrientRotationToMovement = bOrientBeforeAttack;
+    UpdatePose(0.f);
+}
+
 void UExplorerLocomotion::UpdatePose(float Delta)
 {
     ACharacter* Owner = CastChecked<ACharacter>(GetOwner());
     auto* Mesh = Owner->GetMesh();
+    if (Attack)
+    {
+        if (Owner->HasAuthority()) Owner->SetActorRotation(FRotator(0, Owner->GetControlRotation().Yaw, 0));
+        const float PreviousTime = AttackTime;
+        AttackTime += Delta;
+        const float From = FMath::Max(PreviousTime, WindowStart);
+        const float To = FMath::Min(AttackTime, WindowEnd);
+        if (To > From && AttackWindow.IsBound())
+        {
+            const auto Callback = AttackWindow;
+            Callback.Execute(From, To);
+        }
+        if (AttackTime >= ReleaseTime && Impact.IsBound())
+        {
+            FSimpleDelegate Fire = MoveTemp(Impact);
+            Impact.Unbind();
+            Fire.ExecuteIfBound();
+        }
+        if (!Attack || AttackTime < Attack->GetPlayLength()) return;
+        StopAttack();
+        return;
+    }
     const FVector Velocity = Owner->GetVelocity();
     const float Speed = Velocity.Size2D();
     const bool bAirborne = Owner->GetCharacterMovement()->IsFalling();

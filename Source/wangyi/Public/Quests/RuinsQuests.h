@@ -3,7 +3,7 @@
 #include "Engine/DataAsset.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "GameFramework/SaveGame.h"
-#include "GameFramework/GameModeBase.h"
+#include "Game/QuestHubMode.h"
 #include "Inventory/ItemTypes.h"
 #include "Quests/CampCommerce.h"
 #include "RuinsQuests.generated.h"
@@ -68,6 +68,10 @@ public:
  UPROPERTY() int32 StorageLevel=1;
  UPROPERTY() int32 WarehouseRows=32;
  UPROPERTY() TArray<FInventoryItem> WarehouseItems;
+ UPROPERTY() TArray<FString> PendingRaidClaims;
+ UPROPERTY() FGuid RaidAccountCredential;
+ UPROPERTY() FString LatestRaidClaim;
+ UPROPERTY() FString LatestRaidReconnect;
  UPROPERTY() TArray<FInventoryItem> SafeItems;
  UPROPERTY() TArray<FInventoryItem> PackItems;
  UPROPERTY() TArray<FItemDefinition> ItemCatalog;
@@ -87,6 +91,12 @@ public:
  UFUNCTION(BlueprintCallable,Category="任务", meta=(DisplayName="放弃任务")) bool Abandon();
  UFUNCTION(BlueprintCallable,Category="任务", meta=(DisplayName="交付任务并领取奖励")) bool Claim();
  bool BeginRun(UInventoryComponent* Bag);
+ bool UsesRemoteCamp() const;
+ bool RequestRemoteCamp(const FString& Command, FSimpleDelegate Complete = {});
+ FSimpleMulticastDelegate OnRemoteCampChanged;
+ bool RememberRaidAccount(const FGuid& Credential);
+ bool RememberRaidClaim(const FString& Claim, const FString& Reconnect = FString());
+ bool ImportRaidClaim(const FString& Claim, const TArray<TPair<FName, int32>>& Loot);
  UPROPERTY(BlueprintReadOnly,Category="背包", meta=(DisplayName="仓库")) TObjectPtr<UInventoryComponent> Warehouse;
  UPROPERTY(BlueprintReadOnly,Category="背包", meta=(DisplayName="保险箱")) TObjectPtr<UInventoryComponent> Safe;
  UPROPERTY(BlueprintReadOnly,Category="背包", meta=(DisplayName="营地背包")) TObjectPtr<UInventoryComponent> CampPack;
@@ -101,6 +111,8 @@ public:
  FCampQuote QuoteCamp(const FCampOrder& Order) const;
  bool ConfirmCamp(const FCampOrder& Order, const FCampQuote& Displayed);
  private:
+    friend class URaidAccountSave;
+    bool bServerCampTransaction = false;
  void InitStorage();
  friend class ARuinsMapCharacter;
  bool SaveStorage();
@@ -117,32 +129,9 @@ public:
 private:
  UPROPERTY(Config) FString ProfileSlot=TEXT("RuinsQuestProfile01");
  bool Commit(URuinsQuestSave* Next);
+ bool bRemotePending = false;
+ int32 RemoteCampRevision = INDEX_NONE;
  bool bRun=false;
  bool bSurveyed=false;
  bool bWritable=true;
 };
-UCLASS(meta=(DisplayName="营地游戏模式"))
-class WANGYI_API AQuestHubMode : public AGameModeBase
-{
- GENERATED_BODY()
-public:
- AQuestHubMode();
- UFUNCTION(BlueprintCallable,Category="营地", meta=(DisplayName="打开委托板")) void ShowBoard();
- UFUNCTION(BlueprintCallable,Category="营地", meta=(DisplayName="返回营地房间")) void ReturnToHouse();
- bool HasCampPanel()const{return Board.IsValid();}
- UFUNCTION(BlueprintCallable,Category="背包", meta=(DisplayName="打开仓库")) void OpenStorage();
- UFUNCTION(BlueprintCallable,Category="营地交易", meta=(DisplayName="打开营地交易界面")) void OpenCommerce(UPARAM(DisplayName="交易操作") ECampAction Action);
- virtual void BeginPlay() override;
- virtual void EndPlay(const EEndPlayReason::Type Reason) override;
-private:
-
-
- FString Notice;
- TSharedPtr<SWidget> Board;
-};
-
-
-
-
-
-

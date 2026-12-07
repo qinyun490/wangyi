@@ -2,7 +2,7 @@
 
 
 #include "Weapons/Weapon_Base.h"
-#include "Characters/CombatCharacter.h"
+#include "Characters/RuinsMapCharacter.h"
 #include "GameFramework/Controller.h"
 
 AWeapon_Base::AWeapon_Base()

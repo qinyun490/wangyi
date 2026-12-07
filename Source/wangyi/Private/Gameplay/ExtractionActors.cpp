@@ -3,8 +3,7 @@
 #include "Components/BoxComponent.h"
 #include "Characters/RuinsMapCharacter.h"
 #include "Components/SceneComponent.h"
-#include "Characters/CombatCharacter.h"
-#include "Game/SurvivalGameMode.h"
+#include "Game/RuinsMapGameMode.h"
 #include "Inventory/InventoryComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "EngineUtils.h"
@@ -29,7 +28,7 @@ void AExtractionChest::BeginPlay()
 {
  Super::BeginPlay();
  if(PointID.IsEmpty())PointID=GetPathName();
- const bool Underground=GetLevel()->GetOutermost()->GetName().EndsWith(TEXT("L_地下")) || GetActorLocation().Z < -2500;
+ const bool Underground=GetLevel()->GetOutermost()->GetName().EndsWith(TEXT("L_地下")) || GetActorLocation().Z < -500;
  if(LootPool.IsNone())LootPool=Underground?TEXT("Altar"):((FCrc::StrCrc32(*GetName())%3)==0?TEXT("Armory"):TEXT("Crate"));
  auto* State=GetWorld()->GetSubsystem<URaidLootState>();
  if(!ChainGroup.IsNone() && State->UnlockedChains.Contains(ChainGroup))bLocked=false;
@@ -71,8 +70,8 @@ bool AExtractionChest::CanSearch(const AActor* Player)const
 bool AExtractionChest::Open(ACombatCharacter* Player)
 {
  auto* Mode=GetWorld()->GetAuthGameMode<ASurvivalGameMode>();
- if(!HasAuthority() || !Mode || !Mode->IsRunning() || !Player || Player!=Mode->GetRunPlayer() || Player->Health<=0 || !CanSearch(Player))return false;
- auto Show=[&](){if(auto* Explorer=Cast<ARuinsMapCharacter>(Player)){Explorer->CloseStorage();Explorer->SearchedChest=this;Explorer->ToggleStorage();}};
+ if(!HasAuthority() || !Mode || !Mode->IsRunning() || !Mode->IsActiveRaidPlayer(Player) || Player->Health<=0 || !CanSearch(Player))return false;
+ auto Show=[&](){if(auto* Explorer=Cast<ARuinsMapCharacter>(Player)){if(!Explorer->IsLocallyControlled())return;Explorer->CloseStorage();Explorer->SearchedChest=this;Explorer->ToggleStorage();}};
  if(bOpened){Show();return true;}
  auto P=GetDefault<URaidLootSettings>()->Find(LootPool);
  if(!P)return false;
@@ -130,6 +129,7 @@ void AExtractionFogZone::Tick(float DeltaSeconds)
   }
  }
 }
+
 
 
 

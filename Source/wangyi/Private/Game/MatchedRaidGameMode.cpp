@@ -1,0 +1,473 @@
+#include "Game/MatchedRaidGameMode.h"
+#include "Game/RaidExtractionReceipt.h"
+#include "Game/RaidAccountSave.h"
+#include "JsonObjectConverter.h"
+
+#include "Engine/NetDriver.h"
+#include "Engine/LevelStreaming.h"
+#include "GameFramework/PlayerStart.h"
+#include "Components/CapsuleComponent.h"
+#include "Characters/RuinsMapCharacter.h"
+#include "EngineUtils.h"
+#include "Gameplay/ExtractionActors.h"
+#include "Gameplay/RaidLoot.h"
+#include "Inventory/InventoryComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerController.h"
+#include "GenericPlatform/GenericPlatformMisc.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
+
+AMatchedRaidGameMode::AMatchedRaidGameMode()
+{
+    PlayerControllerClass = AMatchedRaidPlayerController::StaticClass();
+}
+
+void AMatchedRaidPlayerController::PawnLeavingGame()
+{
+    auto* Mode = GetWorld()->GetAuthGameMode<AMatchedRaidGameMode>();
+    if (!Mode || !Mode->RetainDisconnectedPawn(this)) Super::PawnLeavingGame();
+}
+
+bool AMatchedRaidGameMode::RetainDisconnectedPawn(APlayerController* Controller)
+{
+    auto* Pawn = Cast<ARuinsMapCharacter>(Controller->GetPawn());
+    if (!Pawn || !IsActiveRaidPlayer(Pawn)) return false;
+    auto* Participant = Participants.FindByPredicate([Pawn](const FParticipant& Entry)
+    {
+        return Entry.Pawn.Get() == Pawn;
+    });
+    Participant->ReconnectDeadline = FPlatformTime::Seconds() + 45.;
+    Participant->ExitProgress = 0.f;
+    Pawn->GetCharacterMovement()->StopMovementImmediately();
+    Controller->UnPossess();
+    return true;
+}
+
+int32 AMatchedRaidGameMode::FindReconnectSeat(const FString& Credential) const
+{
+    if (!IsRunning() || Credential.IsEmpty()) return INDEX_NONE;
+    const int32* Seat = SeatByTicket.Find(Credential);
+    if (!Seat) return INDEX_NONE;
+    for (const auto& Reservation : SeatByController)
+        if (Reservation.Value == *Seat && Reservation.Key.IsValid()) return INDEX_NONE;
+    const double Now = FPlatformTime::Seconds();
+    for (const auto& Entry : Participants)
+        if (Entry.Seat == *Seat && Entry.ReconnectDeadline > Now &&
+            Entry.Pawn.IsValid() && !Entry.Pawn->GetController() && IsActiveRaidPlayer(Entry.Pawn.Get()))
+            return *Seat;
+    return INDEX_NONE;
+}
+
+void AMatchedRaidGameMode::HandleStartingNewPlayer_Implementation(APlayerController* NewPlayer)
+{
+    if (const int32* Seat = SeatByController.Find(NewPlayer))
+    {
+        for (auto& Entry : Participants)
+        {
+            if (Entry.Seat != *Seat || Entry.ReconnectDeadline <= FPlatformTime::Seconds() ||
+                !Entry.Pawn.IsValid() || Entry.Pawn->GetController() || !IsActiveRaidPlayer(Entry.Pawn.Get())) continue;
+            NewPlayer->Possess(Entry.Pawn.Get());
+            if (NewPlayer->GetPawn() == Entry.Pawn.Get())
+            {
+                Entry.ReconnectDeadline = 0.;
+                Entry.Pawn->SetNetworkRaidStatus(Remaining, 0.f, bExitOpen, uint8(Entry.Outcome));
+                Entry.Pawn->ForceNetUpdate();
+            }
+            return;
+        }
+    }
+    if (!IsRunning() && SeatByController.Contains(NewPlayer))
+        PendingSpawns.Add(NewPlayer);
+}
+
+void AMatchedRaidGameMode::BeginPlay()
+{
+    Super::BeginPlay();
+    FString TicketA, TicketB, TicketC, ReadyPath, RaidIdText;
+    FParse::Value(FCommandLine::Get(), TEXT("RaidId="), RaidIdText);
+    if (!FGuid::ParseExact(RaidIdText, EGuidFormats::Digits, RaidId))
+        RaidId = FGuid::NewGuid();
+    FParse::Value(FCommandLine::Get(), TEXT("RaidTicketA="), TicketA);
+    FParse::Value(FCommandLine::Get(), TEXT("RaidTicketB="), TicketB);
+    FParse::Value(FCommandLine::Get(), TEXT("RaidTicketC="), TicketC);
+    FParse::Value(FCommandLine::Get(), TEXT("RaidReady="), ReadyPath);
+    UNetDriver* Driver = GetWorld()->GetNetDriver();
+    if (GetNetMode()!=NM_DedicatedServer || !Driver || ReadyPath.IsEmpty() ||
+        TicketA.IsEmpty() || TicketB.IsEmpty() || TicketC.IsEmpty() ||
+        TicketA == TicketB || TicketA == TicketC || TicketB == TicketC)
+    {
+        UE_LOG(LogTemp, Error, TEXT("Matched raid could not initialize admission"));
+        FPlatformMisc::RequestExit(false);
+        return;
+    }
+    TicketsBySeat = {TicketA, TicketB, TicketC};
+    AccountsBySeat.SetNum(3);
+    for (int32 Seat = 0; Seat < AccountsBySeat.Num(); ++Seat)
+    {
+        const FString Key = FString::Printf(TEXT("RaidAccount%d="), Seat);
+        FString Account;
+        if (FParse::Value(FCommandLine::Get(), *Key, Account))
+            FGuid::ParseExact(Account, EGuidFormats::Digits, AccountsBySeat[Seat]);
+    }
+    AvailableTickets.Add(TicketA);
+    AvailableTickets.Add(TicketB);
+    AvailableTickets.Add(TicketC);
+    SeatByTicket.Add(TicketA, 0);
+    SeatByTicket.Add(TicketB, 1);
+    SeatByTicket.Add(TicketC, 2);
+    ReadyFile = ReadyPath;
+    const FString ProcessIdText = FString::Printf(TEXT("%u"), FPlatformProcess::GetCurrentProcessId());
+    if (!FFileHelper::SaveStringToFile(ProcessIdText, *(ReadyPath + TEXT(".owner"))) ||
+        FPaths::FileExists(ReadyPath + TEXT(".retired")))
+    {
+        FPlatformMisc::RequestExit(false);
+        return;
+    }
+    JoinDeadline = FPlatformTime::Seconds()+90.;
+    FString BoundPort;
+    if (!Driver->LowLevelGetNetworkNumber().Split(TEXT(":"), nullptr, &BoundPort,
+        ESearchCase::CaseSensitive, ESearchDir::FromEnd) || !BoundPort.IsNumeric() ||
+        !FFileHelper::SaveStringToFile(TEXT("READY|") + BoundPort, *ReadyPath))
+        FPlatformMisc::RequestExit(false);
+}
+
+void AMatchedRaidGameMode::PreLogin(const FString& Options, const FString& Address,
+    const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage)
+{
+    Super::PreLogin(Options, Address, UniqueId, ErrorMessage);
+    const FString Ticket = UGameplayStatics::ParseOption(Options,TEXT("RaidTicket"));
+    const FString Reconnect = UGameplayStatics::ParseOption(Options, TEXT("RaidReconnect"));
+    if (!Reconnect.IsEmpty())
+    {
+        if (ErrorMessage.IsEmpty() && FindReconnectSeat(Reconnect) == INDEX_NONE)
+            ErrorMessage = TEXT("遗迹重连已过期或席位不可用");
+        return;
+    }
+    if (ErrorMessage.IsEmpty() && (FPlatformTime::Seconds() >= JoinDeadline || !AvailableTickets.Contains(Ticket)))
+        ErrorMessage = TEXT("遗迹入场凭证无效或已过期");
+}
+
+FString AMatchedRaidGameMode::InitNewPlayer(APlayerController* Controller, const FUniqueNetIdRepl& UniqueId,
+    const FString& Options, const FString& Portal)
+{
+    const FString Ticket = UGameplayStatics::ParseOption(Options,TEXT("RaidTicket"));
+    const FString Reconnect = UGameplayStatics::ParseOption(Options, TEXT("RaidReconnect"));
+    if (!Reconnect.IsEmpty())
+    {
+        const int32 Seat = FindReconnectSeat(Reconnect);
+        if (Seat == INDEX_NONE) return TEXT("遗迹重连已过期或席位不可用");
+        const FString Error = Super::InitNewPlayer(Controller, UniqueId, Options, Portal);
+        if (Error.IsEmpty()) SeatByController.Add(Controller, Seat);
+        return Error;
+    }
+    if (FPlatformTime::Seconds() >= JoinDeadline || !AvailableTickets.Contains(Ticket))
+        return TEXT("遗迹入场凭证已使用或过期");
+    const FString Error = Super::InitNewPlayer(Controller, UniqueId, Options, Portal);
+    if (Error.IsEmpty())
+    {
+        SeatByController.Add(Controller, SeatByTicket.FindChecked(Ticket));
+        AvailableTickets.Remove(Ticket);
+    }
+    return Error;
+}
+
+void AMatchedRaidGameMode::SpawnReadySeats()
+{
+    static const TCHAR* const SpawnGrids[] = {
+        TEXT("L_地表_A01"), TEXT("L_地表_A04"), TEXT("L_地表_D04")
+    };
+    for (auto It = PendingSpawns.CreateIterator(); It; ++It)
+    {
+        APlayerController* Controller = It->Get();
+        const int32* Seat = Controller ? SeatByController.Find(Controller) : nullptr;
+        if (!Seat || *Seat < 0 || *Seat >= UE_ARRAY_COUNT(SpawnGrids) || Controller->GetPawn())
+        {
+            It.RemoveCurrent();
+            continue;
+        }
+
+        ULevelStreaming* Grid = UGameplayStatics::GetStreamingLevel(GetWorld(), FName(SpawnGrids[*Seat]));
+        if (!Grid || !Grid->IsLevelVisible()) continue;
+
+        const FName Tag(*FString::Printf(TEXT("RaidSpawn%d"), *Seat + 1));
+        for (TActorIterator<APlayerStart> Start(GetWorld()); Start; ++Start)
+        {
+            if (Start->PlayerStartTag != Tag) continue;
+            const UClass* PawnClass = GetDefaultPawnClassForController(Controller);
+            const ACharacter* CharacterClass = PawnClass ? Cast<ACharacter>(PawnClass->GetDefaultObject()) : nullptr;
+            if (!CharacterClass) break;
+            const FVector Position = Start->GetActorLocation();
+            const float HalfHeight = CharacterClass->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+            FHitResult Ground;
+            FCollisionQueryParams Params(SCENE_QUERY_STAT(RaidSpawnGround), true);
+            if (!GetWorld()->LineTraceSingleByChannel(Ground, Position,
+                Position - FVector(0, 0, HalfHeight + 80.f), ECC_Visibility, Params)
+                || Ground.ImpactNormal.Z < .7f) break;
+
+            RestartPlayerAtPlayerStart(Controller, *Start);
+            if (Controller->GetPawn()) It.RemoveCurrent();
+            break;
+        }
+    }
+}
+
+void AMatchedRaidGameMode::Tick(float DeltaSeconds)
+{
+    const double Now = FPlatformTime::Seconds();
+    if (Result == EExtractionResult::Waiting && Now < JoinDeadline) SpawnReadySeats();
+    if (!bAdmittedGroup)
+    {
+        bAdmittedGroup = AvailableTickets.IsEmpty() && GetNumPlayers() == 3;
+        if (!bAdmittedGroup)
+        {
+            if (JoinDeadline > 0. && Now >= JoinDeadline) FPlatformMisc::RequestExit(false);
+            return;
+        }
+    }
+
+    if (Result != EExtractionResult::Waiting && !IsRunning())
+    {
+        if (EmptyDeadline > 0. && Now >= EmptyDeadline) FPlatformMisc::RequestExit(false);
+        return;
+    }
+
+    if (Result == EExtractionResult::Waiting)
+    {
+        TArray<ARuinsMapCharacter*> Players;
+        for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+            if (auto* PC = It->Get())
+                if (auto* Pawn = Cast<ARuinsMapCharacter>(PC->GetPawn())) Players.Add(Pawn);
+        if (Players.Num() != 3)
+        {
+            if (Now >= JoinDeadline) FPlatformMisc::RequestExit(false);
+            return;
+        }
+
+        // 联机房间暂用独立的局内装备，避免三人读写同一个营地档案。
+        auto* Definitions = GetDefault<URaidLootSettings>()->ItemDefinitions.LoadSynchronous();
+        if (!Definitions)
+        {
+            FPlatformMisc::RequestExit(false);
+            return;
+        }
+        TArray<FRaidCampSnapshot> Loadouts;
+        Loadouts.SetNum(3);
+        for (int32 Seat = 0; Seat < AccountsBySeat.Num(); ++Seat)
+        {
+            if (!AccountsBySeat[Seat].IsValid()) continue;
+            FString Json;
+            if (!FFileHelper::LoadFileToString(Json, *(ReadyFile + FString::Printf(TEXT(".loadout%d"), Seat))) ||
+                !FJsonObjectConverter::JsonObjectStringToUStruct(Json, &Loadouts[Seat], 0, 0))
+            {
+                FPlatformMisc::RequestExit(false);
+                return;
+            }
+        }
+        if (FPaths::FileExists(ReadyFile + TEXT(".retired")) ||
+            !FFileHelper::SaveStringToFile(TEXT("STARTED"), *(ReadyFile + TEXT(".started"))))
+        {
+            FPlatformMisc::RequestExit(false);
+            return;
+        }
+        Result = EExtractionResult::Playing;
+        Remaining = FMath::Max(1.f, RoundDuration);
+        for (int32 Seat = 0; Seat < Players.Num(); ++Seat)
+        {
+            auto* Pawn = Players[Seat];
+            FParticipant& Participant = Participants.AddDefaulted_GetRef();
+            Participant.Pawn = Pawn;
+            Participant.Seat = SeatByController.FindChecked(CastChecked<APlayerController>(Pawn->GetController()));
+            auto* Bag = Pawn->FindComponentByClass<UInventoryComponent>();
+            Bag->ItemTable = Definitions;
+            if (AccountsBySeat[Participant.Seat].IsValid())
+            {
+                Bag->LoadContents(Loadouts[Participant.Seat].Pack);
+                UE_LOG(LogTemp, Display, TEXT("遗迹服务器已装载席位 %d 配装，共 %d 摞"),
+                    Participant.Seat, Bag->Contents().Num());
+            }
+            else
+            {
+                Bag->AddItemToSlot(Participant.Seat == 0 ? TEXT("ScoutBow") : TEXT("SurveyBlade"), 0);
+                if (Participant.Seat == 0) Bag->AddItemToGrid(TEXT("StoneBolt"), 0, 0, 12);
+            }
+            Pawn->SetNetworkRaidStatus(Remaining, 0.f, false, uint8(Participant.Outcome));
+        }
+    }
+    if (IsRunning()) Super::Tick(DeltaSeconds);
+}
+
+bool AMatchedRaidGameMode::IsActiveRaidPlayer(const ACombatCharacter* Player) const
+{
+    return IsRunning() && IsValid(Player) && Player->Health > 0.f &&
+        Participants.ContainsByPredicate([Player](const FParticipant& Participant)
+        {
+            return Participant.Pawn.Get() == Player && Participant.Outcome == EExtractionResult::Playing
+                && Participant.PendingOutcome == EExtractionResult::Waiting;
+        });
+}
+
+ACombatCharacter* AMatchedRaidGameMode::GetRunPlayer() const
+{
+    for (const auto& Participant : Participants)
+        if (IsActiveRaidPlayer(Participant.Pawn.Get())) return Participant.Pawn.Get();
+    return nullptr;
+}
+
+ACombatCharacter* AMatchedRaidGameMode::FindRaidTarget(FVector Origin) const
+{
+    ACombatCharacter* Nearest = nullptr;
+    double BestDistance = TNumericLimits<double>::Max();
+    for (const auto& Participant : Participants)
+    {
+        auto* Pawn = Participant.Pawn.Get();
+        if (!IsActiveRaidPlayer(Pawn)) continue;
+        const double Distance = FVector::DistSquared(Origin, Pawn->GetActorLocation());
+        if (Distance >= BestDistance) continue;
+        BestDistance = Distance;
+        Nearest = Pawn;
+    }
+    return Nearest;
+}
+
+void AMatchedRaidGameMode::AdvanceRun(float DeltaSeconds)
+{
+    if (!IsRunning() || DeltaSeconds <= 0.f) return;
+    Elapsed += DeltaSeconds;
+    Remaining = FMath::Max(0.f, FMath::Max(1.f, RoundDuration) - Elapsed);
+    bExitOpen = Elapsed >= FMath::Max(0.f, ExitOpenTime);
+    const float OpenDelta = FMath::Min(DeltaSeconds, FMath::Max(0.f, Elapsed-ExitOpenTime));
+    TArray<AExtractionZone*> Exits;
+    if (bExitOpen)
+        for (TActorIterator<AExtractionZone> It(GetWorld()); It; ++It)
+            if (!It->IsA<AExtractionFogZone>()) Exits.Add(*It);
+
+    bool bAnyonePlaying = false;
+    for (FParticipant& Participant : Participants)
+    {
+        if (Participant.Outcome != EExtractionResult::Playing) continue;
+        if (Participant.PendingOutcome != EExtractionResult::Waiting)
+        {
+            FinishParticipant(Participant, Participant.PendingOutcome);
+            bAnyonePlaying |= Participant.Outcome == EExtractionResult::Playing;
+            continue;
+        }
+        auto* Pawn = Participant.Pawn.Get();
+        if (!Pawn || Pawn->Health <= 0.f)
+        {
+            FinishParticipant(Participant, EExtractionResult::Dead);
+            bAnyonePlaying |= Participant.Outcome == EExtractionResult::Playing;
+            continue;
+        }
+        if (Remaining <= 0.f)
+        {
+            FinishParticipant(Participant, EExtractionResult::TimedOut);
+            bAnyonePlaying |= Participant.Outcome == EExtractionResult::Playing;
+            continue;
+        }
+        if (Participant.ReconnectDeadline > 0.)
+        {
+            if (FPlatformTime::Seconds() >= Participant.ReconnectDeadline)
+                FinishParticipant(Participant, EExtractionResult::TimedOut);
+            bAnyonePlaying |= Participant.Outcome == EExtractionResult::Playing;
+            continue;
+        }
+        const bool bInside = Exits.ContainsByPredicate([Pawn](const auto* Exit){return Exit->ContainsPlayer(Pawn);});
+        Participant.ExitProgress = bInside ? Participant.ExitProgress + OpenDelta : 0.f;
+        if (bInside && Participant.ExitProgress >= FMath::Max(.1f, ExtractionDuration))
+        {
+            FinishParticipant(Participant, EExtractionResult::Extracted);
+            bAnyonePlaying |= Participant.Outcome == EExtractionResult::Playing;
+        }
+        else
+        {
+            bAnyonePlaying = true;
+            Pawn->SetNetworkRaidStatus(FMath::CeilToFloat(Remaining),
+                Participant.ExitProgress / FMath::Max(.1f, ExtractionDuration), bExitOpen, uint8(Participant.Outcome));
+        }
+    }
+    if (!bAnyonePlaying)
+    {
+        Result = EExtractionResult::TimedOut;
+        EmptyDeadline = FPlatformTime::Seconds() + 12.;
+    }
+}
+
+void AMatchedRaidGameMode::FinishParticipant(FParticipant& Participant, EExtractionResult Outcome)
+{
+    if (Participant.Outcome != EExtractionResult::Playing) return;
+    if (RaidId.IsValid() && Participant.Seat != INDEX_NONE)
+    {
+        if (!Participant.Receipt.IsValid())
+        {
+            Participant.PendingOutcome = Outcome;
+            Participant.Receipt.Reset(NewObject<URaidExtractionReceipt>());
+            Participant.Receipt->RaidId = RaidId;
+            Participant.Receipt->Seat = Participant.Seat;
+            if (AccountsBySeat.IsValidIndex(Participant.Seat))
+                Participant.Receipt->AccountId = AccountsBySeat[Participant.Seat];
+            Participant.Receipt->Outcome = uint8(Outcome);
+            if (TicketsBySeat.IsValidIndex(Participant.Seat))
+                Participant.Receipt->ClaimTicket = TicketsBySeat[Participant.Seat];
+            if (auto* Pawn = Participant.Pawn.Get())
+            {
+                if (Outcome == EExtractionResult::Extracted)
+                    for (const auto& Item : Pawn->InventoryComponent->Contents())
+                        // 测试配装可被丢弃并再次拾取，实例编号无法作为归属凭据。
+                        if (Participant.Receipt->AccountId.IsValid() || (Item.ItemID != TEXT("SurveyBlade") &&
+                            Item.ItemID != TEXT("ScoutBow") && Item.ItemID != TEXT("StoneBolt"))) Participant.Receipt->ExtractedItems.Add(Item);
+                Pawn->SetNetworkRaidStatus(Remaining, 1.f, bExitOpen, uint8(EExtractionResult::Settling));
+                Pawn->GetCharacterMovement()->StopMovementImmediately();
+                Pawn->GetCharacterMovement()->DisableMovement();
+                Pawn->SetActorEnableCollision(false);
+            }
+        }
+        Outcome = Participant.PendingOutcome;
+        const double Now = FPlatformTime::Seconds();
+        if (Now < Participant.NextReceiptAttempt) return;
+        if (!Participant.Receipt->SaveOnce())
+        {
+            Participant.NextReceiptAttempt = Now + 2.;
+            UE_LOG(LogTemp, Error, TEXT("撤离凭据保存失败，等待重试，对局 %s 席位 %d"),
+                *RaidId.ToString(), Participant.Seat);
+            return;
+        }
+    }
+    Participant.Outcome = Outcome;
+    if (auto* Pawn = Participant.Pawn.Get())
+    {
+        if (Outcome != EExtractionResult::Extracted)
+            Pawn->InventoryComponent->ClearInventory();
+        Pawn->SetNetworkRaidStatus(Remaining, 0.f, bExitOpen, uint8(Outcome));
+        Pawn->GetCharacterMovement()->StopMovementImmediately();
+        Pawn->GetCharacterMovement()->DisableMovement();
+        Pawn->SetActorEnableCollision(false);
+        Pawn->SetActorHiddenInGame(true);
+        Pawn->ForceNetUpdate();
+    }
+}
+
+void AMatchedRaidGameMode::HandleDeath(AController* DeadController, AController* AttackController)
+{
+    if (!DeadController) return;
+    for (FParticipant& Participant : Participants)
+        if (Participant.Pawn.Get() == DeadController->GetPawn())
+            FinishParticipant(Participant, EExtractionResult::Dead);
+}
+
+void AMatchedRaidGameMode::Logout(AController* Exiting)
+{
+    if (auto* Controller = Cast<APlayerController>(Exiting))
+    {
+        RetainDisconnectedPawn(Controller);
+        PendingSpawns.Remove(Controller);
+        SeatByController.Remove(Controller);
+    }
+    Super::Logout(Exiting);
+}
+
+
+

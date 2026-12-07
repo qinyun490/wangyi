@@ -1,4 +1,12 @@
 #include "Quests/RuinsQuests.h"
+#include "Quests/CampResident.h"
+#include "Game/RaidAccountSave.h"
+#include "HttpModule.h"
+#include "Interfaces/IHttpRequest.h"
+#include "Interfaces/IHttpResponse.h"
+#include "JsonObjectConverter.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Characters/RuinsMapCharacter.h"
 #include "Gameplay/ExtractionActors.h"
 #include "Gameplay/RaidLoot.h"
@@ -71,6 +79,163 @@ bool URuinsQuests::BeginRun(UInventoryComponent* Bag)
     CampPack->LoadContents({});RunBag=Bag;bRun=true;bSurveyed=false;
     return true;
 }
+bool URuinsQuests::UsesRemoteCamp() const
+{
+    if (bServerCampTransaction || !Hub() || FParse::Param(FCommandLine::Get(), TEXT("SoloRaid"))) return false;
+    FString Endpoint;
+    return GetWorld()->GetNetMode() == NM_Client || FParse::Param(FCommandLine::Get(), TEXT("ServerCamp")) ||
+        FParse::Value(FCommandLine::Get(), TEXT("RaidMatchUrl="), Endpoint);
+}
+
+static void ApplyCampInventory(UInventoryComponent& Bag, const TArray<FInventoryItem>& Items,
+    const TArray<int32>& Removed, bool bDelta)
+{
+    if (!bDelta)
+    {
+        Bag.LoadContents(Items);
+        return;
+    }
+    if (Items.IsEmpty() && Removed.IsEmpty()) return;
+
+    auto Current = Bag.Contents();
+    TSet<int32> Replaced;
+    for (const auto& Item : Items) Replaced.Add(Item.UID);
+    for (const int32 Uid : Removed) Replaced.Add(Uid);
+    Current.RemoveAll([&Replaced](const FInventoryItem& Item) { return Replaced.Contains(Item.UID); });
+    Current.Append(Items);
+    Bag.LoadContents(Current);
+}
+
+bool URuinsQuests::RequestRemoteCamp(const FString& Command, FSimpleDelegate Complete)
+{
+    if (!UsesRemoteCamp() || !State || bRemotePending) return false;
+    auto Request = FHttpModule::Get().CreateRequest();
+    Request->SetURL(ACampResident::MatchEndpoint());
+    Request->SetVerb(TEXT("POST"));
+    Request->SetHeader(TEXT("Content-Type"), TEXT("text/plain"));
+    Request->SetTimeout(6.f);
+    const bool bRegister = !State->RaidAccountCredential.IsValid();
+    const FString Payload = Command == TEXT("view") && RemoteCampRevision != INDEX_NONE ?
+        FString::Printf(TEXT("view|%d"), RemoteCampRevision) : Command;
+    Request->SetContentAsString(bRegister ? TEXT("register") :
+        TEXT("camp|") + State->RaidAccountCredential.ToString(EGuidFormats::Digits) + TEXT("|") + Payload);
+    Error = TEXT("正在等待营地服务器");
+    Request->OnProcessRequestComplete().BindWeakLambda(this,
+        [this, Command, Complete, bRegister](FHttpRequestPtr, FHttpResponsePtr Response, bool bSuccess)
+    {
+        bRemotePending = false;
+        if (!UsesRemoteCamp()) return;
+        const FString Body = bSuccess && Response && Response->GetResponseCode() == 200 ?
+            Response->GetContentAsString() : FString();
+        if (bRegister)
+        {
+            FGuid Credential;
+            if (Body.StartsWith(TEXT("registered|")) && FGuid::ParseExact(Body.Mid(11), EGuidFormats::Digits, Credential) &&
+                RememberRaidAccount(Credential))
+            {
+                RequestRemoteCamp(Command, Complete);
+                return;
+            }
+        }
+
+        FRaidCampSnapshot Remote;
+        if (bRegister || !Body.StartsWith(TEXT("{")) ||
+            !FJsonObjectConverter::JsonObjectStringToUStruct(Body, &Remote, 0, 0))
+            Error = TEXT("营地服务器不可用，请重试");
+        else
+        {
+            const bool bDelta = Remote.DeltaBaseRevision != INDEX_NONE;
+            if (bDelta && Remote.DeltaBaseRevision != RemoteCampRevision)
+            {
+                RemoteCampRevision = INDEX_NONE;
+                RequestRemoteCamp(TEXT("view"), Complete);
+                return;
+            }
+            Error = Remote.Issue;
+            RemoteCampRevision = Remote.Revision;
+            State->Credits = Remote.Credits;
+            State->WarehouseRows = Remote.WarehouseRows;
+            State->ShopLevel = Remote.ShopLevel;
+            State->CraftLevel = Remote.CraftLevel;
+            State->StorageLevel = Remote.StorageLevel;
+            State->Active = Remote.ActiveQuest;
+            State->Progress = Remote.QuestProgress;
+            State->Completed = MoveTemp(Remote.CompletedQuests);
+            Warehouse->GridHeight = Remote.WarehouseRows;
+            ApplyCampInventory(*Warehouse, Remote.Warehouse, Remote.RemovedWarehouse, bDelta);
+            ApplyCampInventory(*CampPack, Remote.Pack, Remote.RemovedPack, bDelta);
+            ApplyCampInventory(*Safe, Remote.Safe, Remote.RemovedSafe, bDelta);
+            Complete.ExecuteIfBound();
+        }
+        OnRemoteCampChanged.Broadcast();
+    });
+    bRemotePending = Request->ProcessRequest();
+    if (!bRemotePending) Error = TEXT("营地服务器不可用，请重试");
+    return bRemotePending;
+}
+
+bool URuinsQuests::RememberRaidAccount(const FGuid& Credential)
+{
+    if (!State || !Credential.IsValid()) return false;
+    if (State->RaidAccountCredential.IsValid()) return State->RaidAccountCredential == Credential;
+    auto* Next = DuplicateObject(State.Get(), this);
+    Next->RaidAccountCredential = Credential;
+    return Commit(Next);
+}
+
+bool URuinsQuests::RememberRaidClaim(const FString& Claim, const FString& Reconnect)
+{
+    if (!Hub() || !State || State->PendingRaidClaims.Num() >= 64) return false;
+    if (State->PendingRaidClaims.Contains(Claim)) return true;
+    auto* Next = DuplicateObject(State.Get(), this);
+    Next->PendingRaidClaims.Add(Claim);
+    Next->LatestRaidClaim = Claim;
+    Next->LatestRaidReconnect = Reconnect;
+    return Commit(Next);
+}
+
+bool URuinsQuests::ImportRaidClaim(const FString& Claim, const TArray<TPair<FName, int32>>& Loot)
+{
+    if (!Hub() || !State || !Warehouse || !State->PendingRaidClaims.Contains(Claim)) return false;
+    if (UsesRemoteCamp())
+    {
+        auto* Next = DuplicateObject(State.Get(), this);
+        Next->PendingRaidClaims.Remove(Claim);
+        if (Next->LatestRaidClaim == Claim)
+        {
+            Next->LatestRaidClaim.Reset();
+            Next->LatestRaidReconnect.Reset();
+        }
+        if (!Commit(Next)) return false;
+        RequestRemoteCamp(TEXT("view"));
+        return true;
+    }
+    auto* Next = DuplicateObject(State.Get(), this);
+    auto* Trial = NewObject<UInventoryComponent>(this);
+    Trial->Slots.Reset();
+    Trial->GridWidth = Warehouse->GridWidth;
+    Trial->GridHeight = Warehouse->GridHeight;
+    Trial->ItemTable = Warehouse->ItemTable;
+    Trial->LoadContents(Warehouse->Contents());
+    for (const auto& Pair : Loot)
+    {
+        if (!Trial->GetDefinition(Pair.Key) || Pair.Value <= 0 ||
+            Pair.Value > Trial->GetItemMaxStack(Pair.Key) ||
+            Trial->AddItemAuto(Pair.Key, Pair.Value) == INDEX_NONE) return false;
+    }
+
+    Next->WarehouseItems = Trial->Contents();
+    Next->PendingRaidClaims.Remove(Claim);
+    if (Next->LatestRaidClaim == Claim)
+    {
+        Next->LatestRaidClaim.Reset();
+        Next->LatestRaidReconnect.Reset();
+    }
+    if (!Commit(Next)) return false;
+    Warehouse->LoadContents(Next->WarehouseItems);
+    return true;
+}
+
 bool URuinsQuests::SaveStorage()
 {
     auto* N=DuplicateObject(State.Get(),this);
@@ -80,6 +245,16 @@ bool URuinsQuests::SaveStorage()
 }
 bool URuinsQuests::TransferItem(UInventoryComponent* From,int32 UID,UInventoryComponent* To,bool Rotated,FIntPoint Cell,int32 Slot)
 {
+    if (UsesRemoteCamp())
+    {
+        const TArray<UInventoryComponent*> Bags = {Warehouse, CampPack, Safe};
+        const int32 FromIndex = Bags.IndexOfByKey(From), ToIndex = Bags.IndexOfByKey(To);
+        if (FromIndex == INDEX_NONE || ToIndex == INDEX_NONE) return false;
+        if (Slot != INDEX_NONE) Cell = FIntPoint::ZeroValue;
+        RequestRemoteCamp(FString::Printf(TEXT("move|%d|%d|%d|%d|%d|%d|%d|%d"),
+            RemoteCampRevision, FromIndex, ToIndex, UID, Rotated ? 1 : 0, Cell.X, Cell.Y, Slot));
+        return false;
+    }
     auto* Player=RunBag.IsValid()?Cast<ARuinsMapCharacter>(RunBag->GetOwner()):nullptr;
     auto Allowed=[this,Player](UInventoryComponent* C)
     {
@@ -100,6 +275,11 @@ bool URuinsQuests::TransferItem(UInventoryComponent* From,int32 UID,UInventoryCo
 }
 bool URuinsQuests::DepositAll()
 {
+    if (UsesRemoteCamp())
+    {
+        RequestRemoteCamp(FString::Printf(TEXT("deposit|%d"), RemoteCampRevision));
+        return false;
+    }
     if(!Hub())return false;
     const auto Before=CampPack->Contents(),Other=Warehouse->Contents();
     for(const auto& I:Before) if(I.Container==EContainerType::Grid) Warehouse->AutoTransfer(CampPack,I.UID);

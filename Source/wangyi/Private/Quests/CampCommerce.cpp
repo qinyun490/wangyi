@@ -62,16 +62,23 @@ FCampQuote URuinsQuests::QuoteCamp(const FCampOrder& Order) const
         const auto& Price=Catalog->Prices[Order.Index];
         if(Price.bSellOnly && Order.Action==ECampAction::Buy)return Fail(TEXT("仅回收"));
         Product=Price.Item;
-        if(Price.Buy<1 || Price.Sell<1 || !Warehouse->GetDefinition(Product)) return Fail(TEXT("商品配置无效"));
+        if((Order.Action==ECampAction::Buy && Price.Buy<1) || Price.Sell<1 || !Warehouse->GetDefinition(Product)) return Fail(TEXT("商品配置无效"));
         if(Order.Action==ECampAction::Sell)
         {
-            auto* Stack=Q.Items.FindByPredicate([&](const auto& I){return I.UID==Order.UID && I.ItemID==Product;});
-            if(!Stack || Stack->StackCount<Order.Quantity) return Fail(TEXT("选中堆叠的数量不足"));
+            int32 Remaining = Order.Quantity;
+            for (auto& Stack : Q.Items)
+            {
+                if (Stack.ItemID != Product || Stack.StackCount <= 0) continue;
+                const int32 Take = FMath::Min(Remaining, Stack.StackCount);
+                Stack.StackCount -= Take;
+                Q.Consumed.Add(Stack.UID, Take);
+                Remaining -= Take;
+                if (!Remaining) break;
+            }
+            if (Remaining) return Fail(FString::Printf(TEXT("仓库同类物品还差 %d 个"), Remaining));
             const int64 Balance=int64(Q.Credits)+int64(UnitSalePrice(Price.Sell))*Order.Quantity;
             if(Balance>MAX_int32) return Fail(TEXT("余额达到上限"));
             Q.Credits=Balance;
-            Stack->StackCount-=Order.Quantity;
-            Q.Consumed.Add(Order.UID,Order.Quantity);
             Output=0;
         }
         else
@@ -117,6 +124,12 @@ FCampQuote URuinsQuests::QuoteCamp(const FCampOrder& Order) const
 
 bool URuinsQuests::ConfirmCamp(const FCampOrder& Order,const FCampQuote& Displayed)
 {
+    if (UsesRemoteCamp())
+    {
+        RequestRemoteCamp(FString::Printf(TEXT("order|%d|%d|%d|%d|%d"), RemoteCampRevision,
+            int32(Order.Action), Order.Index, Order.UID, Order.Quantity));
+        return false;
+    }
     const FCampQuote Actual=QuoteCamp(Order);
     if(!Actual.Issue.IsEmpty()){Error=Actual.Issue;return false;}
     if(!Displayed.Issue.IsEmpty() || Actual.Credits!=Displayed.Credits || !SameItems(Actual.Items,Displayed.Items)
@@ -180,6 +193,11 @@ FString URuinsQuests::UpgradeRequirements(ECampFacility Facility) const
 
 bool URuinsQuests::UpgradeFacility(ECampFacility Facility)
 {
+    if (UsesRemoteCamp())
+    {
+        RequestRemoteCamp(FString::Printf(TEXT("upgrade|%d|%d"), RemoteCampRevision, int32(Facility)));
+        return false;
+    }
     if (!Hub() || !State || !Warehouse) { Error=TEXT("请返回营地"); return false; }
     const int32 Level=FacilityLevel(Facility);
     if (Level>=3) { Error=TEXT("设施已满级"); return false; }

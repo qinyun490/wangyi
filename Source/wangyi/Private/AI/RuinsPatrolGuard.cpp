@@ -2,12 +2,29 @@
 #include "Gameplay/RuinsBossBeam.h"
 #include "AI/RuinsPatrolPoint.h"
 #include "AIController.h"
+#include "BrainComponent.h"
+#include "NavigationSystem.h"
+#include "Engine/LevelStreaming.h"
+#include "GameFramework/PlayerController.h"
+#include "TimerManager.h"
+#include "GameFramework/PlayerStart.h"
+#include "Engine/World.h"
+
+namespace RuinsGrid
+{
+    static int32 Cell(double V){return FMath::FloorToInt(V/6000.0);}
+    static bool Near(const FVector& P,int32 X,int32 Y,bool Underground)
+    {
+        return (Underground ? P.Z < -300 : P.Z > -800)
+            && FMath::Abs(Cell(P.X)-X)<=1 && FMath::Abs(Cell(P.Y)-Y)<=1;
+    }
+}
 #include "Animation/AnimSequence.h"
 #include "BehaviorTree/BehaviorTree.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/Level.h"
 #include "GameFramework/CharacterMovementComponent.h"
-#include "Game/SurvivalGameMode.h"
+#include "Game/RuinsMapGameMode.h"
 #include "BehaviorTree/BlackboardComponent.h"
 #include "Gameplay/RuinsRitual.h"
 #include "Components/PointLightComponent.h"
@@ -97,7 +114,17 @@ int32 ARuinsPatrolGuard::Populate(ULevel* Level, TSubclassOf<ARuinsPatrolGuard> 
                 int32 Index = (Start+Attempt)%Points.Num();
                 FVector Location = Points[Index]->GetActorLocation();
                 // Never materialize a reinforcement on top of the player.
-                if (Player && FVector::DistSquared(Location,Player->GetActorLocation()) < FMath::Square(600.f)) continue;
+                bool NearPlayer=false,TooClose=false;
+                for(auto It=Level->GetWorld()->GetPlayerControllerIterator();It;++It)
+                {
+                    const auto* PC=It->Get();
+                    if(!PC || !PC->GetPawn())continue;
+                    const FVector P=PC->GetPawn()->GetActorLocation();
+                    TooClose|=FVector::DistSquared(Location,P)<FMath::Square(600.f);
+                    NearPlayer|=RuinsGrid::Near(P,RuinsGrid::Cell(Location.X),RuinsGrid::Cell(Location.Y),Location.Z < -500)
+                        && FVector::DistSquared2D(Location,P)<=FMath::Square(6000.f);
+                }
+                if(TooClose || !NearPlayer)continue;
                 if (!SpawnOnRoute(Level,GuardClass,Points,Index,SlotID,
                     (First->bAmbush || AmbushRoutes.Contains(RouteName)) && Slot==0, First->bElite || Slot>=BaseCount)) continue;
                 ++Spawned;
@@ -209,7 +236,7 @@ void ARuinsPatrolGuard::SenseEncounter(UBlackboardComponent& Board, float DeltaS
 {
     if (!bEncounterConfigured) ConfigureEncounter(bAmbush, bElite);
     const auto* Mode = GetWorld()->GetAuthGameMode<ASurvivalGameMode>();
-    auto* Player = Mode && Mode->IsRunning() ? Mode->GetRunPlayer() : nullptr;
+    auto* Player = Mode && Mode->IsRunning() ? Mode->FindRaidTarget(GetActorLocation()) : nullptr;
     const bool bActive = Health > 0 && IsValid(Player) && Player->Health > 0;
     bool bReturning = bActive && Board.GetValueAsBool(TEXT("ReturnRequired"));
     const bool bTracking = Player && Board.GetValueAsObject(TEXT("CombatTarget")) == Player;
@@ -290,7 +317,7 @@ bool ARuinsPatrolGuard::TryBeginStrike(ACombatCharacter* Player)
 {
     auto* Mode = GetWorld()->GetAuthGameMode<ASurvivalGameMode>();
     if (!Mode || !Mode->IsRunning() || Health <= 0 || EncounterState == ERuinsGuardState::Attacking ||
-        GetWorld()->GetTimeSeconds() < NextStrikeTime || Player != Mode->GetRunPlayer() || !CanSeeTarget(Player, GetStrikeRange()))
+        GetWorld()->GetTimeSeconds() < NextStrikeTime || !Mode->IsActiveRaidPlayer(Player) || !CanSeeTarget(Player, GetStrikeRange()))
         return false;
     BeginStrike(Player);
     return true;
@@ -300,7 +327,7 @@ bool ARuinsPatrolGuard::TickStrike(ACombatCharacter* Player, float DeltaSeconds)
 {
     auto* Mode = GetWorld()->GetAuthGameMode<ASurvivalGameMode>();
     if (EncounterState != ERuinsGuardState::Attacking || Health <= 0 || !IsValid(Player) || Player->Health <= 0 ||
-        !Mode || !Mode->IsRunning() || Player != Mode->GetRunPlayer()) return true;
+        !Mode || !Mode->IsRunning() || !Mode->IsActiveRaidPlayer(Player)) return true;
     AttackTime += DeltaSeconds;
     while (NextImpact < ImpactTimes.Num() && AttackTime >= ImpactTimes[NextImpact] && Mode->IsRunning() && Player->Health > 0)
     {
@@ -446,3 +473,183 @@ void ARuinsPatrolGuard::EndPlay(const EEndPlayReason::Type Reason)
     ClearBeam();
     Super::EndPlay(Reason);
 }
+
+
+void URuinsEncounterState::OnWorldBeginPlay(UWorld& World)
+{
+    Super::OnWorldBeginPlay(World);
+    if(!World.GetMapName().EndsWith(TEXT("L_遗迹总图")) && !World.GetAuthGameMode<ARuinsMapGameMode>())return;
+    UpdateGrid();
+    World.GetTimerManager().SetTimer(GridTimer,this,&URuinsEncounterState::UpdateGrid,.25f,true);
+}
+
+void URuinsEncounterState::UpdateGrid()
+{
+    UWorld* W=GetWorld();
+    const double Now=W->GetTimeSeconds();
+    TArray<FVector> Local, All;
+    TSet<TWeakObjectPtr<AActor>> WantedNav;
+    for(auto It=W->GetPlayerControllerIterator();It;++It)
+    {
+        auto* PC=It->Get();
+        if(!PC || !PC->GetPawn())continue;
+        const FVector P=PC->GetPawn()->GetActorLocation();
+        All.Add(P);
+        WantedNav.Add(TWeakObjectPtr<AActor>(PC->GetPawn()));
+        if(PC->IsLocalController())Local.Add(P);
+    }
+    const bool Authority=W->GetNetMode()!=NM_Client;
+    struct FCell
+    {
+        const TCHAR* Name;
+        int32 Floor, X, Y;
+    };
+    static const FCell Cells[]={
+#include "RuinsCells.inl"
+    };
+    struct FRequest
+    {
+        ULevelStreaming* Stream;
+        int32 Priority;
+    };
+    TArray<FRequest> Queue;
+    TArray<FVector> Sources=Authority?All:Local;
+    const bool bNetworked=W->GetNetMode()!=NM_Standalone;
+    TArray<FVector> Ahead;
+    for(auto It=W->GetPlayerControllerIterator();It;++It)
+    {
+        auto* PC=It->Get();
+        if(!PC || (!Authority && !PC->IsLocalController()) || !PC->GetPawn())continue;
+        auto* Pawn=PC->GetPawn();
+        const FVector Position=Pawn->GetActorLocation();
+        const FVector Direction=Pawn->GetVelocity().GetClampedToMaxSize(1500.f);
+        Ahead.Add(Position+Direction*3.f);
+    }
+    if(Sources.IsEmpty())
+        for(TActorIterator<APlayerStart> It(W);It;++It)Sources.Add(It->GetActorLocation());
+
+    TSet<TWeakObjectPtr<UCharacterMovementComponent>> Waiting;
+    int32 Pending=0;
+    int32 UnloadBudget=2;
+    for(ULevelStreaming* Stream:W->GetStreamingLevels())
+    {
+        if(!Stream)continue;
+        const FString Package=Stream->GetWorldAssetPackageName();
+        const FCell* Cell=nullptr;
+        for(const FCell& Candidate:Cells)
+            if(Package.EndsWith(Candidate.Name)){Cell=&Candidate;break;}
+        if(!Cell)continue;
+        auto Covers=[Cell](const FVector& P)
+        {
+            if((P.Z < -500) != (Cell->Floor != 0))return false;
+            const int32 X=RuinsGrid::Cell(P.X),Y=RuinsGrid::Cell(P.Y);
+            return X==Cell->X && Y==Cell->Y;
+        };
+        int32 Priority=4;
+        for(const FVector& P:Sources)
+        {
+            if(Covers(P))Priority=0;
+            else if(RuinsGrid::Near(P,Cell->X,Cell->Y,Cell->Floor!=0))
+                Priority=FMath::Min(Priority,2);
+        }
+        if(Ahead.ContainsByPredicate(Covers))Priority=FMath::Min(Priority,1);
+        // 联机服按玩家位置加载，已请求过的几何留到对局结束，
+        // 保护脱离玩家视野的怪物、掉落物及其脚下碰撞。
+        if(Authority && (!bNetworked || Stream->ShouldBeLoaded()))
+            Priority=FMath::Min(Priority,3);
+        const FName Key=Stream->GetWorldAssetPackageFName();
+        if(Priority<4)
+        {
+            LastNear.Add(Key,Now);
+            if(!Stream->ShouldBeLoaded())Queue.Add(FRequest{Stream,Priority});
+            else
+            {
+                Stream->SetShouldBeVisible(true);
+                if(!Stream->IsLevelVisible())++Pending;
+            }
+            if(Priority<=2 && !Stream->IsLevelVisible())
+            {
+                for(auto It=W->GetPlayerControllerIterator();It;++It)
+                {
+                    auto* PC=It->Get();
+                    auto* Character=PC?Cast<ACharacter>(PC->GetPawn()):nullptr;
+                    if(!Character || (!Authority && !PC->IsLocalController()))continue;
+                    const FVector Location=Character->GetActorLocation();
+                    // 只拦住即将踏入未就绪格子的角色，远处的预取继续异步进行。
+                    const FVector Step=Character->GetVelocity().GetClampedToMaxSize(1500.f)*.35f;
+                    if(!Covers(Location) && !Covers(Location+Step))continue;
+                    auto* Move=Character->GetCharacterMovement();
+                    if(Move && (Move->IsComponentTickEnabled() || GridHolds.Contains(Move)))
+                    {
+                        Move->SetComponentTickEnabled(false);
+                        Waiting.Add(Move);
+                    }
+                }
+            }
+        }
+        else if(Stream->ShouldBeLoaded() && Now-LastNear.FindRef(Key)>10 && UnloadBudget>0)
+        {
+            Stream->SetShouldBeVisible(false);
+            Stream->SetShouldBeLoaded(false);
+            --UnloadBudget;
+        }
+    }
+    for(auto WeakMove:GridHolds)
+        if(WeakMove.IsValid() && !Waiting.Contains(WeakMove))WeakMove->SetComponentTickEnabled(true);
+    GridHolds=MoveTemp(Waiting);
+    Queue.Sort([](const FRequest& A,const FRequest& B){return A.Priority<B.Priority;});
+    int32 Budget=2;
+    for(const FRequest& Request:Queue)
+    {
+        if(Budget<=0 || (Pending>=4 && Request.Priority!=0))break;
+        Request.Stream->SetShouldBeLoaded(true);
+        Request.Stream->SetShouldBeVisible(true);
+        ++Pending;
+        --Budget;
+    }
+    if(!Authority)return;
+    for(TActorIterator<ARuinsPatrolGuard> It(W);It;++It)
+    {
+        auto* G=*It;
+        auto* AI=Cast<AAIController>(G->GetController());
+        auto* Brain=AI?AI->GetBrainComponent():nullptr;
+        if(!Brain || G->EncounterState==ERuinsGuardState::Stopped)continue;
+        const FVector A=G->GetActorLocation();
+        const bool Active=(G->EncounterState!=ERuinsGuardState::Patrol && G->EncounterState!=ERuinsGuardState::Dormant)
+            || All.ContainsByPredicate([&](const FVector& P){
+                return RuinsGrid::Near(P,RuinsGrid::Cell(A.X),RuinsGrid::Cell(A.Y),A.Z < -500)
+                    && FVector::DistSquared2D(P,A)<=FMath::Square(G->bGridPaused?5000.:6000.);
+            });
+        if(Active)G->GridLastActive=Now;
+        if(G->EncounterState==ERuinsGuardState::Chasing || G->EncounterState==ERuinsGuardState::Returning || G->EncounterState==ERuinsGuardState::Attacking)
+            WantedNav.Add(TWeakObjectPtr<AActor>(G));
+        if(Active && G->bGridPaused)
+        {
+            G->bGridPaused=false;
+            Brain->ResumeLogic(TEXT("返回玩家活动网格"));
+        }
+        else if(!Active && !G->bGridPaused && Now-G->GridLastActive>5 && Brain->IsRunning() && !Brain->IsPaused())
+        {
+            G->bGridPaused=true;
+            Brain->PauseLogic(TEXT("远离所有玩家"));
+        }
+    }
+    if(auto* Nav=FNavigationSystem::GetCurrent<UNavigationSystemV1>(W))
+    {
+        for(const auto& Old:GridInvokers)
+            if(Old.IsValid() && !WantedNav.Contains(Old))Nav->UnregisterNavigationInvoker(Old.Get());
+        for(const auto& Source:WantedNav)
+        {
+            if(!Source.IsValid() || GridInvokers.Contains(Source))continue;
+            const bool Monster=Source->IsA<ARuinsPatrolGuard>();
+            Nav->RegisterNavigationInvoker(Source.Get(),Monster?3500.f:8000.f,Monster?4500.f:9500.f);
+        }
+        GridInvokers=MoveTemp(WantedNav);
+    }
+}
+
+
+
+
+
+

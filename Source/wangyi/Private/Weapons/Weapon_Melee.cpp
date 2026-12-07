@@ -14,7 +14,13 @@ void AWeapon_Melee::Fire(FVector StartLocation, FVector AimDirection)
 	// 近战没有弹药/换弹,只用冷却限制挥砍速度(RateOfFire = 每秒挥砍次数)
 	if (FireCooldownTimer < 1.0f / WeaponData->RateOfFire) return;
 
-	FireCooldownTimer = 0.0f;
+    TraceSwing(StartLocation,AimDirection);
+}
+
+void AWeapon_Melee::TraceSwing(FVector StartLocation, FVector AimDirection)
+{
+    if (!WeaponData) return;
+    FireCooldownTimer = 0.f;
 
 	const FVector Start = StartLocation;
 	const FVector End = Start + AimDirection.GetSafeNormal() * WeaponData->MaxRange;

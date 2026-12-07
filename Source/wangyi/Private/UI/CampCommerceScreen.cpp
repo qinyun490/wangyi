@@ -1,4 +1,6 @@
 #include "UI/CampCommerceScreen.h"
+#include "RuinsItemTooltip.h"
+#include "Widgets/SToolTip.h"
 #include "Quests/RuinsQuests.h"
 #include "Inventory/InventoryComponent.h"
 #include "Components/Button.h"
@@ -63,7 +65,13 @@ void UCampCommerceScreen::NativeOnInitialized()
 }
 void UCampCommerceScreen::Open(URuinsQuests* InProfile,ECampAction Action,FSimpleDelegate Return)
 {
-    Profile=InProfile;ReturnAction=Return;ChangeMode(Action);
+    Profile=InProfile;
+    Profile->OnRemoteCampChanged.AddWeakLambda(this, [this]
+    {
+        if (!IsInViewport()) return;
+        NoticeText->SetText(FText::FromString(Profile->Error));
+        ChangeMode(Order.Action);
+    });ReturnAction=Return;ChangeMode(Action);
 }
 FString UCampCommerceScreen::NameFor(FName ID)const
 {
@@ -87,6 +95,9 @@ void UCampCommerceScreen::ChangeMode(ECampAction Action)
                               :FString::Printf(TEXT("%s   %d 币"),*NameFor(Settings->Prices[I].Item),Settings->Prices[I].Buy);
             const auto* Item=Profile->Warehouse->GetDefinition(Craft?Settings->Recipes[I].Product:Settings->Prices[I].Item);
             Entry->Display(Label,Item?Item->Icon:nullptr);
+            if (Item)
+                Entry->TakeWidget()->SetToolTip(ItemToolTip(Item->DisplayName.ToString(), Item,
+                    Craft ? Settings->Recipes[I].Yield : 1, FIntPoint(Item->SizeX, Item->SizeY)));
             Entry->CatalogIndex=I;
             Entry->SelectAction=FSimpleDelegate::CreateUObject(this,&UCampCommerceScreen::Select,I,int32(INDEX_NONE));
             CatalogList->AddChildToVerticalBox(Entry);
@@ -94,21 +105,28 @@ void UCampCommerceScreen::ChangeMode(ECampAction Action)
 
     }
     else {
-        for(const auto& Stack:Profile->Warehouse->GetGridItems()){
-            int32 I=Settings->Prices.IndexOfByPredicate([&](const FCampPrice& P){return P.Item==Stack.ItemID;});
-            if(I==INDEX_NONE)continue;
+        TMap<FName, int64> Totals;
+        for (const auto& Stack : Profile->Warehouse->GetGridItems())
+            Totals.FindOrAdd(Stack.ItemID) += Stack.StackCount;
+        for (int32 I = 0; I < Settings->Prices.Num(); ++I) {
+            const auto& Price = Settings->Prices[I];
+            const int64 Count = Totals.FindRef(Price.Item);
+            if (Count <= 0 || Price.Sell <= 0 ||
+                Settings->Prices.IndexOfByPredicate([&](const FCampPrice& P){ return P.Item == Price.Item; }) != I) continue;
             auto* Entry=CreateWidget<UCampCommerceEntry>(this,ListEntryClass);
             if(!Entry)continue;
-            const auto* Item=Profile->Warehouse->GetDefinition(Stack.ItemID);
-            Entry->Display(FString::Printf(TEXT("%s ×%d · %d 币/个"),*NameFor(Stack.ItemID),Stack.StackCount,Profile->UnitSalePrice(Settings->Prices[I].Sell)),Item?Item->Icon:nullptr);
-            Entry->SelectAction=FSimpleDelegate::CreateUObject(this,&UCampCommerceScreen::Select,I,Stack.UID);
+            const auto* Item=Profile->Warehouse->GetDefinition(Price.Item);
+            Entry->Display(FString::Printf(TEXT("%s ×%lld · %d 币/个"),*NameFor(Price.Item),Count,Profile->UnitSalePrice(Price.Sell)),Item?Item->Icon:nullptr);
+            if (Item)
+                Entry->TakeWidget()->SetToolTip(ItemToolTip(Item->DisplayName.ToString(), Item,
+                    static_cast<int32>(FMath::Min<int64>(Count, MAX_int32)), FIntPoint(Item->SizeX, Item->SizeY)));
+            Entry->SelectAction=FSimpleDelegate::CreateUObject(this,&UCampCommerceScreen::Select,I,int32(INDEX_NONE));
             Entry->CatalogIndex=I;
-            Entry->StackUID=Stack.UID;
             CatalogList->AddChildToVerticalBox(Entry);
         }
     }
     if(auto* Heading=Cast<UTextBlock>(GetWidgetFromName(TEXT("CatalogHeading"))))
-        Heading->SetText(FText::FromString(Craft?TEXT("配方"):Action==ECampAction::Sell?TEXT("可出售的堆叠"):TEXT("可购买商品")));
+        Heading->SetText(FText::FromString(Craft?TEXT("配方"):Action==ECampAction::Sell?TEXT("可出售物品"):TEXT("可购买商品")));
     if(ModeText)ModeText->SetText(FText::FromString(Action==ECampAction::Sell?TEXT("切换到购买"):TEXT("切换到出售")));
     ConfirmText->SetText(FText::FromString(Craft?TEXT("确认合成"):After?TEXT("确认购买"):TEXT("确认出售")));
     NoticeText->SetText(FText::GetEmpty());
@@ -170,7 +188,8 @@ void UCampCommerceScreen::UpdateQuote()
         CurrentItem=P.Item;
         const int32 Unit=Sell?Profile->UnitSalePrice(P.Sell):P.Buy;
         Detail=FString::Printf(TEXT("%s  ×%d\n%s  %lld 委托币"),*NameFor(P.Item),Order.Quantity,Sell?TEXT("回收所得"):TEXT("合计支出"),int64(Unit)*Order.Quantity);
-    }else if(Order.Action==ECampAction::Sell)Detail=TEXT("请在仓库现状中点选要出售的物品。");
+    }else if(Order.Action==ECampAction::Sell)Detail=TEXT("请选择要出售的物品种类。");
+    DetailText->SetAutoWrapText(true);
     DetailText->SetText(FText::FromString(Detail));
     if(DetailIcon)
     {
@@ -225,14 +244,14 @@ void UCampCommerceScreen::PaintGrid(bool Preview)
         int32 Delta=Quote.Issue.IsEmpty()?(Preview?Quote.Added.FindRef(I.UID):-Quote.Consumed.FindRef(I.UID)):0;
         FString Label=FString::Printf(TEXT("%s ×%d"),*NameFor(I.ItemID),I.StackCount);
         if(Delta)Label+=FString::Printf(TEXT(" (%+d)"),Delta);
-        Entry->SetToolTipText(FText::FromString(Label));
         const auto* Item=Bag->GetDefinition(I.ItemID);
         const FString Count=Delta?FString::Printf(TEXT("%d (%+d)"),I.StackCount,Delta):FString::FromInt(I.StackCount);
         Entry->Display(Item && Item->Icon && Entry->EntryIcon?Count:Label,Item?Item->Icon:nullptr,Delta);
+        Entry->TakeWidget()->SetToolTip(ItemToolTip(NameFor(I.ItemID), Item, I.StackCount, FIntPoint(W,H)));
         if(Order.Action==ECampAction::Sell && !Preview){
             int32 Index=Prices.IndexOfByPredicate([&](const auto& P){return P.Item==I.ItemID;});
-            Entry->SelectAction=FSimpleDelegate::CreateUObject(this,&UCampCommerceScreen::Select,Index,I.UID);
-            Entry->MarkSelected(I.UID==Order.UID);
+            Entry->SelectAction=FSimpleDelegate::CreateUObject(this,&UCampCommerceScreen::Select,Index,int32(INDEX_NONE));
+            Entry->MarkSelected(Index != INDEX_NONE && Index == Order.Index);
         }
         ItemWidgets.Add(Footprint);
     }

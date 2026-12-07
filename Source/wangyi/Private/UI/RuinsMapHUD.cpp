@@ -1,4 +1,5 @@
 #include "UI/RuinsMapHUD.h"
+#include "Abilities/RuinsAttributes.h"
 #include "CanvasItem.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Characters/RuinsMapCharacter.h"
@@ -11,7 +12,7 @@
 #include "Engine/GameInstance.h"
 #include "Engine/Texture2D.h"
 #include "EngineUtils.h"
-#include "Game/SurvivalGameMode.h"
+#include "Game/RuinsMapGameMode.h"
 #include "GameFramework/PlayerController.h"
 #include "Gameplay/ExtractionActors.h"
 #include "Inventory/InventoryComponent.h"
@@ -198,22 +199,31 @@ void ARuinsMapHUD::DrawHUD()
     if (!Canvas || !PlayerOwner || !GEngine) return;
     const auto* Mode=GetWorld()->GetAuthGameMode<ASurvivalGameMode>();
     auto* Player=Cast<ARuinsMapCharacter>(PlayerOwner->GetPawn());
-    if (!Mode) return;
+    if (!Mode && !Player) return;
     const float S=FMath::Min(Canvas->SizeX/1280.f,Canvas->SizeY/720.f);
     if (S<=0) return;
     const float W=Canvas->SizeX/S, H=Canvas->SizeY/S, Mid=W*.5f;
     const FSurveyDisplay D{*this,*Canvas,S,GEngine->GetSmallFont()};
 
-    if (!Mode->IsRunning() && Mode->Result!=EExtractionResult::Waiting)
+    const bool bNetworkRaid = Player && Player->HasNetworkRaidStatus();
+    const auto RaidOutcome = bNetworkRaid ? static_cast<EExtractionResult>(Player->GetNetworkRaidOutcome())
+        : Mode ? Mode->Result : EExtractionResult::Waiting;
+    if (RaidOutcome != EExtractionResult::Playing && RaidOutcome != EExtractionResult::Waiting)
     {
-        const bool Success=Mode->Result==EExtractionResult::Extracted;
-        const TCHAR* Outcome=Success?TEXT("撤离成功"):Mode->Result==EExtractionResult::Dead?TEXT("探索者阵亡"):TEXT("探索超时");
+        const bool Success=RaidOutcome==EExtractionResult::Extracted;
+        const TCHAR* Outcome=RaidOutcome==EExtractionResult::Settling?TEXT("正在保存探索结果"):Success?TEXT("撤离成功"):RaidOutcome==EExtractionResult::Dead?TEXT("探索者阵亡"):TEXT("探索超时");
         const auto Accent=Success?HudJade:HudEmber;
         D.Fill(0,0,W,H,FLinearColor(.007,.012,.015,.63));
         const float X=Mid-218, Y=H*.5f-96;
         D.Panel(X,Y,436,192,Accent);
         D.Text(TEXT("本次探索"),Mid,Y+10,11,HudBrass,true,true);
         D.Text(Outcome,Mid,Y+29,26,Accent,true,true);
+        if (bNetworkRaid)
+        {
+            if (RaidOutcome == EExtractionResult::Settling) return;
+            D.Text(TEXT("R   返回营地"),Mid,Y+103,13,HudIvory,true,true);
+            return;
+        }
         D.Line(X+25,Y+83,X+411,Y+83,HudEdge);
         const TCHAR* Labels[]={TEXT("得分"),TEXT("金币"),TEXT("撤出价值")};
         const int32 Values[]={Mode->Score,Mode->Gold,Mode->ExtractedValue};
@@ -228,14 +238,41 @@ void ARuinsMapHUD::DrawHUD()
     }
     if (!Player || Player->bInventoryOpen || Player->IsTacticalMapOpen()) return;
 
-    const bool IsLate=Mode->Remaining<=60.f;
-    D.Panel(22,22,208,72,IsLate?HudEmber:HudBrass);
-    if (SunSeal) DrawTexture(SunSeal,32*S,32*S,50*S,50*S,0,0,1,1);
-    D.Line(92,35,92,81,HudEdge);
-    D.Text(TEXT("探索倒计时"),105,27,10,IsLate?HudEmber:HudBrass,true);
-    D.Text(ClockTime(Mode->Remaining),103,44,23,IsLate?HudEmber:HudIvory,true);
-    const float Yaw=PlayerOwner->PlayerCameraManager?PlayerOwner->PlayerCameraManager->GetCameraRotation().Yaw:PlayerOwner->GetControlRotation().Yaw;
-    DrawCompass(D, Mid, Yaw);
+    if (Player->ShowsRangedReticle())
+    {
+        const float Y = H * .5f;
+        const FLinearColor Shadow(.015f,.025f,.022f,.88f);
+        for (float Sign : {-1.f, 1.f})
+        {
+            D.Line(Mid+Sign*5,Y,Mid+Sign*11,Y,Shadow,3.f);
+            D.Line(Mid,Y+Sign*5,Mid,Y+Sign*11,Shadow,3.f);
+            D.Line(Mid+Sign*5,Y,Mid+Sign*11,Y,HudBrass);
+            D.Line(Mid,Y+Sign*5,Mid,Y+Sign*11,HudBrass);
+        }
+        D.Fill(Mid-1,Y-1,2,2,HudIvory);
+    }
+
+    float AppliedDamage = 0.f;
+    const float HitLife = Player->GetHitFeedback(AppliedDamage);
+    if (HitLife > 0.f)
+    {
+        const float Y = H * .5f;
+        const float Fade = FMath::Min(1.f, HitLife * 3.f);
+        FLinearColor Ink = HudIvory;
+        Ink.A = Fade;
+        const FLinearColor Outline(.02f, .026f, .024f, Fade);
+        for (const float XSign : {-1.f, 1.f})
+        {
+            for (const float YSign : {-1.f, 1.f})
+            {
+                D.Line(Mid+XSign*8, Y+YSign*8, Mid+XSign*14, Y+YSign*14, Outline, 4.f);
+                D.Line(Mid+XSign*8, Y+YSign*8, Mid+XSign*14, Y+YSign*14, Ink, 2.f);
+            }
+        }
+        const FString Label = AppliedDamage < 1.f ? TEXT("命中") :
+            FString::Printf(TEXT("命中  %d"), FMath::RoundToInt(AppliedDamage));
+        D.Text(Label, Mid, Y-42.f-(1.f-HitLife)*8.f, 13, Ink, true, true);
+    }
 
     const float Now=GetWorld()->GetTimeSeconds();
     const float Health=FMath::Clamp(Player->Health/FMath::Max(1.f,Player->MaxHealth),0.f,1.f);
@@ -249,6 +286,36 @@ void ARuinsMapHUD::DrawHUD()
     TrailingHealth=FMath::Max(Health,TrailingHealth);
     LastHealthFraction=Health;
     DrawVitals(D,22,H-118,*Player,Health,TrailingHealth);
+
+    if (bNetworkRaid || !Mode)
+    {
+        const float Remaining = bNetworkRaid ? Player->GetNetworkRaidSeconds() : 0.f;
+        D.Panel(22,22,208,72,HudBrass);
+        D.Text(bNetworkRaid ? TEXT("探索倒计时") : TEXT("等待队友"),37,28,12,HudBrass,true);
+        if (bNetworkRaid)
+        {
+            D.Text(ClockTime(Remaining),37,48,21,HudIvory,true);
+            if (Player->GetNetworkExtraction() > 0.f)
+            {
+                D.Text(TEXT("正在撤离"),Mid,H*.71f,14,HudJade,true,true);
+                D.Fill(Mid-90,H*.75f,180*Player->GetNetworkExtraction(),4,HudJade);
+            }
+            else if (Player->IsNetworkExitAvailable())
+                D.Text(TEXT("撤离点已开放"),Mid,H*.71f,13,HudJade,true,true);
+            D.Text(Player->InteractionPrompt,Mid,H*.83f,13,HudIvory,true,true);
+            D.Text(Player->Notice,Mid,H*.79f,12,HudJade,true,true);
+        }
+        return;
+    }
+
+    const bool IsLate=Mode->Remaining<=60.f;
+    D.Panel(22,22,208,72,IsLate?HudEmber:HudBrass);
+    if (SunSeal) DrawTexture(SunSeal,32*S,32*S,50*S,50*S,0,0,1,1);
+    D.Line(92,35,92,81,HudEdge);
+    D.Text(TEXT("探索倒计时"),105,27,10,IsLate?HudEmber:HudBrass,true);
+    D.Text(ClockTime(Mode->Remaining),103,44,23,IsLate?HudEmber:HudIvory,true);
+    const float Yaw=PlayerOwner->PlayerCameraManager?PlayerOwner->PlayerCameraManager->GetCameraRotation().Yaw:PlayerOwner->GetControlRotation().Yaw;
+    DrawCompass(D, Mid, Yaw);
 
     const float X=W-260, Y=H-118;
     const FLinearColor ExitColor=Mode->bExitOpen?HudJade:HudBrass;

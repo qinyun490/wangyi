@@ -1,4 +1,6 @@
 #include "Quests/RuinsQuests.h"
+#include "Quests/CampResident.h"
+#include "GameFramework/PlayerController.h"
 #include "Inventory/InventoryComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Engine/World.h"
@@ -80,19 +82,25 @@ void URuinsQuests::Initialize(FSubsystemCollectionBase& Collection)
 }
 bool URuinsQuests::Commit(URuinsQuestSave* Next)
 {
- if (!bWritable || !UGameplayStatics::SaveGameToSlot(Next,ProfileSlot,0)) {Error=TEXT("存档失败，请检查存储空间后重试");return false;}
+ if (!bWritable || (!bServerCampTransaction && !UGameplayStatics::SaveGameToSlot(Next,ProfileSlot,0))) {Error=TEXT("存档失败，请检查存储空间后重试");return false;}
  State=Next;Error.Reset();return true;
 }
 const FRuinsQuest* URuinsQuests::Active() const {return List ? List->Find(State->Active) : nullptr;}
-bool URuinsQuests::Hub() const {return GetWorld() && GetWorld()->GetAuthGameMode<AQuestHubMode>();}
+bool URuinsQuests::Hub() const {if (bServerCampTransaction) return true;
+ const auto* World = GetWorld();
+ const auto* PC = World ? World->GetFirstPlayerController() : nullptr;
+ return World && (World->GetAuthGameMode<AQuestHubMode>() ||
+    (World->GetNetMode() == NM_Client && PC && PC->GetPawn<ACampResident>()));}
 bool URuinsQuests::Accept(FName ID)
 {
+ if (UsesRemoteCamp()) { RequestRemoteCamp(FString::Printf(TEXT("accept|%d|%s"), RemoteCampRevision, *ID.ToString())); return false; }
  const auto* Q=List ? List->Find(ID):nullptr;
  if (!Hub() || !State->Active.IsNone() || !Q || State->Completed.Contains(ID) || !Q->Unlocked(State->Completed)) return false;
  auto* N=DuplicateObject(State.Get(),this); N->Active=ID;N->Progress=0;return Commit(N);
 }
 bool URuinsQuests::Abandon()
 {
+ if (UsesRemoteCamp()) { RequestRemoteCamp(FString::Printf(TEXT("abandon|%d"), RemoteCampRevision)); return false; }
  if (!Hub() || State->Active.IsNone()) return false;
  auto* N=DuplicateObject(State.Get(),this);N->Active=NAME_None;N->Progress=0;return Commit(N);
 }
@@ -105,6 +113,7 @@ int32 URuinsQuests::Score(const FRuinsQuest& Q) const
 }
 bool URuinsQuests::Claim()
 {
+ if (UsesRemoteCamp()) { RequestRemoteCamp(FString::Printf(TEXT("deliver|%d"), RemoteCampRevision)); return false; }
  const auto* Q=Active();if (!Hub() || !Q || State->Completed.Contains(Q->ID) || Score(*Q)<Q->Count) return false;
  auto* N=DuplicateObject(State.Get(),this);
  if (Q->Goal==EQuestGoal::Deliver) {

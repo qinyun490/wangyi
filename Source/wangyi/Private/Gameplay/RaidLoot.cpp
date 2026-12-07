@@ -1,4 +1,5 @@
 #include "Gameplay/RaidLoot.h"
+#include "Net/UnrealNetwork.h"
 #include "Inventory/InventoryComponent.h"
 #include "Quests/RuinsQuests.h"
 #include "Engine/GameInstance.h"
@@ -44,6 +45,7 @@ void FRaidLootPool::Roll(UInventoryComponent* Grid,FRandomStream& Random,bool Si
 }
 ARaidGroundLoot::ARaidGroundLoot()
 {
+    bReplicates = true;
     Visual=CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PickupMesh"));RootComponent=Visual;
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Mesh(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
     if(Mesh.Succeeded())Visual->SetStaticMesh(Mesh.Object);
@@ -54,6 +56,7 @@ void ARaidGroundLoot::BeginPlay()
 {
     Super::BeginPlay();
     if(auto* GI=GetGameInstance())if(auto* Q=GI->GetSubsystem<URuinsQuests>();Q && Q->Warehouse)Items->ItemTable=Q->Warehouse->ItemTable;
+    if (!HasAuthority()) return;
     if(PointID.IsEmpty())PointID=GetPathName();
     auto* State=GetWorld()->GetSubsystem<URaidLootState>();
     auto& Record=State->Records.FindOrAdd(PointID);
@@ -67,9 +70,32 @@ void ARaidGroundLoot::BeginPlay()
 }
 void ARaidGroundLoot::Sync()
 {
-    const auto Contents=Items->GetGridItems();
-    GetWorld()->GetSubsystem<URaidLootState>()->Records.FindOrAdd(PointID).Items=Contents;
-    if(Contents.IsEmpty()){Destroy();return;}
+    if (!HasAuthority()) return;
+    GroundItems = Items->GetGridItems();
+    GetWorld()->GetSubsystem<URaidLootState>()->Records.FindOrAdd(PointID).Items=GroundItems;
+    if(GroundItems.IsEmpty()){Destroy();return;}
+    UpdateVisual(GroundItems);
+    ForceNetUpdate();
+}
+
+void ARaidGroundLoot::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(ARaidGroundLoot, GroundItems);
+}
+
+void ARaidGroundLoot::OnRep_GroundItems()
+{
+    if (!Items->ItemTable)
+        Items->ItemTable = GetDefault<URaidLootSettings>()->ItemDefinitions.LoadSynchronous();
+    Items->LoadContents(GroundItems);
+    UpdateVisual(GroundItems);
+}
+
+void ARaidGroundLoot::UpdateVisual(const TArray<FInventoryItem>& Contents)
+{
+    Visual->SetVisibility(!Contents.IsEmpty());
+    if (Contents.IsEmpty()) return;
     const FName ID=Contents[0].ItemID;
     if(auto D=Items->GetDefinition(ID);D && !D->GroundMesh.IsNull())
         if(auto Mesh=D->GroundMesh.LoadSynchronous()){Visual->SetStaticMesh(Mesh);Visual->SetWorldScale3D(FVector::OneVector);return;}

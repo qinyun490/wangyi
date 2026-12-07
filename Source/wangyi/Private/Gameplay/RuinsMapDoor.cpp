@@ -1,6 +1,6 @@
 #include "Gameplay/RuinsMapDoor.h"
 #include "Characters/RuinsMapCharacter.h"
-#include "Game/SurvivalGameMode.h"
+#include "Game/RuinsMapGameMode.h"
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"

@@ -183,7 +183,7 @@ FString ARuinsCoreAltar::Prompt()const
 void ARuinsCoreAltar::Offer(ARuinsMapCharacter* Player)
 {
     auto* Mode=GetWorld()->GetAuthGameMode<ARuinsMapGameMode>();
-    if(!Player || !Mode || !Mode->IsRunning() || Player!=Mode->GetRunPlayer() || Player->Health<=0 ||
+    if(!Player || !Mode || !Mode->IsRunning() || !Mode->IsActiveRaidPlayer(Player) || Player->Health<=0 ||
        GetDistanceTo(Player)>220 || Mode->IsAltarLit(bDungeon))return;
     const FName Core=bDungeon?TEXT("B02VaultCore"):TEXT("B01SolarCore");
     auto* Bag=Player->FindComponentByClass<UInventoryComponent>();
@@ -193,7 +193,7 @@ void ARuinsCoreAltar::Offer(ARuinsMapCharacter* Player)
 bool ARuinsCoreAltar::OfferDropped(ARuinsMapCharacter* Player,ARaidGroundLoot* Ground)
 {
     auto* Mode=GetWorld()->GetAuthGameMode<ARuinsMapGameMode>();
-    if(!Player || !Ground || !Mode || !Mode->IsRunning() || Player!=Mode->GetRunPlayer()
+    if(!Player || !Ground || !Mode || !Mode->IsRunning() || !Mode->IsActiveRaidPlayer(Player)
         || Player->Health<=0 || Mode->IsAltarLit(bDungeon) || GetDistanceTo(Ground)>180 || GetDistanceTo(Player)>220)return false;
     FCollisionQueryParams Query(SCENE_QUERY_STAT(CoreOffering),false,Player);
     Query.AddIgnoredActor(Ground);

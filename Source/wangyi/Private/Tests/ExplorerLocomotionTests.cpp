@@ -10,6 +10,59 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/SkeletalMesh.h"
+#include "Components/InputComponent.h"
+#include "Inventory/InventoryComponent.h"
+#include "Gameplay/RaidLoot.h"
+#include "Engine/DataTable.h"
+
+static void CheckWeaponAttacks(FAutomationTestBase& Test, ACharacter& Pawn, UActorComponent& Motion)
+{
+    auto* Bag = Pawn.FindComponentByClass<UInventoryComponent>();
+    if (!Test.TestNotNull(TEXT("Equipment inventory"), Bag) || !Test.TestNotNull(TEXT("Attack input"), Pawn.InputComponent.Get())) return;
+    auto Original = Bag->Contents();
+    // Loading the ruins directly in PIE skips the camp departure that sets the raid item table.
+    auto OriginalTable = Bag->ItemTable;
+    Bag->ItemTable = GetDefault<URaidLootSettings>()->ItemDefinitions.LoadSynchronous();
+    Bag->LoadContents({});
+    auto Fire = [&]()
+    {
+        for (const auto& Binding : Pawn.InputComponent->KeyBindings)
+            if (Binding.Chord.Key == EKeys::LeftMouseButton && Binding.KeyEvent == IE_Pressed)
+                Binding.KeyDelegate.Execute(EKeys::LeftMouseButton);
+    };
+    auto Clip = [&]() { return GetNameSafe(Pawn.GetMesh()->GetSingleNodeInstance()->GetCurrentAsset()); };
+    auto Advance = [&](float Seconds) { Motion.TickComponent(Seconds, LEVELTICK_All, nullptr); };
+    auto Bolts = [&]()
+    {
+        int32 Count = 0;
+        for (const auto& Stack : Bag->GetGridItems())
+            if (Stack.ItemID == TEXT("StoneBolt")) Count += Stack.StackCount;
+        return Count;
+    };
+    const int32 Sword = Bag->AddItemToSlot(TEXT("SurveyBlade"), 0);
+    Test.TestTrue(TEXT("Equip short sword"), Sword != INDEX_NONE);
+    Fire();
+    Test.TestEqual(TEXT("Click plays slash"), Clip(), FString(TEXT("A_探索者_短剑斜斩")));
+    Advance(.92f);
+    Test.TestEqual(TEXT("Slash returns to idle"), Clip(), FString(TEXT("A_探索者_待机")));
+    Bag->DropItem(Sword);
+    Test.TestTrue(TEXT("Equip crossbow"), Bag->AddItemToSlot(TEXT("ScoutBow"), 0) != INDEX_NONE);
+    Fire();
+    Test.TestEqual(TEXT("Empty crossbow stays idle"), Clip(), FString(TEXT("A_探索者_待机")));
+    Bag->AddItemToGrid(TEXT("StoneBolt"), 0, 0, 2);
+    Fire();
+    Test.TestEqual(TEXT("Click plays crossbow shot"), Clip(), FString(TEXT("A_探索者_手弩射击")));
+    Advance(.54f);
+    Test.TestEqual(TEXT("Aiming preserves ammunition"), Bolts(), 2);
+    Fire();
+    Advance(.05f);
+    Test.TestEqual(TEXT("Release fires one bolt"), Bolts(), 1);
+    Advance(.62f);
+    Test.TestEqual(TEXT("Recovery does not fire again"), Bolts(), 1);
+    Test.TestEqual(TEXT("Shot returns to idle"), Clip(), FString(TEXT("A_探索者_待机")));
+    Bag->ItemTable = OriginalTable;
+    Bag->LoadContents(Original);
+}
 
 DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FCheckExplorerPawn, FAutomationTestBase*, Test, bool, bCamp);
 bool FCheckExplorerPawn::Update()
@@ -48,6 +101,7 @@ bool FCheckExplorerPawn::Update()
     Check(MOVE_Falling, FVector(120,0,-260), TEXT("下落"), false);
     Check(MOVE_Walking, FVector::ZeroVector, TEXT("落地"), false, .30f);
     Check(MOVE_Walking, FVector::ZeroVector, TEXT("待机"), true);
+    if (!bCamp) CheckWeaponAttacks(*Test, *Pawn, *Motion);
     return true;
 }
 

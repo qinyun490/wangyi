@@ -12,6 +12,10 @@ class WANGYI_API UExplorerLocomotion : public UActorComponent
     GENERATED_BODY()
 public:
     UExplorerLocomotion();
+    bool PlayAttack(UAnimSequence* Sequence, FSimpleDelegate OnImpact,
+        TDelegate<void(float, float)> OnWindow = {});
+    void StopAttack();
+    bool IsAttacking() const { return Attack != nullptr; }
     static void ConfigureBody(ACharacter& Character, bool bFirstPerson);
 protected:
     virtual void BeginPlay() override;
@@ -24,6 +28,14 @@ private:
     UPROPERTY() TObjectPtr<UAnimSequence> Fall;
     UPROPERTY() TObjectPtr<UAnimSequence> Land;
     UPROPERTY(Transient) TObjectPtr<UAnimSequence> Current;
+    UPROPERTY(Transient) TObjectPtr<UAnimSequence> Attack;
+    FSimpleDelegate Impact;
+    TDelegate<void(float, float)> AttackWindow;
+    float WindowStart = 0.f;
+    float WindowEnd = 0.f;
+    float AttackTime = 0.f;
+    float ReleaseTime = 0.f;
+    bool bOrientBeforeAttack = false;
     float LandingRemaining = 0.f;
     bool bWasAirborne = false;
     void UpdatePose(float Delta);

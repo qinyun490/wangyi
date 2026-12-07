@@ -1,10 +1,209 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "MyCharacter.h"
+#include "GameFramework/Character.h"
+#include "AbilitySystemInterface.h"
 #include "GameplayEffectTypes.h"
 #include "GameplayAbilitySpecHandle.h"
+#include "Inventory/ItemTypes.h"
 #include "RuinsMapCharacter.generated.h"
+
+class URuinsAttributes;
+struct FOnAttributeChangeData;
+
+class AWeapon_Base;
+class UAIPerceptionStimuliSourceComponent;
+class AController;
+
+/**
+ * AI 与玩家共有的角色基类:血量、受伤、死亡、武器、移动参数、感知刺激源。
+ * AI 独有部分见 AEnemyCharacter。
+ */
+UCLASS(meta=(DisplayName="战斗角色"))
+class WANGYI_API ACombatCharacter : public ACharacter, public IAbilitySystemInterface
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="组件", meta = (DisplayName="感知刺激源", AllowPrivateAccess = "true"))
+	UAIPerceptionStimuliSourceComponent* PerceptionSource;
+
+public:
+
+	UPROPERTY(EditAnywhere, Category="武器", meta=(DisplayName="主武器"))
+	AWeapon_Base* PrimaryWeapon;
+
+	UPROPERTY(EditAnywhere, Category="武器", meta=(DisplayName="副武器"))
+	AWeapon_Base* SecondaryWeapon;
+
+	UPROPERTY(EditAnywhere, Category="武器", ReplicatedUsing = OnRep_CurrentWeapon, meta=(DisplayName="当前武器"))
+	AWeapon_Base* CurrentWeapon;
+	
+	UPROPERTY(EditAnywhere, Category="武器", meta=(DisplayName="携带武器"))
+	TArray<AWeapon_Base*> Weapons;
+
+	UPROPERTY(EditAnywhere, Category="武器", meta=(DisplayName="武器类"))
+	TSubclassOf<AWeapon_Base> WeaponClass;
+
+	UPROPERTY(EditAnywhere, Category="数值", ReplicatedUsing = OnRep_Health, meta=(DisplayName="当前生命值"))
+	float Health = 100.0f;
+
+	UPROPERTY(EditAnywhere, Category="数值", ReplicatedUsing=OnRep_Health, meta=(DisplayName="生命上限"))
+	float MaxHealth = 100.0f;
+
+ 	UPROPERTY()
+	AController* LastAttacker = nullptr;
+	
+	UPROPERTY()
+	float RespawnDelay = 2.0f; 
+
+public:
+    ACombatCharacter();
+    UAbilitySystemComponent* GetAbilitySystemComponent() const override { return AbilitySystem; }
+    const URuinsAttributes* GetVitals() const { return Vitals; }
+    void ChangeHealthCapacity(float MaxDelta, float HealthDelta);
+protected:
+    virtual void PostInitializeComponents() override;
+private:
+    UPROPERTY(VisibleAnywhere, Category="技能系统") TObjectPtr<UAbilitySystemComponent> AbilitySystem;
+    UPROPERTY() TObjectPtr<URuinsAttributes> Vitals;
+    bool bVitalsInitialized = false;
+    void InitializeVitals();
+    void OnLifeChanged(const FOnAttributeChangeData& Change);
+    void OnMaxLifeChanged(const FOnAttributeChangeData& Change);
+
+protected:
+	virtual void BeginPlay() override;
+    virtual void FinishDeath();
+
+public:
+	virtual void Tick(float DeltaTime) override;
+	
+	virtual void Died();
+
+	virtual float TakeDamage(float DamageAmount, FDamageEvent const& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
+	
+	virtual void RefreshHUD();
+	
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps ) const override;
+	
+	UFUNCTION()
+	void OnRep_Health();
+	
+	UFUNCTION()
+	void OnRep_CurrentWeapon();
+};
+
+// 玩家角色：第三人称相机 + Enhanced Input 操作定义 + 背包组件
+// 战斗/交互的具体玩法用蓝图事件钩子接入，这里只定义操作与状态。
+
+
+
+class USpringArmComponent;
+class UCameraComponent;
+class UInventoryComponent;
+class UInputAction;
+class UInputMappingContext;
+struct FInputActionValue;
+
+UCLASS(meta=(DisplayName="探索角色"))
+class WANGYI_API AMyCharacter : public ACombatCharacter
+{
+	GENERATED_BODY()
+
+public:
+	AMyCharacter();
+
+	// ==== 相机 ====
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="相机", meta=(DisplayName="镜头摇臂"))
+	USpringArmComponent* CameraBoom;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="相机", meta=(DisplayName="跟随相机"))
+	UCameraComponent* FollowCamera;
+
+	// ==== 背包 ====
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="背包", meta=(DisplayName="背包组件"))
+	UInventoryComponent* InventoryComponent;
+
+	UPROPERTY(BlueprintReadOnly, Category="背包", meta=(DisplayName="背包已打开"))
+	bool bInventoryOpen = false;
+
+	// ==== 移动参数 ====
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="移动", meta=(DisplayName="行走速度"))
+	float WalkSpeed = 600.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="移动", meta=(DisplayName="冲刺速度"))
+	float SprintSpeed = 950.f;
+
+	// ==== Enhanced Input 资产（在角色蓝图/编辑器里赋值） ====
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="输入", meta=(DisplayName="移动输入"))
+	UInputAction* MoveAction = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="输入", meta=(DisplayName="视角输入"))
+	UInputAction* LookAction = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="输入", meta=(DisplayName="跳跃输入"))
+	UInputAction* JumpAction = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="输入", meta=(DisplayName="冲刺输入"))
+	UInputAction* SprintAction = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="输入", meta=(DisplayName="开火输入"))
+	UInputAction* FireAction = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="输入", meta=(DisplayName="瞄准输入"))
+	UInputAction* AimAction = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="输入", meta=(DisplayName="换弹输入"))
+	UInputAction* ReloadAction = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="输入", meta=(DisplayName="交互输入"))
+	UInputAction* InteractAction = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="输入", meta=(DisplayName="背包开关输入"))
+	UInputAction* ToggleInventoryAction = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="输入", meta=(DisplayName="背包输入映射"))
+	UInputMappingContext* InventoryMappingContext = nullptr;
+
+protected:
+	virtual void BeginPlay() override;
+	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
+
+	// 输入回调
+	void Move(const FInputActionValue& Value);
+	void Look(const FInputActionValue& Value);
+	void StartSprint();
+	void StopSprint();
+	void FirePressed();
+	void FireReleased();
+	void AimPressed();
+	void AimReleased();
+	void ReloadPressed();
+	void InteractPressed();
+	void ToggleInventoryPressed();
+
+	// ==== 蓝图事件钩子：具体玩法后续在蓝图接 ====
+	UFUNCTION(BlueprintImplementableEvent, Category="战斗", meta=(DisplayName="开火时"))
+	void OnFire();
+
+	UFUNCTION(BlueprintImplementableEvent, Category="战斗", meta=(DisplayName="开始瞄准时"))
+	void OnAimStart();
+
+	UFUNCTION(BlueprintImplementableEvent, Category="战斗", meta=(DisplayName="结束瞄准时"))
+	void OnAimEnd();
+
+	UFUNCTION(BlueprintImplementableEvent, Category="战斗", meta=(DisplayName="换弹时"))
+	void OnReload();
+
+	UFUNCTION(BlueprintImplementableEvent, Category="交互", meta=(DisplayName="交互时"))
+	void OnInteract();
+
+	UFUNCTION(BlueprintImplementableEvent, Category="背包", meta=(DisplayName="打开背包时"))
+	void OnInventoryOpened();
+
+	UFUNCTION(BlueprintImplementableEvent, Category="背包", meta=(DisplayName="关闭背包时"))
+	void OnInventoryClosed();
+};
 
 struct FInventoryItem;
 
@@ -21,6 +220,17 @@ class WANGYI_API ARuinsMapCharacter : public AMyCharacter
 public:
     ARuinsMapCharacter();
     float GetStaminaFraction() const;
+    bool ShowsRangedReticle() const;
+    void SetNetworkRaidStatus(float Seconds, float Extraction, bool bExitAvailable, uint8 Outcome);
+    UFUNCTION(Server, Reliable) void ServerMoveRaidItem(int32 UID, bool bRotated, FIntPoint Cell, int32 Slot);
+    bool HasNetworkRaidStatus() const { return NetworkRaidOutcome != 0; }
+    uint8 GetNetworkRaidOutcome() const { return NetworkRaidOutcome; }
+    float GetNetworkRaidSeconds() const { return NetworkRaidSeconds; }
+    float GetNetworkExtraction() const { return NetworkExtraction; }
+    bool IsNetworkExitAvailable() const { return bNetworkExitAvailable; }
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+    float GetHitFeedback(float& OutDamage) const;
+    static constexpr float HitFeedbackDuration = .42f;
     UFUNCTION(BlueprintCallable, Category="背包", meta=(DisplayName="使用背包中的物品")) bool UseInventoryStack(int32 UID);
     UFUNCTION(BlueprintCallable,Category="背包", meta=(DisplayName="切换背包")) void ToggleStorage();
     UFUNCTION(BlueprintCallable,Category="背包", meta=(DisplayName="关闭背包")) void CloseStorage();
@@ -65,7 +275,6 @@ private:
     TWeakObjectPtr<AActor> InteractionTarget;
     float NoticeRemaining = 0.f;
     float InteractionRefresh = 0.f;
-    UPROPERTY() TObjectPtr<class AWeapon_Melee> Blade;
     TSharedPtr<SWidget> StoragePanel;
     TWeakObjectPtr<APlayerController> StorageController;
     TArray<TWeakObjectPtr<AActor>> HiddenForStorage;
@@ -78,6 +287,23 @@ private:
     void MapInteract();
 
     friend class URuinsUseItemAbility;
+    UPROPERTY() TObjectPtr<class UExplorerLocomotion> Locomotion;
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> HandWeapon;
+    UPROPERTY() TObjectPtr<class UAnimSequence> SwordSlash;
+    UPROPERTY() TObjectPtr<class UAnimSequence> CrossbowShot;
+    UPROPERTY() TObjectPtr<class UStaticMesh> SwordModel;
+    UPROPERTY() TObjectPtr<class UStaticMesh> CrossbowModel;
+    FName HeldItem;
+    UFUNCTION() void RefreshHandWeapon();
+    FName EquippedAttackItem() const;
+    void ReleaseAttack(FName Item);
+    void ApplyWeaponDamage(AActor* Target, float Damage);
+    float HitFeedbackUntil = 0.f;
+    float LastHitDamage = 0.f;
+    void SetWeaponGrip();
+    void SweepMeleeWindow(float From, float To);
+    TSet<TWeakObjectPtr<AActor>> SwingHits;
+    UPROPERTY() TObjectPtr<class UStaticMesh> HammerModel;
     float ShotReady=0.f;
     FGameplayAbilitySpecHandle UseAbility;
     int32 RequestedStackUID = INDEX_NONE;
@@ -94,10 +320,27 @@ private:
     void Bandage(); void FirstAid(); void Tonic();
 
     void MapFire();
+    void StartAuthorityAttack();
+    bool CanResolveAttack() const;
+    UFUNCTION(Server, Reliable) void ServerRequestAttack();
+    UFUNCTION(Server, Reliable) void ServerRaidInteract();
+    UFUNCTION(Server, Reliable) void ServerUseRaidItem(int32 UID);
+    virtual void Died() override;
+    UFUNCTION(Client, Reliable) void ClientRaidInteractionNotice(const FString& NoticeText);
+    UFUNCTION(NetMulticast, Unreliable) void MulticastAttackMotion(bool bBow);
+    UFUNCTION(Client, Unreliable) void ClientHitFeedback(float Damage);
+    UFUNCTION() void OnRep_RaidItems();
+    UFUNCTION() void OnRep_VisibleWeapon();
+    UPROPERTY(ReplicatedUsing=OnRep_RaidItems) TArray<FInventoryItem> RaidItems;
+    UPROPERTY(ReplicatedUsing=OnRep_VisibleWeapon) FName VisibleWeapon;
+    UPROPERTY(Replicated) uint8 NetworkRaidOutcome = 0;
+    UPROPERTY(Replicated) float NetworkRaidSeconds = 0.f;
+    UPROPERTY(Replicated) float NetworkExtraction = 0.f;
+    UPROPERTY(Replicated) bool bNetworkExitAvailable = false;
+    void ApplyHeldWeapon(FName Weapon);
     void MapStopFire();
     void MapReload();
     void BuySpeed();
     void BuyHealth();
     void RefreshInteraction();
 };
-

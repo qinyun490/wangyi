@@ -3,7 +3,6 @@
 
 #include "AI/EnemyCharacter.h"
 #include "Gameplay/RaidLoot.h"
-#include "UI/EnemyHealthWidget.h"
 #include "Perception/AIPerceptionComponent.h"
 #include "Perception/AISenseConfig_Sight.h"
 #include "AI/AIDataAsset.h"
@@ -20,6 +19,7 @@
 
 AEnemyCharacter::AEnemyCharacter()
 {
+    GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 	PrimaryActorTick.bCanEverTick = true;
 
 	AIPerceptionComponent = CreateDefaultSubobject<UAIPerceptionComponent>(FName("AIPerceptionComponent"));
@@ -35,11 +35,6 @@ AEnemyCharacter::AEnemyCharacter()
 	AIPerceptionComponent->ConfigureSense(*SightConfig);
 	AIPerceptionComponent->SetDominantSense(UAISenseConfig_Sight::StaticClass());
 
-	WidgetComponent = CreateDefaultSubobject<UWidgetComponent>(FName("WidgetComponent"));
-	WidgetComponent->SetupAttachment(GetCapsuleComponent());
-	WidgetComponent->SetWidgetSpace(EWidgetSpace::Screen);             // 世界空间,SetDrawSize 才生效
-	WidgetComponent->SetDrawSize(FVector2D(100.f, 15.f));             // 世界单位,100 宽约 1 米
-	WidgetComponent->SetRelativeLocation(FVector(0.f, 0.f, 90.f));    // 抬到头顶
 }
 
 void AEnemyCharacter::BeginPlay()
@@ -51,10 +46,6 @@ void AEnemyCharacter::BeginPlay()
 		AIPerceptionComponent->OnTargetPerceptionUpdated.AddDynamic(this, &AEnemyCharacter::OnPerceptionUpdated);
 	}
 	
-	if (WidgetComponent && HealthBarWidgetClass)
-	{
-		WidgetComponent->SetWidgetClass(HealthBarWidgetClass);
-	}
 }
 
 void AEnemyCharacter::Tick(float DeltaTime)
@@ -69,17 +60,6 @@ void AEnemyCharacter::Tick(float DeltaTime)
 		CurrentPitchOffset = FMath::FRandRange(-AICharacterAsset->AimErrorDegrees, AICharacterAsset->AimErrorDegrees);
 		CurrentYawOffset = FMath::FRandRange(-AICharacterAsset->AimErrorDegrees, AICharacterAsset->AimErrorDegrees);
 		AimoffsetTimer = 0;
-	}
-}
-
-void AEnemyCharacter::RefreshHUD()
-{
-	if (!WidgetComponent) return;
-
-	UEnemyHealthWidget* Bar = Cast<UEnemyHealthWidget>(WidgetComponent->GetUserWidgetObject());
-	if (Bar)
-	{
-		Bar->UpdateHealth(Health, MaxHealth);
 	}
 }
 
@@ -111,7 +91,6 @@ void AEnemyCharacter::OnRep_DeathStart()
     GetCharacterMovement()->StopMovementImmediately();
     GetCharacterMovement()->DisableMovement();
     SetActorEnableCollision(false);
-    WidgetComponent->SetVisibility(false);
     if (!DeathAnimation) return;
     auto* BodyMesh = GetMesh();
     BodyMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;

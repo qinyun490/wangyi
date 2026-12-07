@@ -100,7 +100,11 @@ public:
     bool Reachable(const AActor* Player)const;
     void Sync();
     virtual void BeginPlay() override;
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 private:
+    UFUNCTION() void OnRep_GroundItems();
+    UPROPERTY(ReplicatedUsing=OnRep_GroundItems) TArray<FInventoryItem> GroundItems;
+    void UpdateVisual(const TArray<FInventoryItem>& Contents);
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Visual;
 };
 

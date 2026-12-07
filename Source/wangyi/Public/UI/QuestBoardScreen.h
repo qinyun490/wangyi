@@ -56,12 +56,14 @@ public:
     UPROPERTY(meta=(DisplayName="出发按钮", BindWidget)) TObjectPtr<UButton> RaidButton;
     UPROPERTY(meta=(DisplayName="返回营地按钮", BindWidgetOptional)) TObjectPtr<UButton> CloseBoardButton;
     void Open(URuinsQuests* InProfile,AQuestHubMode* InHub,const FString& Message);
+    void OpenForHUD(URuinsQuests* InProfile,class ACampHouseHUD* InHUD,const FString& Message);
 protected:
     virtual FReply NativeOnPreviewKeyDown(const FGeometry& Geometry,const FKeyEvent& Key)override;
     virtual void NativeOnInitialized() override;
 private:
     UPROPERTY() TObjectPtr<URuinsQuests> Profile;
     TWeakObjectPtr<AQuestHubMode> Hub;
+    TWeakObjectPtr<class ACampHouseHUD> CampHUD;
     FName Selected;
     bool ConfirmAbandon=false;
     FString Notice;

@@ -1,5 +1,5 @@
 #include "Gameplay/RuinsBossBeam.h"
-#include "Characters/CombatCharacter.h"
+#include "Characters/RuinsMapCharacter.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Kismet/GameplayStatics.h"

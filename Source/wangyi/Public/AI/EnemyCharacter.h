@@ -3,16 +3,14 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Characters/CombatCharacter.h"
+#include "Characters/RuinsMapCharacter.h"
 #include "UObject/WeakObjectPtr.h"
-#include "Components/WidgetComponent.h"
 #include "Perception/AIPerceptionTypes.h"
 #include "EnemyCharacter.generated.h"
 
 class UAIDataAsset;
 class UAISenseConfig_Sight;
 class UAIPerceptionComponent;
-class UEnemyHealthWidget;
 class UAnimSequence;
 
 UCLASS(meta=(DisplayName="敌人角色"))
@@ -26,8 +24,6 @@ class WANGYI_API AEnemyCharacter : public ACombatCharacter
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="组件", meta = (DisplayName="视觉感知配置", AllowPrivateAccess = "true"))
 	UAISenseConfig_Sight* SightConfig;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="组件", meta = (DisplayName="界面组件", AllowPrivateAccess = "true"))
-	UWidgetComponent* WidgetComponent;
 
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="搜刮", meta=(DisplayName="金币奖励"))
@@ -36,8 +32,6 @@ public:
 	UPROPERTY(EditAnywhere, Category="人工智能", meta=(DisplayName="射击参数"))
 	UAIDataAsset* AICharacterAsset;
 
-	UPROPERTY(EditAnywhere, Category="界面", meta=(DisplayName="血条控件类"))
-	TSubclassOf<UEnemyHealthWidget> HealthBarWidgetClass;
 	
 	
 	TArray<TWeakObjectPtr<AActor>> PerceivedEnemies;
@@ -71,7 +65,6 @@ public:
 	AEnemyCharacter();
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaTime) override;
-	virtual void RefreshHUD() override;
 	virtual void Died() override;
 	UFUNCTION()
 	void OnPerceptionUpdated(AActor* Actor, FAIStimulus Stimulus);
