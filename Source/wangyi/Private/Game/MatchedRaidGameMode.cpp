@@ -4,6 +4,7 @@
 #include "JsonObjectConverter.h"
 
 #include "Engine/NetDriver.h"
+#include "Engine/NetConnection.h"
 #include "Engine/LevelStreaming.h"
 #include "GameFramework/PlayerStart.h"
 #include "Components/CapsuleComponent.h"
@@ -175,6 +176,11 @@ FString AMatchedRaidGameMode::InitNewPlayer(APlayerController* Controller, const
     return Error;
 }
 
+void AMatchedRaidPlayerController::ClientPrepareRaidSpawn_Implementation(FName GridName)
+{
+    PendingClientSpawnGrid = GridName;
+}
+
 void AMatchedRaidGameMode::SpawnReadySeats()
 {
     static const TCHAR* const SpawnGrids[] = {
@@ -190,28 +196,55 @@ void AMatchedRaidGameMode::SpawnReadySeats()
             continue;
         }
 
-        ULevelStreaming* Grid = UGameplayStatics::GetStreamingLevel(GetWorld(), FName(SpawnGrids[*Seat]));
-        if (!Grid || !Grid->IsLevelVisible()) continue;
+        auto* RaidController = CastChecked<AMatchedRaidPlayerController>(Controller);
+        const FName GridName(SpawnGrids[*Seat]);
+        auto ReportStage = [&](FName Stage)
+        {
+            if (RaidController->LastSpawnStage == Stage) return;
+            RaidController->LastSpawnStage = Stage;
+            UE_LOG(LogTemp, Display, TEXT("RaidSpawn seat=%d grid=%s stage=%s"),
+                *Seat + 1, *GridName.ToString(), *Stage.ToString());
+        };
+        if (RaidController->LastSpawnStage.IsNone())
+            RaidController->ClientPrepareRaidSpawn(GridName);
 
+        ULevelStreaming* Grid = UGameplayStatics::GetStreamingLevel(GetWorld(), GridName);
+        if (!Grid)
+        {
+            ReportStage(TEXT("MissingGrid"));
+            continue;
+        }
+        // 未生成 Pawn 时没有位置可供专服流送查询，直接请求指定的出生格。
+        Grid->SetShouldBeLoaded(true);
+        Grid->SetShouldBeVisible(true);
+        if (!Grid->IsLevelVisible() || !Grid->GetLoadedLevel()) { ReportStage(TEXT("WaitingForServerGrid")); continue; }
+
+        // 使用 UE 的关卡可见性回报，确认此连接已经把出生格加入客户端世界。
+        const UNetConnection* Connection = Controller->GetNetConnection();
+        if (Connection && !Connection->ClientHasInitializedLevel(Grid->GetLoadedLevel())) { ReportStage(TEXT("WaitingForClientGrid")); continue; }
+
+        FName SpawnStage(TEXT("MissingPlayerStart"));
         const FName Tag(*FString::Printf(TEXT("RaidSpawn%d"), *Seat + 1));
         for (TActorIterator<APlayerStart> Start(GetWorld()); Start; ++Start)
         {
             if (Start->PlayerStartTag != Tag) continue;
             const UClass* PawnClass = GetDefaultPawnClassForController(Controller);
             const ACharacter* CharacterClass = PawnClass ? Cast<ACharacter>(PawnClass->GetDefaultObject()) : nullptr;
-            if (!CharacterClass) break;
+            if (!CharacterClass) { SpawnStage = TEXT("InvalidPawnClass"); break; }
             const FVector Position = Start->GetActorLocation();
             const float HalfHeight = CharacterClass->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
             FHitResult Ground;
             FCollisionQueryParams Params(SCENE_QUERY_STAT(RaidSpawnGround), true);
             if (!GetWorld()->LineTraceSingleByChannel(Ground, Position,
                 Position - FVector(0, 0, HalfHeight + 80.f), ECC_Visibility, Params)
-                || Ground.ImpactNormal.Z < .7f) break;
+                || Ground.ImpactNormal.Z < .7f) { SpawnStage = TEXT("WaitingForGround"); break; }
 
             RestartPlayerAtPlayerStart(Controller, *Start);
+            SpawnStage = Controller->GetPawn() ? TEXT("Spawned") : TEXT("SpawnFailed");
             if (Controller->GetPawn()) It.RemoveCurrent();
             break;
         }
+        ReportStage(SpawnStage);
     }
 }
 
@@ -468,6 +501,3 @@ void AMatchedRaidGameMode::Logout(AController* Exiting)
     }
     Super::Logout(Exiting);
 }
-
-
-

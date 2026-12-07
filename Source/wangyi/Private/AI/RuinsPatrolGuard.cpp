@@ -1,4 +1,5 @@
 #include "AI/RuinsPatrolGuard.h"
+#include "Game/MatchedRaidGameMode.h"
 #include "Gameplay/RuinsBossBeam.h"
 #include "AI/RuinsPatrolPoint.h"
 #include "AIController.h"
@@ -520,12 +521,22 @@ void URuinsEncounterState::UpdateGrid()
     {
         auto* PC=It->Get();
         if(!PC || (!Authority && !PC->IsLocalController()) || !PC->GetPawn())continue;
-        auto* Pawn=PC->GetPawn();
+        APawn* Pawn=PC->GetPawn();
         const FVector Position=Pawn->GetActorLocation();
         const FVector Direction=Pawn->GetVelocity().GetClampedToMaxSize(1500.f);
         Ahead.Add(Position+Direction*3.f);
     }
-    if(Sources.IsEmpty())
+    bool bWaitingForAssignedSpawn = false;
+    FName AssignedSpawnGrid;
+    if (!Authority && Sources.IsEmpty())
+    {
+        if (auto* RaidController = Cast<AMatchedRaidPlayerController>(W->GetFirstPlayerController()))
+        {
+            bWaitingForAssignedSpawn = true;
+            AssignedSpawnGrid = RaidController->PendingClientSpawnGrid;
+        }
+    }
+    if(Sources.IsEmpty() && !bWaitingForAssignedSpawn)
         for(TActorIterator<APlayerStart> It(W);It;++It)Sources.Add(It->GetActorLocation());
 
     TSet<TWeakObjectPtr<UCharacterMovementComponent>> Waiting;
@@ -553,6 +564,8 @@ void URuinsEncounterState::UpdateGrid()
                 Priority=FMath::Min(Priority,2);
         }
         if(Ahead.ContainsByPredicate(Covers))Priority=FMath::Min(Priority,1);
+        if (bWaitingForAssignedSpawn && AssignedSpawnGrid == FName(Cell->Name))
+            Priority = 0;
         // 联机服按玩家位置加载，已请求过的几何留到对局结束，
         // 保护脱离玩家视野的怪物、掉落物及其脚下碰撞。
         if(Authority && (!bNetworked || Stream->ShouldBeLoaded()))
@@ -647,9 +660,3 @@ void URuinsEncounterState::UpdateGrid()
         GridInvokers=MoveTemp(WantedNav);
     }
 }
-
-
-
-
-
-

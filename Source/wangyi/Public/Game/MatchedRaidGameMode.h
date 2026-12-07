@@ -10,6 +10,11 @@ class AMatchedRaidPlayerController : public APlayerController
 {
     GENERATED_BODY()
     virtual void PawnLeavingGame() override;
+public:
+    UFUNCTION(Client, Reliable)
+    void ClientPrepareRaidSpawn(FName GridName);
+    FName PendingClientSpawnGrid;
+    FName LastSpawnStage;
 };
 
 UCLASS()
@@ -66,4 +71,3 @@ private:
     double EmptyDeadline = 0.0;
     bool bAdmittedGroup = false;
 };
-
