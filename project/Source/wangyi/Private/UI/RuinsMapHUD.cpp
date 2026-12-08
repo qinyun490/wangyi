@@ -17,10 +17,28 @@
 #include "Gameplay/ExtractionActors.h"
 #include "Inventory/InventoryComponent.h"
 #include "Quests/RuinsQuests.h"
+#include "Systems/RuinsPerfStats.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
 {
+/* DrawHUD 的耗时探针（2026-12-08）：
+   DrawHUD 里有多处 early return（没 Canvas / 没 Pawn / 打开了背包/战术地图…），
+   手工前后取差会漏分支，所以用 RAII —— 析构时一定累加。
+   注意：**不在这里打日志**，只累加到全局计数器，由 ARuinsSquadDirector 的 5 秒汇总统一输出，
+   否则 HUD 每帧写一行日志，仪表自己就成了新的卡顿源。 */
+struct FHudDrawScope
+{
+    const double StartSeconds = FPlatformTime::Seconds();
+    ~FHudDrawScope()
+    {
+        const double Elapsed = FPlatformTime::Seconds() - StartSeconds;
+        GRuinsPerf.HudDrawSeconds += Elapsed;
+        GRuinsPerf.HudDrawLastSeconds = Elapsed;
+        ++GRuinsPerf.HudDrawCalls;
+    }
+};
+
 const FLinearColor HudInk(.012f, .021f, .024f, .94f);
 const FLinearColor HudEdge(.28f, .22f, .13f);
 const FLinearColor HudBrass(.86f, .58f, .26f);
@@ -206,6 +224,7 @@ ARuinsMapHUD::ARuinsMapHUD()
 
 void ARuinsMapHUD::DrawHUD()
 {
+    const FHudDrawScope PerfScope;
     Super::DrawHUD();
     if (!Canvas || !PlayerOwner || !GEngine) return;
     const auto* Mode=GetWorld()->GetAuthGameMode<ASurvivalGameMode>();

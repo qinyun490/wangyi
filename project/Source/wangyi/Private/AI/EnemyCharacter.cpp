@@ -21,6 +21,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Weapons/Weapon_Base.h"
 #include "Net/UnrealNetwork.h"
+#include "Systems/RuinsPerfStats.h"
 #include "TimerManager.h"
 
 AEnemyCharacter::AEnemyCharacter()
@@ -93,6 +94,10 @@ void AEnemyCharacter::BeginPlay()
 
 void AEnemyCharacter::Tick(float DeltaTime)
 {
+	// 每只怪自己的 tick 耗时（2026-12-08 仪表）：用来回答"42 只怪的 tick 是不是卡顿主因"。
+	// 用 RAII 是因为下面有 early return；每帧每怪两次 QPC 读取，42 只 ≈ 0.003ms/帧，可忽略。
+	const FRuinsScopeTimer EnemyTickScope(GRuinsPerf.EnemyTickSeconds);
+
 	Super::Tick(DeltaTime);
 
 	// 领队被销毁、但弱引用这一帧还"有效"：立刻清掉，跟随者当帧就退回沿路点巡逻。

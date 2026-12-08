@@ -11,6 +11,7 @@
 #include "NavigationSystem.h"
 #include "Navigation/PathFollowingComponent.h"
 #include "GameFramework/Pawn.h"
+#include "Systems/RuinsPerfStats.h"
 
 namespace
 {
@@ -42,6 +43,9 @@ namespace
 		{
 			return EPathFollowingRequestResult::Failed;
 		}
+		// 路径请求计数（2026-12-08 仪表）：跟随/沿路点/游荡三种模式的 MoveTo 都从这里走，
+		// 所以计数点放在这里一处就够，不用在每个调用点重复。
+		++GRuinsPerf.PathRequests;
 		const EPathFollowingRequestResult::Type Result = Controller->MoveToLocation(Location, AcceptanceRadius,
 			/*bStopOnOverlap*/ true, /*bUsePathfinding*/ true,
 			/*bProjectDestinationToNavigation*/ true, /*bCanStrafe*/ true,
@@ -63,6 +67,10 @@ namespace
 			bWarnedOnce = true;
 			UE_LOG(LogTemp, Warning, TEXT("[AI] 巡逻寻路失败（这张图的导航网格多半不连通），已退化为直线移动；只提示一次"));
 		}
+		// 失败计数：判据是"每次 MoveTo 到底是不是白做了一次寻路"。
+		// 注意这里**不**再 ++PathRequests：直线兜底不查导航，不算路径请求，
+		// 混在一起会让"路径请求"这个数字失去意义。
+		++GRuinsPerf.PathFindFailures;
 		return Controller->MoveToLocation(Location, AcceptanceRadius,
 			/*bStopOnOverlap*/ true, /*bUsePathfinding*/ false,
 			/*bProjectDestinationToNavigation*/ false, /*bCanStrafe*/ true,

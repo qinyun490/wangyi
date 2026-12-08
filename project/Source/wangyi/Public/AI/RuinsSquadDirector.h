@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Systems/RuinsPerfStats.h"
 #include "RuinsSquadDirector.generated.h"
 
 class AAIController;
@@ -101,7 +102,72 @@ public:
     UPROPERTY(EditAnywhere, Category = "Squad", meta = (DisplayName = "打印开局移速审计"))
     bool bLogWalkSpeedAudit = true;
 
+    // ==== 帧时间 / 顿卡现场仪表（2026-12-08）====
+    // 为什么由调度器来打：它本来就每帧 tick，是唯一"一定在、且只一个"的每帧挂点。
+    // 仪表只做定长环形缓冲 + 整数累加，**每帧零字符串拼接**，输出时才格式化。
+    UPROPERTY(EditAnywhere, Category = "Squad|Perf", meta = (DisplayName = "帧时间仪表开关"))
+    bool bEnableFrameInstrument = true;
+
+    UPROPERTY(EditAnywhere, Category = "Squad|Perf", meta = (DisplayName = "帧时间汇总间隔（秒）", ClampMin = "1"))
+    float FrameLogInterval = 5.f;
+
+    // 单帧超过这个毫秒数就算一次"顿卡"，并打一条 [Hitch] 现场（同一秒最多一条）。
+    UPROPERTY(EditAnywhere, Category = "Squad|Perf", meta = (DisplayName = "顿卡阈值（毫秒）", ClampMin = "1"))
+    float HitchThresholdMs = 50.f;
+
 private:
+    // ---- 帧时间仪表的实现（RuinsSquadDirector_Perf.cpp，从 .cpp 拆出以守住 ≤400 行）----
+    static constexpr int32 FrameRingCapacity = 600;   // 10 秒 @60fps 的定长环形缓冲（p95 就从这里排序取）
+    static constexpr int32 EventRingCapacity = 8;     // 最近 8 条关键事件（顿卡现场对应用）
+    static constexpr int32 FastWindowBuckets = 8;     // 0.125 秒一格 × 8 = "最近 1 秒" 的快速窗口
+
+    float FrameRing[FrameRingCapacity] = {};
+    int32 FrameRingCount = 0;
+    int32 FrameRingNext = 0;
+    double LastFrameSampleSeconds = 0.0;
+    float FrameWindowSeconds = 0.f;
+    int32 FrameWindowFrames = 0;
+
+    /** "最近 1 秒"的生成/销毁/路径请求：分桶累加，避免为每一帧存一条历史 */
+    int32 FastSpawn[FastWindowBuckets] = {};
+    int32 FastDestroy[FastWindowBuckets] = {};
+    int32 FastPath[FastWindowBuckets] = {};
+    int32 FastBucketIndex = 0;
+    float FastBucketElapsed = 0.f;
+    // 上一帧看到的全局累计值（用来算本帧增量）
+    int32 LastSpawnTotal = 0;
+    int32 LastDestroyTotal = 0;
+    int32 LastPathTotal = 0;
+
+    /** 5 秒窗口的起点快照：窗口增量 = 当前全局累计 - 这里的值 */
+    FRuinsPerfCounters WindowPrev;
+    float LastHitchLogSeconds = -1000.f;
+
+    // 窗口内的"单帧峰值"：怪 tick / HUD / 调度器自身 / 世界 tick（都按本帧增量取 max）
+    float WindowEnemyTickMax = 0.f;
+    float WindowHudMax = 0.f;
+    float WindowSquadTickMax = 0.f;
+    float WindowWorldTickMax = 0.f;
+    double LastEnemyTickTotal = 0.0;
+    double LastSquadTickTotal = 0.0;
+    double LastWorldTickTotal = 0.0;
+
+    FString EventRing[EventRingCapacity];
+    int32 EventRingNext = 0;
+    int32 EventRingCount = 0;
+
+    /** 每帧调用：采样帧时长、更新快速窗口、判定顿卡。 */
+    void TickFrameInstrument(float DeltaSeconds);
+
+    /** 记一条关键事件（刷队/离场/补刷/换路点）。调用频率与这些动作同阶（每几秒一条），不做节流。 */
+    void PushSquadEvent(const FString& Event);
+
+    /** 最近事件拼成一行（只在输出时调用） */
+    FString DescribeRecentEvents() const;
+
+    /** [Perf] 三行汇总（帧 / HUD / 分解），每 FrameLogInterval 秒一次 */
+    void LogFrameWindow(float NowSeconds);
+
     /** 一个子关卡里的路线集合 */
     struct FLevelRoutes
     {

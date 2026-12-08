@@ -12,6 +12,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
+#include "Systems/RuinsPerfStats.h"
 
 FRuinsSquadBuilder::FSquadRoster FRuinsSquadBuilder::ComposeSquad(int32 TotalMembers)
 {
@@ -104,8 +105,13 @@ AEnemyCharacter* FRuinsSquadBuilder::SpawnOnRoute(ULevel* Level, TSubclassOf<AEn
     Params.OverrideLevel = Level;                                        // 刷进对应子关卡
     // 允许“调整到能放下的位置”，但无论如何都要生成：队伍编制不能因为挤就少人
     Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+    // 生成耗时单独累计（2026-12-08 仪表）：SpawnActor 是"生成/销毁抖动"这一假设的核心开销，
+    // 次数 × 单次耗时才能判定它值不值得治。
+    const double SpawnStart = FPlatformTime::Seconds();
     AEnemyCharacter* Enemy = World->SpawnActor<AEnemyCharacter>(Class, Location, FRotator::ZeroRotator, Params);
+    GRuinsPerf.SpawnSeconds += FPlatformTime::Seconds() - SpawnStart;
     if (!Enemy) return nullptr;
+    ++GRuinsPerf.ActorsSpawned;
 
     // 起 AI 之前就把路线挂好：否则第一帧会先按"随机游荡"跑偏
     Enemy->AssignPatrolPoints(Points, Index);

@@ -17,6 +17,7 @@
 #include "Gameplay/MJPatrolRoute.h"
 #include "AIController.h"
 #include "Navigation/PathFollowingComponent.h"
+#include "Systems/RuinsPerfStats.h"
 
 
 int32 ARuinsSquadDirector::TickHeadWatchdog(float DeltaSeconds)
@@ -89,6 +90,7 @@ int32 ARuinsSquadDirector::TickHeadWatchdog(float DeltaSeconds)
             {
                 // bProjectDestinationToNavigation=true 是**必须**的（2026-12-02 修"原地不动"）：
                 // AAIController::MoveToLocation 这个参数默认 false，路点只要稍微离开导航网格就当场 Failed。
+                ++GRuinsPerf.PathRequests;
                 MoveResult = (int32)AI->MoveToLocation(Next->GetActorLocation(), 60.f,
                     /*bStopOnOverlap*/ true, /*bUsePathfinding*/ true,
                     /*bProjectDestinationToNavigation*/ true, /*bCanStrafe*/ true,
@@ -97,6 +99,7 @@ int32 ARuinsSquadDirector::TickHeadWatchdog(float DeltaSeconds)
                 {
                     // 寻路失败 → 退化成直线（与 UBTTaskNode_Patrol::MoveToNavPoint 同一口径）：
                     // 这张图实测"找不到连通路径"，但"站着不动"不该是结果。
+                    ++GRuinsPerf.PathFindFailures;
                     MoveResult = (int32)AI->MoveToLocation(Next->GetActorLocation(), 60.f,
                         /*bStopOnOverlap*/ true, /*bUsePathfinding*/ false,
                         /*bProjectDestinationToNavigation*/ false, /*bCanStrafe*/ true,
@@ -112,6 +115,7 @@ int32 ARuinsSquadDirector::TickHeadWatchdog(float DeltaSeconds)
                 Next ? FVector::Dist2D(Now, Next->GetActorLocation()) / 100.f : -1.f,
                 Head->GetVelocity().Size2D(), (int32)AI->GetMoveStatus(), Head->PatrolPoints.Num(),
                 MoveResult, *DiagSuffix);
+            PushSquadEvent(FString::Printf(TEXT("换路点 %s #%d"), *Squad.RouteName.ToString(), Head->GetPatrolTargetIndex()));
             Squad.LastRepathTime = NowSeconds;
             bTripped = true;
         }
@@ -127,6 +131,7 @@ int32 ARuinsSquadDirector::TickHeadWatchdog(float DeltaSeconds)
             const ARuinsPatrolPoint* Target = Head->GetPatrolTarget();
             if (Target)
             {
+                ++GRuinsPerf.PathRequests;
                 AI->MoveToLocation(Target->GetActorLocation(), 60.f);
                 const FString DiagSuffix = (GRuinsSquadDiag > 0) ? CollectHeavyDiag(Head, Now, Target) : FString();
                 UE_LOG(LogTemp, Display, TEXT("[Squad] %s 队头被推挤未前进（位移 %.0fcm / %.1fs）→ 重下移动指令%s"),

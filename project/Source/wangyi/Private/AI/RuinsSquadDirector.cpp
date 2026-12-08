@@ -29,6 +29,17 @@ static FAutoConsoleVariableRef GRuinsSquadDiagRef(
     TEXT("编队重诊断（0=关，>0=开）：打开后队头看门狗才做同步寻路/点投影并把完整诊断打进日志；默认只打一行短日志"),
     ECVF_Default);
 
+// ==== 诊断开关：整体关掉编队（2026-12-08）====
+// 只为一件事：A/B 对照。开启后不登记路线、不刷怪、不跑编队逻辑（仪表照跑），
+// 这样"有 42 只怪"与"一只都没有"两次跑的帧时长之差，就是怪物 AI/寻路/生成销毁的总账。
+// 不改任何游戏口径（默认 0 = 正常），所以它只是个测量工具。
+static int32 GRuinsSquadDisable = 0;
+static FAutoConsoleVariableRef GRuinsSquadDisableRef(
+    TEXT("Ruins.SquadDisable"),
+    GRuinsSquadDisable,
+    TEXT("诊断用（0=正常，1=不刷编队也不跑编队逻辑）：A/B 对照，把怪物 AI 的帧开销从场景/引擎本身的帧开销里减出来"),
+    ECVF_Default);
+
 
 ARuinsSquadDirector::ARuinsSquadDirector()
 {
@@ -39,6 +50,12 @@ ARuinsSquadDirector::ARuinsSquadDirector()
 void ARuinsSquadDirector::RegisterLevel(ULevel* Level, bool bDungeon)
 {
     if (!Level) return;
+
+    if (GRuinsSquadDisable > 0)
+    {
+        UE_LOG(LogTemp, Warning, TEXT("[Squad] Ruins.SquadDisable=1：跳过 %s 的路线登记与刷怪（诊断 A/B 用）"), *Level->GetName());
+        return;
+    }
 
     // 同一层只登记一次
     for (const FLevelRoutes& Existing : Levels)
@@ -149,6 +166,7 @@ bool ARuinsSquadDirector::TrySpawnOne(bool bDungeon)
                 UE_LOG(LogTemp, Display, TEXT("[Squad] 补刷 %s（%s，%d 只%s）"),
                     *RouteName.ToString(), bDungeon ? TEXT("地下") : TEXT("地表"), Built,
                     bTransit ? TEXT("，横穿队伍") : TEXT(""));
+                PushSquadEvent(FString::Printf(TEXT("补刷 %s（%d 只）"), *RouteName.ToString(), Built));
                 return true;
             }
         }
@@ -178,6 +196,9 @@ int32 ARuinsSquadDirector::TickExitDespawn()
 
         // 整队离场：全部销毁（不是死亡，不触发掉落）
         int32 Removed = 0;
+        // 逐个 Destroy 的**真实耗时**单独累计：这是"生成/销毁抖动"这一假设的判据之一，
+        // 不能只看次数（次数多但每次 0.05ms 与每次 5ms 是两种完全不同的结论）。
+        const double DestroyStart = FPlatformTime::Seconds();
         for (TWeakObjectPtr<AEnemyCharacter>& Member : Squad.Members)
         {
             if (AEnemyCharacter* Enemy = Member.Get())
@@ -186,8 +207,11 @@ int32 ARuinsSquadDirector::TickExitDespawn()
                 ++Removed;
             }
         }
+        GRuinsPerf.DestroySeconds += FPlatformTime::Seconds() - DestroyStart;
+        GRuinsPerf.ActorsDestroyed += Removed;
         Squad.Members.Reset();
         ++Exited;
+        PushSquadEvent(FString::Printf(TEXT("离场 %s（销毁 %d 只）"), *Squad.RouteName.ToString(), Removed));
         UE_LOG(LogTemp, Display, TEXT("[Squad] %s 横穿到终点且已脱战 → 离场（%d 只）"),
             *Squad.RouteName.ToString(), Removed);
     }
@@ -197,6 +221,21 @@ int32 ARuinsSquadDirector::TickExitDespawn()
 void ARuinsSquadDirector::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+
+    // ⓪ 每帧：帧时间 / 顿卡现场仪表（2026-12-08）。
+    //    放在最前面，它自己只写定长环形缓冲 + 整数累加，**不做字符串拼接**；
+    //    输出（5 秒一行）也在里面，所以不计入下面的"调度器自身"耗时。
+    TickFrameInstrument(DeltaSeconds);
+
+    // 诊断开关：Ruins.SquadDisable=1 时仪表照跑，但编队逻辑一律不跑（A/B 对照用）
+    if (GRuinsSquadDisable > 0)
+    {
+        return;
+    }
+
+    // 以下才是编队逻辑：单独计时 → [Perf] 分解里的"调度器"那一项就是这里。
+    // 用 RAII 是因为下面有多处 early return，手工前后取差会漏分支。
+    FRuinsScopeTimer SquadTickTimer(GRuinsPerf.SquadTickSeconds);
 
     // ① 每帧：清理已销毁的成员；并刷新"当前是否在战斗"（脱战后会自动回到路线巡逻）
     for (FSquad& Squad : Squads)
@@ -298,65 +337,11 @@ void ARuinsSquadDirector::Tick(float DeltaSeconds)
 // ==== 队头卡住看门狗（2026-12-02）====
 // 判定完全基于"时间窗口内的实际位移"，不看瞬时速度：BTTask_Wait / 到点停等等等都会让速度短暂为 0，
 // 用速度判会误伤（守卫那边踩过：90 秒空绕 559 次）。位移小于阈值才说明真的没挪窝。
-void ARuinsSquadDirector::DumpStatus() const
-{
-    // 人工敲命令时顺带两件事：① 移速审计（谁太快一眼有数）② 每队的**完整诊断**
-    // （同步寻路 + 点投影 + 导航数据名）。这两件都是"热路径上默认一次都不做"的重活，
-    // 放在手动命令里正合适 —— 人也等着看结果，跑得起。
-    LogWalkSpeedAudit(/*bForce*/ true);
 
-    UE_LOG(LogTemp, Display, TEXT("[Squad] ==== 编队状态：地表 %d/%d、地下 %d/%d，共 %d 支队伍，已登记 %d 层 ===="),
-        CountAlive(false), SurfaceCap, CountAlive(true), DungeonCap, Squads.Num(), Levels.Num());
-
-    for (const FSquad& Squad : Squads)
-    {
-        AEnemyCharacter* Head = Squad.Members.Num() > 0 ? Squad.Members[0].Get() : nullptr;
-        float DistToExitMeters = -1.f;
-        if (Head && Squad.Points.Num() > 0)
-        {
-            // 队头到"终点"的直线距离（米），用来判断它是不是快走到出口了
-            DistToExitMeters = FVector::Dist(Head->GetActorLocation(), Squad.Points.Last()->GetActorLocation()) / 100.f;
-        }
-        UE_LOG(LogTemp, Display, TEXT("[Squad]   %-28s 成员 %d | %s·%s | 在战 %d | 队头到出口 %.1f m"),
-            *Squad.RouteName.ToString(), Squad.Members.Num(),
-            Squad.bDungeon ? TEXT("地下") : TEXT("地表"),
-            Squad.bTransit ? TEXT("横穿") : TEXT("闭环"),
-            Squad.bInCombat ? 1 : 0,
-            DistToExitMeters);
-
-        // 完整诊断（同步寻路）：只有手动命令走这一条，默认看门狗不打
-        AAIController* AI = IsValid(Head) ? Cast<AAIController>(Head->GetController()) : nullptr;
-        if (IsValid(Head) && IsValid(AI))
-        {
-            UE_LOG(LogTemp, Display, TEXT("[Squad]   %-28s 诊断：MoveStatus=%d%s"),
-                *Squad.RouteName.ToString(), (int32)AI->GetMoveStatus(),
-                *CollectHeavyDiag(Head, Head->GetActorLocation(), Head->GetPatrolTarget()));
-        }
-    }
-}
+// ==== 状态自述 / 控制台命令 ====
+// DumpStatus + Ruins.SquadStatus 实现见 RuinsSquadDirector_Status.cpp
+// （2026-12-08 从本文件拆出：加了帧时间仪表之后本文件到 401 行，按职责再拆一块）。
 
 // ==== 开局移速审计（2026-12-07）====
 // 实现见 RuinsSquadDirector_Audit.cpp（原文件加它之后超 400 行，按职责拆出）。
 // 调用点：RegisterLevel 第一次登记时打一次；Ruins.SquadStatus 手动触发时也会再打一次。
-
-#if !UE_BUILD_SHIPPING
-// 自测入口：控制台敲 Ruins.SquadStatus 就能看到当前编队全貌（上限/存活/在战/队头到出口的距离）。
-// 为什么要有：编队系统的关键行为（补刷、横穿离场）都是时间相关的，光看画面很难确认"是不是在按规则跑"。
-static FAutoConsoleCommandWithWorld GSquadStatusCommand(
-    TEXT("Ruins.SquadStatus"),
-    TEXT("打印巡逻编队状态：上限/存活/在战/横穿，以及每支队伍的路线与队头到出口的距离"),
-    FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
-    {
-        if (!World) return;
-        int32 Found = 0;
-        for (TActorIterator<ARuinsSquadDirector> It(World); It; ++It)
-        {
-            It->DumpStatus();
-            ++Found;
-        }
-        if (Found == 0)
-        {
-            UE_LOG(LogTemp, Warning, TEXT("[Squad] 没找到编队调度器：先在遗迹地图里跑起来（L_Ruins_v009）再敲这条命令"));
-        }
-    }));
-#endif
