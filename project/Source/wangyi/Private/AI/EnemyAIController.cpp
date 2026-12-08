@@ -5,6 +5,7 @@
 
 #include "BehaviorTree/BehaviorTree.h"
 #include "UObject/ConstructorHelpers.h"
+#include "AI/RuinsSquadDiag.h"
 
 AEnemyAIController::AEnemyAIController()
 {
@@ -38,5 +39,9 @@ void AEnemyAIController::OnPossess(APawn* InPawn)
 		return;
 	}
 
+	if (GRuinsNoBT > 0)
+	{
+		return;   // 卡顿分诊：不跑行为树
+	}
 	RunBehaviorTree(BehaviorTree);
 }

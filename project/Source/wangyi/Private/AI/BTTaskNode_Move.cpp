@@ -58,7 +58,7 @@ EBTNodeResult::Type UBTTaskNode_Move::ExecuteTask(UBehaviorTreeComponent& OwnerC
 
 	AIController->MoveToActor(Enemy, StopDistance,
 		/*bStopOnOverlap*/ true, /*bUsePathfinding*/ false,
-		/*bCanStrafe*/ true, /*FilterClass*/ nullptr, /*bAllowPartialPath*/ true);
+		/*bCanStrafe*/ false, /*FilterClass*/ nullptr, /*bAllowPartialPath*/ true);
 	
 	return EBTNodeResult::Succeeded;
 }

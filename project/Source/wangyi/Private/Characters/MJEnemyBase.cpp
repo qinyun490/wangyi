@@ -2,6 +2,7 @@
 // 挂载场景：作为 AMJEnemy_Basic/Ranged/Support/Scout/Heavy 的父类
 
 #include "Characters/MJEnemyBase.h"
+#include "AI/RuinsSquadDiag.h"
 
 #include "AI/AIDataAsset.h"
 #include "Animation/AnimSequence.h"
@@ -375,4 +376,5 @@ void AMJEnemyBase::SetupBodyPart(UStaticMeshComponent* Part, const TCHAR* MeshPa
 	Part->ComponentTags.Add(Tag);
 	Part->SetRelativeLocation(RelativeLocation);
 	Part->SetRelativeScale3D(RelativeScale);
-}
+
+	if (GRuinsNoPartCollision > 0) { Part->SetCollisionEnabled(ECollisionEnabled::NoCollision); }}

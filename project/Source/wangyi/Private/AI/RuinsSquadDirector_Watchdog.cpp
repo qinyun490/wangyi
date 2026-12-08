@@ -93,7 +93,7 @@ int32 ARuinsSquadDirector::TickHeadWatchdog(float DeltaSeconds)
                 ++GRuinsPerf.PathRequests;
                 MoveResult = (int32)AI->MoveToLocation(Next->GetActorLocation(), 60.f,
                     /*bStopOnOverlap*/ true, /*bUsePathfinding*/ true,
-                    /*bProjectDestinationToNavigation*/ true, /*bCanStrafe*/ true,
+                    /*bProjectDestinationToNavigation*/ true, /*bCanStrafe*/ false,
                     /*FilterClass*/ nullptr, /*bAllowPartialPath*/ true);
                 if (MoveResult == (int32)EPathFollowingRequestResult::Failed)
                 {
@@ -102,7 +102,7 @@ int32 ARuinsSquadDirector::TickHeadWatchdog(float DeltaSeconds)
                     ++GRuinsPerf.PathFindFailures;
                     MoveResult = (int32)AI->MoveToLocation(Next->GetActorLocation(), 60.f,
                         /*bStopOnOverlap*/ true, /*bUsePathfinding*/ false,
-                        /*bProjectDestinationToNavigation*/ false, /*bCanStrafe*/ true,
+                        /*bProjectDestinationToNavigation*/ false, /*bCanStrafe*/ false,
                         /*FilterClass*/ nullptr, /*bAllowPartialPath*/ true);
                 }
             }

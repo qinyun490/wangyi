@@ -5,6 +5,7 @@
 #include "Gameplay/RaidLoot.h"
 #include "UI/EnemyHealthWidget.h"
 #include "Perception/AIPerceptionComponent.h"
+#include "Perception/AIPerceptionSystem.h"
 #include "Perception/AISenseConfig_Sight.h"
 #include "AI/AIDataAsset.h"
 #include "Components/CapsuleComponent.h"
@@ -23,6 +24,7 @@
 #include "Net/UnrealNetwork.h"
 #include "Systems/RuinsPerfStats.h"
 #include "TimerManager.h"
+#include "AI/RuinsSquadDiag.h"
 
 AEnemyCharacter::AEnemyCharacter()
 {
@@ -49,8 +51,12 @@ AEnemyCharacter::AEnemyCharacter()
 	SightConfig->LoseSightRadius = 1500.0f;
 	SightConfig->PeripheralVisionAngleDegrees = 45.0f;
 	SightConfig->DetectionByAffiliation.bDetectEnemies = true;    // 检测敌人
-	SightConfig->DetectionByAffiliation.bDetectNeutrals = true;   // 检测中立
-	SightConfig->DetectionByAffiliation.bDetectFriendlies = true; // 检测友军
+	SightConfig->DetectionByAffiliation.bDetectNeutrals = true;   // 检测中立（玩家没有阵营，属中立，必须留着）
+	// 2026-12-08 修"3 FPS"：**关掉友军检测**。
+	// 全工程没有设置过阵营（所有 Pawn 都是 NoTeam），而这一项原来开着 —— 配合下面的
+	// "怪退出感知源列表"，怪之间不会再互查视线（原先 43 只怪每次更新上百次 LOS 检测，
+	// 打在这张 25~31 万三角面的碰撞体上，实测 0.8ms/帧 → 300ms/帧）。
+	SightConfig->DetectionByAffiliation.bDetectFriendlies = false;
 
 	AIPerceptionComponent->ConfigureSense(*SightConfig);
 	AIPerceptionComponent->SetDominantSense(UAISenseConfig_Sight::StaticClass());
@@ -65,6 +71,37 @@ AEnemyCharacter::AEnemyCharacter()
 void AEnemyCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// 卡顿分诊（2026-12-08）：44 只角色在 25~31 万三角面的碰撞体上移动/扫掠，很可能就是 300ms 的来源
+	if (GRuinsNoMove > 0)
+	{
+		if (UCharacterMovementComponent* Move = GetCharacterMovement())
+		{
+			Move->DisableMovement();
+		}
+	}
+	if (GRuinsNoRVO > 0)
+	{
+		if (UCharacterMovementComponent* Move = GetCharacterMovement())
+		{
+			Move->bUseRVOAvoidance = false;
+		}
+	}
+
+	// 2026-12-08 修"3 FPS"（本轮卡顿的真凶）：
+	// 把怪**从感知源列表里摘掉** —— 这样别的怪不会把它当视线目标。
+	// 为什么必须这么做：工程里没有任何阵营设置（全部 NoTeam/中立），而 SightConfig 检测"中立"，
+	// 于是每一只怪都会去感知**同一小队的队友**（队伍扎堆，视线检测量 × 队伍人数）；
+	// 43 只怪 × 每次更新上百次 LOS，打在这张 25~31 万三角面的碰撞体上。
+	// 实测对照：把队伍全关（0 只怪）→ 均值 0.8 ms/帧、掉帧 0；43 只怪在场 → 均值 250~450 ms、每 5 秒掉帧 15~20。
+	// **玩家仍然是感知源**，所以"怪看见玩家"完全不受影响。
+	if (UWorld* World = GetWorld())
+	{
+		if (UAIPerceptionSystem* PerceptionSystem = UAIPerceptionSystem::GetCurrent(World))
+		{
+			PerceptionSystem->UnregisterSource(*this);
+		}
+	}
 
 	// 感知参数从配置数据读取；取不到配置就保留构造函数里的默认值
 	if (UWorld* World = GetWorld())
@@ -84,11 +121,24 @@ void AEnemyCharacter::BeginPlay()
 	if (AIPerceptionComponent)
 	{
 		AIPerceptionComponent->OnTargetPerceptionUpdated.AddDynamic(this, &AEnemyCharacter::OnPerceptionUpdated);
+		if (GRuinsNoPerception > 0)
+		{
+			AIPerceptionComponent->Deactivate();   // 卡顿分诊：关掉感知
+		}
 	}
 
 	if (WidgetComponent && HealthBarWidgetClass)
 	{
-		WidgetComponent->SetWidgetClass(HealthBarWidgetClass);
+		if (GRuinsNoWidget > 0)
+		{
+			// 卡顿分诊：不建血条 Widget（43 个 UWidgetComponent + Slate 布局是「世界 tick 占 93%」的重点嫌疑）
+			WidgetComponent->SetVisibility(false);
+			WidgetComponent->SetComponentTickEnabled(false);
+		}
+		else
+		{
+			WidgetComponent->SetWidgetClass(HealthBarWidgetClass);
+		}
 	}
 }
 

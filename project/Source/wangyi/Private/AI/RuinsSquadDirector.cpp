@@ -6,6 +6,7 @@
 #include "AI/RuinsPatrolPoint.h"
 #include "AI/RuinsSquadBuilder.h"
 #include "AI/RuinsSquadDiag.h"
+#include "Systems/RuinsCollisionFix.h"
 #include "AIController.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
@@ -34,6 +35,26 @@ static FAutoConsoleVariableRef GRuinsSquadDiagRef(
 // 这样"有 42 只怪"与"一只都没有"两次跑的帧时长之差，就是怪物 AI/寻路/生成销毁的总账。
 // 不改任何游戏口径（默认 0 = 正常），所以它只是个测量工具。
 static int32 GRuinsSquadDisable = 0;
+int32 GRuinsNoPartCollision = 0;
+static FAutoConsoleVariableRef GRuinsNoPartCollisionRef(TEXT("Ruins.NoPartCollision"), GRuinsNoPartCollision, TEXT("1=关掉怪物部位碰撞（分诊用）"), ECVF_Default);
+
+int32 GRuinsSimpleCollision = 1;
+static FAutoConsoleVariableRef GRuinsSimpleCollisionRef(TEXT("Ruins.SimpleCollision"), GRuinsSimpleCollision, TEXT("1=关卡网格改走简单碰撞（默认开；0=关，用于对照）"), ECVF_Default);
+
+int32 GRuinsNoMove = 0;
+static FAutoConsoleVariableRef GRuinsNoMoveRef(TEXT("Ruins.NoMove"), GRuinsNoMove, TEXT("1=怪禁用移动（分诊用）"), ECVF_Default);
+int32 GRuinsNoRVO = 0;
+static FAutoConsoleVariableRef GRuinsNoRVORef(TEXT("Ruins.NoRVO"), GRuinsNoRVO, TEXT("1=关掉 RVO 避让（分诊用）"), ECVF_Default);
+
+int32 GRuinsNoWidget = 0;
+static FAutoConsoleVariableRef GRuinsNoWidgetRef(TEXT("Ruins.NoWidget"), GRuinsNoWidget,
+	TEXT("1=怪不创建血条 Widget（卡顿分诊用）"), ECVF_Default);
+int32 GRuinsNoBT = 0;
+static FAutoConsoleVariableRef GRuinsNoBTRef(TEXT("Ruins.NoBT"), GRuinsNoBT,
+	TEXT("1=怪不跑行为树（卡顿分诊用）"), ECVF_Default);
+int32 GRuinsNoPerception = 0;
+static FAutoConsoleVariableRef GRuinsNoPerceptionRef(TEXT("Ruins.NoPerception"), GRuinsNoPerception,
+	TEXT("1=关掉感知（卡顿分诊用）"), ECVF_Default);
 static FAutoConsoleVariableRef GRuinsSquadDisableRef(
     TEXT("Ruins.SquadDisable"),
     GRuinsSquadDisable,
@@ -50,6 +71,10 @@ ARuinsSquadDirector::ARuinsSquadDirector()
 void ARuinsSquadDirector::RegisterLevel(ULevel* Level, bool bDungeon)
 {
     if (!Level) return;
+
+    // 关卡碰撞优化（2026-12-08）：先把网格改成「用简单碰撞当复杂碰撞」，再刷怪 ——
+    // 否则 44 个角色在 25~31 万三角面上移动扫掠会把帧率打到 3 FPS（原理见 RuinsCollisionFix.cpp）
+    FRuinsCollisionFix::ApplyToLevel(Level);
 
     if (GRuinsSquadDisable > 0)
     {

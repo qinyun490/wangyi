@@ -10,6 +10,46 @@
 #include "Weapons/Weapon_Base.h"
 #include "AI/AIDataAsset.h"
 
+namespace
+{
+	/**
+	 * 为什么不开火（2026-12-08）。
+	 * 这个节点里有四处**静默 return**（没目标 / 没 AI 参数资产 / 没武器 / 没弹药在换弹），
+	 * 真机上"怪物看见玩家却不开火"完全查不到是哪一环 —— 之前守卫那次"不开火"就是因为
+	 * WeaponData 为空导致弹药恒 0，日志里一个字都没有，白查了两轮。
+	 * 现在每处都打一行（同一只怪 5 秒内最多一条，避免刷屏）。
+	 */
+	void LogFireBail(AActor* Who, const TCHAR* Reason)
+	{
+		if (!Who || !Who->GetWorld())
+		{
+			return;
+		}
+		static TMap<TWeakObjectPtr<AActor>, double> GLastLogAt;
+		constexpr double Interval = 5.0;
+		const double Now = Who->GetWorld()->GetTimeSeconds();
+		if (const double* Last = GLastLogAt.Find(Who))
+		{
+			if (Now - *Last < Interval)
+			{
+				return;
+			}
+		}
+		GLastLogAt.Add(Who, Now);
+		if (GLastLogAt.Num() > 128)
+		{
+			for (auto It = GLastLogAt.CreateIterator(); It; ++It)
+			{
+				if (!It.Key().IsValid())
+				{
+					It.RemoveCurrent();
+				}
+			}
+		}
+		UE_LOG(LogTemp, Warning, TEXT("[Fire] %s 不开火：%s"), *Who->GetName(), Reason);
+	}
+}
+
 UBTTaskNode_Fire::UBTTaskNode_Fire()
 {
 	bNotifyTick = true;
@@ -48,6 +88,7 @@ void UBTTaskNode_Fire::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* NodeMe
 	AActor* Enemy = Character->CurrentEnemy.Get();
 	if (!Enemy)
 	{
+		LogFireBail(Character, TEXT("没有目标（CurrentEnemy 为空）"));
 		FinishLatentTask(OwnerComp, EBTNodeResult::Succeeded);
 		return;
 	}
@@ -69,11 +110,16 @@ void UBTTaskNode_Fire::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* NodeMe
 		}
 	}
 
-	if (!Character->AICharacterAsset) return;
+	if (!Character->AICharacterAsset)
+	{
+		LogFireBail(Character, TEXT("AI 参数资产为空（AICharacterAsset / UEnemyData 没装上）"));
+		return;
+	}
 
 	AWeapon_Base* Weapon = Character->CurrentWeapon;
 	if (!Weapon)
 	{
+		LogFireBail(Character, TEXT("没有武器（CurrentWeapon 为空）"));
 		FinishLatentTask(OwnerComp, EBTNodeResult::Failed);
 		return;
 	}
@@ -87,6 +133,7 @@ void UBTTaskNode_Fire::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* NodeMe
 		{
 			Weapon->Reload();
 		}
+		LogFireBail(Character, TEXT("弹药为空（正在换弹；若一直停在这里，多半是武器没有 WeaponData，弹药永远补不上）"));
 		return;
 	}
 
