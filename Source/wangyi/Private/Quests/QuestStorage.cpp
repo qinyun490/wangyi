@@ -174,12 +174,15 @@ bool URuinsQuests::RequestRemoteCamp(const FString& Command, FSimpleDelegate Com
     return bRemotePending;
 }
 
-bool URuinsQuests::RememberRaidAccount(const FGuid& Credential)
+bool URuinsQuests::RememberRaidAccount(const FGuid& Credential, bool bAllowSwitch)
 {
     if (!State || !Credential.IsValid()) return false;
-    if (State->RaidAccountCredential.IsValid()) return State->RaidAccountCredential == Credential;
+    if (State->RaidAccountCredential == Credential) return true;
+    if (State->RaidAccountCredential.IsValid() && !bAllowSwitch) return false;
     auto* Next = DuplicateObject(State.Get(), this);
     Next->RaidAccountCredential = Credential;
+    Next->LatestRaidClaim.Reset();
+    Next->LatestRaidReconnect.Reset();
     return Commit(Next);
 }
 

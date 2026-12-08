@@ -1,3 +1,8 @@
+#include "Engine/GameViewportClient.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Text/STextBlock.h"
 #include "Quests/CampResident.h"
 #include "HttpModule.h"
 #include "Interfaces/IHttpRequest.h"
@@ -329,13 +334,47 @@ void ACampConnectMode::BeginPlay()
 {
     Super::BeginPlay();
     if (GetNetMode() == NM_DedicatedServer) return;
-    static bool bAttemptedOnStartup = false;
-    if (!bAttemptedOnStartup)
+    GetWorldTimerManager().SetTimerForNextTick(this, &ACampConnectMode::ShowProfiles);
+}
+
+void ACampConnectMode::ShowProfiles()
+{
+    if (FParse::Param(FCommandLine::Get(), TEXT("SoloRaid"))) { Connect(); return; }
+    auto* Viewport = GetWorld()->GetGameViewport();
+    auto* PC = GetWorld()->GetFirstPlayerController();
+    if (!Viewport || !PC || ProfilePanel.IsValid()) return;
+
+    auto Buttons = SNew(SVerticalBox);
+    Buttons->AddSlot().AutoHeight()[SNew(STextBlock).Text(FText::FromString(TEXT("选择本地档案")))];
+    for (const TCHAR* Slot : {TEXT("A"), TEXT("B"), TEXT("C")})
     {
-        bAttemptedOnStartup = true;
-        GetWorldTimerManager().SetTimerForNextTick(this, &ACampConnectMode::Connect);
+        const FString Name(Slot);
+        Buttons->AddSlot().AutoHeight().Padding(4)
+        [
+            SNew(SButton).Text(FText::FromString(TEXT("进入营地 · 档案 ") + Name))
+            .OnClicked_Lambda([this, Name]
+            {
+                if (bConnecting) return FReply::Handled();
+                auto* Profile = GetGameInstance()->GetSubsystem<URuinsQuests>();
+                if (Profile && Profile->SelectLocalCampProfile(Name)) Connect();
+                else Status = TEXT("本地档案读取失败");
+                return FReply::Handled();
+            })
+        ];
     }
-    else Status = TEXT("连接断开 · 按 Enter 重试");
+    Buttons->AddSlot().AutoHeight()[SNew(STextBlock).Text_Lambda([this]{return FText::FromString(Status);})];
+    SAssignNew(ProfilePanel, SBorder).HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(FMargin(0,40))[Buttons];
+    Viewport->AddViewportWidgetContent(ProfilePanel.ToSharedRef(),20);
+    PC->bShowMouseCursor = true;
+    PC->SetInputMode(FInputModeUIOnly());
+}
+
+void ACampConnectMode::EndPlay(const EEndPlayReason::Type Reason)
+{
+    if (ProfilePanel.IsValid())
+        if (auto* Viewport = GetWorld()->GetGameViewport())
+            Viewport->RemoveViewportWidgetContent(ProfilePanel.ToSharedRef());
+    Super::EndPlay(Reason);
 }
 
 void ACampConnectMode::Connect()
@@ -352,6 +391,8 @@ void ACampConnectMode::Connect()
     {
         bConnecting = true;
         Status = TEXT("正在连接营地服务器…");
+        PC->SetInputMode(FInputModeGameOnly());
+        PC->bShowMouseCursor = false;
         PC->ClientTravel(ACampResident::LobbyTravelURL(Profile->State->RaidAccountCredential), TRAVEL_Absolute);
         return;
     }
@@ -361,24 +402,26 @@ void ACampConnectMode::Connect()
     Request->SetVerb(TEXT("POST"));
     Request->SetHeader(TEXT("Content-Type"), TEXT("text/plain"));
     Request->SetContentAsString(TEXT("register"));
-    Request->SetTimeout(5.f);
-    Status = TEXT("正在连接营地服务器…");
+    Request->SetTimeout(10.f);
+    Status = TEXT("正在向营地创建存档…");
     Request->OnProcessRequestComplete().BindWeakLambda(this,
         [this](FHttpRequestPtr, FHttpResponsePtr Response, bool bSuccess)
     {
         bConnecting = false;
-        auto* LocalProfile = GetGameInstance()->GetSubsystem<URuinsQuests>();
-        const FString Body = bSuccess && Response && Response->GetResponseCode() == 200 ?
-            Response->GetContentAsString() : FString();
+        auto* Profile = GetGameInstance()->GetSubsystem<URuinsQuests>();
+        const FString Body = bSuccess && Response && Response->GetResponseCode() == 200
+            ? Response->GetContentAsString() : FString();
         FGuid Credential;
-        if (LocalProfile && Body.StartsWith(TEXT("registered|")) &&
+        if (Profile && Body.StartsWith(TEXT("registered|")) &&
             FGuid::ParseExact(Body.Mid(11), EGuidFormats::Digits, Credential) &&
-            LocalProfile->RememberRaidAccount(Credential))
+            Profile->RememberRaidAccount(Credential))
+        {
             Connect();
-        else Status = TEXT("连接或保存账号失败 · 按 Enter 重试");
+        }
+        else Status = TEXT("营地建档失败，请确认服务器已启动后重试");
     });
     bConnecting = Request->ProcessRequest();
-    if (!bConnecting) Status = TEXT("无法连接服务器 · 按 Enter 重试");
+    if (!bConnecting) Status = TEXT("无法连接营地服务");
 }
 
 void ACampConnectHUD::DrawHUD()
@@ -387,8 +430,8 @@ void ACampConnectHUD::DrawHUD()
     auto* Mode = GetWorld()->GetAuthGameMode<ACampConnectMode>();
     auto* PC = GetOwningPlayerController();
     if (!Mode || !Canvas || !PC) return;
-    if (PC->WasInputKeyJustPressed(EKeys::Enter)) Mode->Connect();
-    const FString Text = Mode->Status.IsEmpty() ? TEXT("连接营地服务器 · Enter") : Mode->Status;
+
+    const FString Text = Mode->Status.IsEmpty() ? TEXT("选择本地档案进入营地") : Mode->Status;
     DrawRect(FLinearColor(.02f,.035f,.045f), 0, 0, Canvas->SizeX, Canvas->SizeY);
     DrawText(TEXT("秘境迷踪"), FLinearColor(.98f,.84f,.61f), Canvas->SizeX*.36f, Canvas->SizeY*.39f, nullptr, 2.f);
     DrawText(Text, FLinearColor(.93f,.90f,.81f), Canvas->SizeX*.36f, Canvas->SizeY*.53f, nullptr, 1.2f);

@@ -94,7 +94,8 @@ public:
  bool UsesRemoteCamp() const;
  bool RequestRemoteCamp(const FString& Command, FSimpleDelegate Complete = {});
  FSimpleMulticastDelegate OnRemoteCampChanged;
- bool RememberRaidAccount(const FGuid& Credential);
+ bool SelectLocalCampProfile(const FString& Name);
+ bool RememberRaidAccount(const FGuid& Credential, bool bAllowSwitch = false);
  bool RememberRaidClaim(const FString& Claim, const FString& Reconnect = FString());
  bool ImportRaidClaim(const FString& Claim, const TArray<TPair<FName, int32>>& Loot);
  UPROPERTY(BlueprintReadOnly,Category="背包", meta=(DisplayName="仓库")) TObjectPtr<UInventoryComponent> Warehouse;

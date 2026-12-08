@@ -174,3 +174,22 @@ FString URuinsQuests::Track(const UInventoryComponent* Inv) const
  }
  return Text+FString::Printf(TEXT("%s  %d / %d"),*Q->Instruction.ToString(),Score(*Q),Q->Count);
 }
+
+bool URuinsQuests::SelectLocalCampProfile(const FString& Name)
+{
+    if (Name != TEXT("A") && Name != TEXT("B") && Name != TEXT("C")) return false;
+    const FString Slot = TEXT("LocalCamp_") + Name;
+    URuinsQuestSave* Next = nullptr;
+    if (UGameplayStatics::DoesSaveGameExist(Slot, 0))
+    {
+        Next = Cast<URuinsQuestSave>(UGameplayStatics::LoadGameFromSlot(Slot, 0));
+        if (!Next) return false;
+    }
+    else Next = NewObject<URuinsQuestSave>(this);
+    ProfileSlot = Slot;
+    State = Next;
+    bWritable = true;
+    Error.Reset();
+    InitStorage();
+    return true;
+}

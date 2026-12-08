@@ -81,5 +81,8 @@ public:
     void Connect();
     FString Status;
 private:
+    TSharedPtr<class SBorder> ProfilePanel;
+    void ShowProfiles();
+    virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     bool bConnecting = false;
 };
