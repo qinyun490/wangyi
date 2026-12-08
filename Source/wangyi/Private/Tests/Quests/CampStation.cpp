@@ -4,25 +4,9 @@
 #include "Quests/CampNetworkTypes.h"
 #include "Gameplay/InteractionComponent.h"
 #include "Game/QuestHubMode.h"
-#include "Components/BoxComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/Pawn.h"
 #include "Engine/World.h"
-
-ACampStation::ACampStation()
-{
-    // 设施模型来自不同美术资产，碰撞覆盖并不统一；用一个只阻挡 Visibility 的
-    // 查询盒保证视线射线能稳定命中，同时不影响角色移动和其他物理。
-    InteractionBounds = CreateDefaultSubobject<UBoxComponent>(TEXT("InteractionBounds"));
-    InteractionBounds->SetupAttachment(GetStaticMeshComponent());
-    InteractionBounds->SetBoxExtent(FVector(80.f, 80.f, 110.f));
-    InteractionBounds->SetRelativeLocation(FVector(0.f, 0.f, 110.f));
-    InteractionBounds->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-    InteractionBounds->SetCollisionObjectType(ECC_WorldDynamic);
-    InteractionBounds->SetCollisionResponseToAllChannels(ECR_Ignore);
-    InteractionBounds->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
-    InteractionBounds->SetGenerateOverlapEvents(false);
-}
 
 FString ACampStation::DisplayName() const
 {

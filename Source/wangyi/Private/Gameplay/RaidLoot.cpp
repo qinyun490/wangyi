@@ -5,7 +5,6 @@
 #include "Characters/RuinsMapCharacter.h"
 #include "Engine/GameInstance.h"
 #include "Components/StaticMeshComponent.h"
-#include "Components/SphereComponent.h"
 #include "Kismet/GameplayStatics.h"
 
 const FRaidLootPool* URaidLootSettings::Find(FName ID)const
@@ -52,16 +51,6 @@ ARaidGroundLoot::ARaidGroundLoot()
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Mesh(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
     if(Mesh.Succeeded())Visual->SetStaticMesh(Mesh.Object);
     Visual->SetCollisionEnabled(ECollisionEnabled::NoCollision);Visual->SetCanEverAffectNavigation(false);
-    // 地面物品的展示模型不参与碰撞，视线交互依靠这个查询球。
-    InteractBounds=CreateDefaultSubobject<USphereComponent>(TEXT("InteractBounds"));
-    InteractBounds->SetupAttachment(Visual);
-    InteractBounds->InitSphereRadius(50.f);
-    InteractBounds->SetRelativeLocation(FVector(0,0,20));
-    InteractBounds->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-    InteractBounds->SetCollisionObjectType(ECC_WorldDynamic);
-    InteractBounds->SetCollisionResponseToAllChannels(ECR_Ignore);
-    InteractBounds->SetCollisionResponseToChannel(ECC_Visibility,ECR_Block);
-    InteractBounds->SetGenerateOverlapEvents(false);
     Items=CreateDefaultSubobject<UInventoryComponent>(TEXT("GroundStack"));Items->Slots.Reset();
 }
 void ARaidGroundLoot::BeginPlay()

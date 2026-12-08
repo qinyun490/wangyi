@@ -40,6 +40,7 @@ ACampResident::ACampResident()
 
     // 营地交互：从相机射线选择设施，只提交候选目标，服务器复验后执行业务。
     Interaction = CreateDefaultSubobject<UInteractionComponent>(TEXT("Interaction"));
+    Interaction->Detection = EInteractionDetection::ViewTrace;
     Interaction->TraceDistance = 240.f;
     // 营地业务请求：RPC 由本 Pawn 拥有的连接发送，服务器按连接解析账号。
     CampNetwork = CreateDefaultSubobject<UCampNetworkComponent>(TEXT("CampNetwork"));
