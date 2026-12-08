@@ -183,6 +183,12 @@ void AMatchedRaidPlayerController::ClientPrepareRaidSpawn_Implementation(FName G
 
 void AMatchedRaidGameMode::SpawnReadySeats()
 {
+    if (PendingSpawns.Num() == 0) return;
+    ULevelStreaming* Surface = UGameplayStatics::GetStreamingLevel(GetWorld(), FName(TEXT("L_地表")));
+    if (!Surface) return;
+    Surface->SetShouldBeLoaded(true);
+    Surface->SetShouldBeVisible(true);
+
     static const TCHAR* const SpawnGrids[] = {
         TEXT("L_地表_A01"), TEXT("L_地表_A04"), TEXT("L_地表_D04")
     };
@@ -217,7 +223,7 @@ void AMatchedRaidGameMode::SpawnReadySeats()
         // 未生成 Pawn 时没有位置可供专服流送查询，直接请求指定的出生格。
         Grid->SetShouldBeLoaded(true);
         Grid->SetShouldBeVisible(true);
-        if (!Grid->IsLevelVisible() || !Grid->GetLoadedLevel()) { ReportStage(TEXT("WaitingForServerGrid")); continue; }
+        if (!Surface->IsLevelVisible() || !Grid->IsLevelVisible() || !Grid->GetLoadedLevel()) { ReportStage(TEXT("WaitingForServerGrid")); continue; }
 
         // 使用 UE 的关卡可见性回报，确认此连接已经把出生格加入客户端世界。
         const UNetConnection* Connection = Controller->GetNetConnection();

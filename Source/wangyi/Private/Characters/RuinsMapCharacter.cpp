@@ -1009,7 +1009,7 @@ void ARuinsMapCharacter::RefreshInteraction()
         else if (const AExtractionChest* Chest = Cast<AExtractionChest>(Candidate))
         {
 
-            Prompt = Chest->bLocked ? TEXT("已上锁 · 先搜索关联宝箱") : TEXT("E  搜索宝箱");
+            Prompt = Chest->bLocked ? TEXT("已上锁 · 先搜索关联宝箱") : (TEXT("E  搜索") + Chest->LootLabel());
         }
         else if(auto* Ground=Cast<ARaidGroundLoot>(Candidate)){
             if(!Ground->Reachable(this))continue;

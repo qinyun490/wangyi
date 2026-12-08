@@ -301,3 +301,4 @@ void ARuinsMapGameMode::UpdateBossRoom(ULevel* Level,bool Dungeon)
     if(!Dungeon && bSpawnSentinel)Spawn(SentinelClass,TEXT("Boss/Sentinel"),1);
     if(!Dungeon && bSunLit && bVaultLit)Spawn(KingClass,TEXT("Boss/King"),Points.Num()/2);
 }
+

@@ -1,4 +1,5 @@
 #include "AI/RuinsPatrolGuard.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Game/MatchedRaidGameMode.h"
 #include "Gameplay/RuinsBossBeam.h"
 #include "AI/RuinsPatrolPoint.h"
@@ -515,7 +516,11 @@ void URuinsEncounterState::UpdateGrid()
     };
     TArray<FRequest> Queue;
     TArray<FVector> Sources=Authority?All:Local;
-    const bool bNetworked=W->GetNetMode()!=NM_Standalone;
+    const bool bStandalone = W->GetNetMode() == NM_Standalone;
+    TArray<FVector> StandaloneGuardPositions;
+    if (bStandalone)
+        for (TActorIterator<ARuinsPatrolGuard> Guard(W); Guard; ++Guard)
+            StandaloneGuardPositions.Add(Guard->GetActorLocation());
     TArray<FVector> Ahead;
     for(auto It=W->GetPlayerControllerIterator();It;++It)
     {
@@ -539,6 +544,33 @@ void URuinsEncounterState::UpdateGrid()
     if(Sources.IsEmpty() && !bWaitingForAssignedSpawn)
         for(TActorIterator<APlayerStart> It(W);It;++It)Sources.Add(It->GetActorLocation());
 
+    // 楼层子关卡负责巡逻点、容器、门和出生点，网格子关卡负责场景几何。
+    for (ULevelStreaming* Layer : W->GetStreamingLevels())
+    {
+        if (!Layer) continue;
+        const FString Package = Layer->GetWorldAssetPackageName();
+        const bool bSurface = Package.EndsWith(TEXT("/L_地表"));
+        const bool bDungeon = Package.EndsWith(TEXT("/L_地下"));
+        if (!bSurface && !bDungeon) continue;
+
+        const bool bNearLayer = Sources.ContainsByPredicate([bDungeon](const FVector& Position)
+        {
+            return bDungeon ? Position.Z < -100.f : Position.Z > -1050.f;
+        });
+        const FName Key = Layer->GetWorldAssetPackageFName();
+        if (bNearLayer || (bSurface && Sources.IsEmpty()))
+        {
+            LastNear.Add(Key, Now);
+            Layer->SetShouldBeLoaded(true);
+            Layer->SetShouldBeVisible(true);
+        }
+        else if (!Authority && Layer->ShouldBeLoaded() && Now - LastNear.FindRef(Key) > 10.)
+        {
+            Layer->SetShouldBeVisible(false);
+            Layer->SetShouldBeLoaded(false);
+        }
+    }
+
     TSet<TWeakObjectPtr<UCharacterMovementComponent>> Waiting;
     int32 Pending=0;
     int32 UnloadBudget=2;
@@ -560,15 +592,26 @@ void URuinsEncounterState::UpdateGrid()
         for(const FVector& P:Sources)
         {
             if(Covers(P))Priority=0;
-            else if(RuinsGrid::Near(P,Cell->X,Cell->Y,Cell->Floor!=0))
+            else if ((Cell->Floor ? P.Z < -100 : P.Z > -1050) &&
+                FMath::Abs(RuinsGrid::Cell(P.X)-Cell->X)<=1 &&
+                FMath::Abs(RuinsGrid::Cell(P.Y)-Cell->Y)<=1)
                 Priority=FMath::Min(Priority,2);
         }
-        if(Ahead.ContainsByPredicate(Covers))Priority=FMath::Min(Priority,1);
+        if (Ahead.ContainsByPredicate(Covers) ||
+            Sources.ContainsByPredicate([Cell](const FVector& P)
+            {
+                const bool bApproachingOtherFloor = Cell->Floor ? P.Z < -100 && P.Z >= -500
+                                                              : P.Z <= -800 && P.Z > -1050;
+                return bApproachingOtherFloor &&
+                    RuinsGrid::Cell(P.X)==Cell->X && RuinsGrid::Cell(P.Y)==Cell->Y;
+            }))
+            Priority=FMath::Min(Priority,1);
         if (bWaitingForAssignedSpawn && AssignedSpawnGrid == FName(Cell->Name))
             Priority = 0;
         // 联机服按玩家位置加载，已请求过的几何留到对局结束，
         // 保护脱离玩家视野的怪物、掉落物及其脚下碰撞。
-        if(Authority && (!bNetworked || Stream->ShouldBeLoaded()))
+        if ((Authority && !bStandalone && Stream->ShouldBeLoaded()) ||
+            (bStandalone && StandaloneGuardPositions.ContainsByPredicate(Covers)))
             Priority=FMath::Min(Priority,3);
         const FName Key=Stream->GetWorldAssetPackageFName();
         if(Priority<4)
@@ -594,6 +637,8 @@ void URuinsEncounterState::UpdateGrid()
                     auto* Move=Character->GetCharacterMovement();
                     if(Move && (Move->IsComponentTickEnabled() || GridHolds.Contains(Move)))
                     {
+                        if (PC->IsLocalController() && PC->PlayerCameraManager && !GridHolds.Contains(Move))
+                            PC->PlayerCameraManager->StartCameraFade(0.f, 1.f, .12f, FLinearColor::Black, false, true);
                         Move->SetComponentTickEnabled(false);
                         Waiting.Add(Move);
                     }
@@ -608,7 +653,14 @@ void URuinsEncounterState::UpdateGrid()
         }
     }
     for(auto WeakMove:GridHolds)
-        if(WeakMove.IsValid() && !Waiting.Contains(WeakMove))WeakMove->SetComponentTickEnabled(true);
+        if (WeakMove.IsValid() && !Waiting.Contains(WeakMove))
+        {
+            WeakMove->SetComponentTickEnabled(true);
+            const auto* Pawn = Cast<APawn>(WeakMove->GetOwner());
+            auto* PC = Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr;
+            if (PC && PC->IsLocalController() && PC->PlayerCameraManager)
+                PC->PlayerCameraManager->StartCameraFade(1.f, 0.f, .2f, FLinearColor::Black, false, false);
+        }
     GridHolds=MoveTemp(Waiting);
     Queue.Sort([](const FRequest& A,const FRequest& B){return A.Priority<B.Priority;});
     int32 Budget=2;
