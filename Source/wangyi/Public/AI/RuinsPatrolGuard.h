@@ -22,6 +22,11 @@ public:
 
     void UpdateGrid();
     TMap<FName,double> LastNear;
+    /** 客户端出生区域预加载的网格列表与真实可见进度，供加载界面读取。 */
+    TArray<FName> SpawnPreloadGrids;
+    int32 SpawnPreloadLoaded = 0;
+    int32 SpawnPreloadTotal = 0;
+    bool bSpawnPreloadActive = false;
     // Dead route slots stay dead across level streaming. Living slots may reload.
     TSet<FString> DefeatedSlots;
 };

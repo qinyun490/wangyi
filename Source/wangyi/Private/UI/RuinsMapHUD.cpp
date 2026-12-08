@@ -1,5 +1,6 @@
 #include "UI/RuinsMapHUD.h"
 #include "Abilities/RuinsAttributes.h"
+#include "AI/RuinsPatrolGuard.h"
 #include "CanvasItem.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Characters/RuinsMapCharacter.h"
@@ -199,11 +200,33 @@ void ARuinsMapHUD::DrawHUD()
     if (!Canvas || !PlayerOwner || !GEngine) return;
     const auto* Mode=GetWorld()->GetAuthGameMode<ASurvivalGameMode>();
     auto* Player=Cast<ARuinsMapCharacter>(PlayerOwner->GetPawn());
-    if (!Mode && !Player) return;
+    if (!Mode && !Player && GetNetMode() != NM_Client) return;
     const float S=FMath::Min(Canvas->SizeX/1280.f,Canvas->SizeY/720.f);
     if (S<=0) return;
     const float W=Canvas->SizeX/S, H=Canvas->SizeY/S, Mid=W*.5f;
     const FSurveyDisplay D{*this,*Canvas,S,GEngine->GetSmallFont()};
+
+    // 联机客户端在出生区域与服务端开局完成前显示真实加载进度。
+    if (GetNetMode() != NM_Standalone && (!Player || !Player->HasNetworkRaidStatus()))
+    {
+        const auto* LoadState = GetWorld()->GetSubsystem<URuinsEncounterState>();
+        const int32 Loaded = LoadState ? LoadState->SpawnPreloadLoaded : 0;
+        const int32 Total = LoadState ? LoadState->SpawnPreloadTotal : 0;
+        D.Fill(0,0,W,H,FLinearColor(.006f,.011f,.014f,.97f));
+        const float X=Mid-240.f, Y=H*.5f-92.f;
+        D.Panel(X,Y,480.f,184.f,HudBrass);
+        D.Text(TEXT("正在进入遗迹"),Mid,Y+10,13,HudBrass,true,true);
+        D.Text(Total>0?FString::Printf(TEXT("出生区域  %d / %d"),Loaded,Total):FString(TEXT("正在加载出生区域")),
+            Mid,Y+36,20,HudIvory,true,true);
+        const float BarW=420.f;
+        D.Fill(X+30,Y+78,BarW,6,HudEdge);
+        D.Fill(X+30,Y+78,BarW*(Total>0?FMath::Clamp(float(Loaded)/float(Total),0.f,1.f):0.f),6,HudJade);
+        if (Total>0 && Loaded>=Total)
+            D.Text(TEXT("等待其他玩家准备完成"),Mid,Y+96,13,HudBrass,true,true);
+        else
+            D.Text(TEXT("出生点及相邻网格加载完成后自动开始"),Mid,Y+96,11,HudMuted,false,true);
+        return;
+    }
 
     const bool bNetworkRaid = Player && Player->HasNetworkRaidStatus();
     const auto RaidOutcome = bNetworkRaid ? static_cast<EExtractionResult>(Player->GetNetworkRaidOutcome())

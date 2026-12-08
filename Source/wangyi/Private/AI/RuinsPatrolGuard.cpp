@@ -1,6 +1,7 @@
 #include "AI/RuinsPatrolGuard.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Game/MatchedRaidGameMode.h"
+#include "Game/RuinsGridMap.h"
 #include "Gameplay/RuinsBossBeam.h"
 #include "AI/RuinsPatrolPoint.h"
 #include "AIController.h"
@@ -11,10 +12,11 @@
 #include "TimerManager.h"
 #include "GameFramework/PlayerStart.h"
 #include "Engine/World.h"
+#include "Kismet/GameplayStatics.h"
 
 namespace RuinsGrid
 {
-    static int32 Cell(double V){return FMath::FloorToInt(V/6000.0);}
+    static int32 Cell(double V){return RuinsGridMap::CellIndex(V);}
     static bool Near(const FVector& P,int32 X,int32 Y,bool Underground)
     {
         return (Underground ? P.Z < -300 : P.Z > -800)
@@ -501,14 +503,7 @@ void URuinsEncounterState::UpdateGrid()
         if(PC->IsLocalController())Local.Add(P);
     }
     const bool Authority=W->GetNetMode()!=NM_Client;
-    struct FCell
-    {
-        const TCHAR* Name;
-        int32 Floor, X, Y;
-    };
-    static const FCell Cells[]={
-#include "RuinsCells.inl"
-    };
+    const TArray<RuinsGridMap::FCell>& Cells = RuinsGridMap::Cells();
     struct FRequest
     {
         ULevelStreaming* Stream;
@@ -533,13 +528,32 @@ void URuinsEncounterState::UpdateGrid()
     }
     bool bWaitingForAssignedSpawn = false;
     FName AssignedSpawnGrid;
+    int32 AssignedSpawnRadius = 0;
     if (!Authority && Sources.IsEmpty())
     {
         if (auto* RaidController = Cast<AMatchedRaidPlayerController>(W->GetFirstPlayerController()))
         {
             bWaitingForAssignedSpawn = true;
             AssignedSpawnGrid = RaidController->PendingClientSpawnGrid;
+            AssignedSpawnRadius = RaidController->PendingClientSpawnRadius;
         }
+    }
+    TSet<FName> RequiredSpawnCells;
+    if (bWaitingForAssignedSpawn && !AssignedSpawnGrid.IsNone())
+    {
+        for (const FName& Name : RuinsGridMap::AreaCells(AssignedSpawnGrid, AssignedSpawnRadius))
+            RequiredSpawnCells.Add(Name);
+        SpawnPreloadGrids = RequiredSpawnCells.Array();
+        SpawnPreloadTotal = SpawnPreloadGrids.Num();
+        SpawnPreloadLoaded = 0;
+        bSpawnPreloadActive = SpawnPreloadTotal > 0;
+    }
+    else
+    {
+        SpawnPreloadGrids.Reset();
+        SpawnPreloadTotal = 0;
+        SpawnPreloadLoaded = 0;
+        bSpawnPreloadActive = false;
     }
     if(Sources.IsEmpty() && !bWaitingForAssignedSpawn)
         for(TActorIterator<APlayerStart> It(W);It;++It)Sources.Add(It->GetActorLocation());
@@ -578,9 +592,9 @@ void URuinsEncounterState::UpdateGrid()
     {
         if(!Stream)continue;
         const FString Package=Stream->GetWorldAssetPackageName();
-        const FCell* Cell=nullptr;
-        for(const FCell& Candidate:Cells)
-            if(Package.EndsWith(Candidate.Name)){Cell=&Candidate;break;}
+        const RuinsGridMap::FCell* Cell=nullptr;
+        for(const RuinsGridMap::FCell& Candidate:Cells)
+            if(Package.EndsWith(Candidate.Name.ToString())){Cell=&Candidate;break;}
         if(!Cell)continue;
         auto Covers=[Cell](const FVector& P)
         {
@@ -606,7 +620,7 @@ void URuinsEncounterState::UpdateGrid()
                     RuinsGrid::Cell(P.X)==Cell->X && RuinsGrid::Cell(P.Y)==Cell->Y;
             }))
             Priority=FMath::Min(Priority,1);
-        if (bWaitingForAssignedSpawn && AssignedSpawnGrid == FName(Cell->Name))
+        if (bWaitingForAssignedSpawn && RequiredSpawnCells.Contains(Cell->Name))
             Priority = 0;
         // 联机服按玩家位置加载，已请求过的几何留到对局结束，
         // 保护脱离玩家视野的怪物、掉落物及其脚下碰撞。
@@ -671,6 +685,13 @@ void URuinsEncounterState::UpdateGrid()
         Request.Stream->SetShouldBeVisible(true);
         ++Pending;
         --Budget;
+    }
+    if (bSpawnPreloadActive)
+    {
+        SpawnPreloadLoaded = 0;
+        for (const FName& Grid : SpawnPreloadGrids)
+            if (ULevelStreaming* Stream = UGameplayStatics::GetStreamingLevel(W, Grid))
+                if (Stream->IsLevelVisible()) ++SpawnPreloadLoaded;
     }
     if(!Authority)return;
     for(TActorIterator<ARuinsPatrolGuard> It(W);It;++It)

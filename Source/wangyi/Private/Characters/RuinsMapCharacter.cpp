@@ -1,5 +1,6 @@
 #include "Characters/RuinsMapCharacter.h"
 #include "Abilities/RuinsAttributes.h"
+#include "Abilities/RuinsEncumbrance.h"
 #include "Abilities/RuinsItemEffects.h"
 #include "Game/RuinsMapGameMode.h"
 #include "Player/MatchPlayerState.h"
@@ -213,6 +214,7 @@ AMyCharacter::AMyCharacter()
 	FollowCamera->bUsePawnControlRotation = false;
 
 	InventoryComponent = CreateDefaultSubobject<UInventoryComponent>(TEXT("InventoryComponent"));
+	Encumbrance = CreateDefaultSubobject<URuinsEncumbranceComponent>(TEXT("Encumbrance"));
 }
 
 void AMyCharacter::BeginPlay()
@@ -325,13 +327,35 @@ void AMyCharacter::StartSprint()
 {
 	if (!bInventoryOpen)
 	{
-		GetCharacterMovement()->MaxWalkSpeed = SprintSpeed;
+		SetSprinting(true);
 	}
 }
 
 void AMyCharacter::StopSprint()
 {
-	GetCharacterMovement()->MaxWalkSpeed = WalkSpeed;
+	SetSprinting(false);
+}
+
+void AMyCharacter::SetSprinting(bool bSprint)
+{
+	if (bWantsToSprint == bSprint) return;
+	bWantsToSprint = bSprint;
+	if (!HasAuthority()) ServerSetSprinting(bSprint);
+}
+
+void AMyCharacter::ServerSetSprinting_Implementation(bool bSprint)
+{
+	bWantsToSprint = bSprint;
+}
+
+void AMyCharacter::OnRep_Sprinting()
+{
+}
+
+void AMyCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME_CONDITION(AMyCharacter, bWantsToSprint, COND_None);
 }
 
 void AMyCharacter::FirePressed()
@@ -432,10 +456,10 @@ ARuinsMapCharacter::ARuinsMapCharacter()
     SwordModel = Sword.Object;
     CrossbowModel = Bow.Object;
 
-    // 遗迹交互：邻近扫描找最近的可交互对象，客户端提交候选目标，服务器复验后执行。
+    // 遗迹交互：与营地一致，从相机视线发一条射线；第三人称相机在角色后方，
+    // 因此距离要覆盖相机臂长 + 目标交互半径。
     Interaction = CreateDefaultSubobject<UInteractionComponent>(TEXT("Interaction"));
-    Interaction->Detection = EInteractionDetection::Proximity;
-    Interaction->ScanRadius = 420.f;
+    Interaction->TraceDistance = 800.f;
 }
 
 void ARuinsMapCharacter::SetupPlayerInputComponent(UInputComponent* Input)
@@ -476,14 +500,41 @@ bool ARuinsMapCharacter::CanControl() const
 bool ARuinsMapCharacter::CanExplore() const
 {
     if (!IsLocallyControlled() || Health <= 0.f) return false;
+    // 联机遗迹：服务端尚未把对局状态复制为 Playing 前禁止移动与交互。
+    if (GetNetMode() != NM_Standalone && GetWorld()->GetMapName().EndsWith(TEXT("L_遗迹总图")) &&
+        !HasNetworkRaidStatus()) return false;
     if (HasNetworkRaidStatus()) return NetworkRaidOutcome == uint8(EExtractionResult::Playing);
     const ASurvivalGameMode* Mode = GetWorld()->GetAuthGameMode<ASurvivalGameMode>();
     return !Mode || Mode->IsRunning() || Mode->Result == EExtractionResult::Waiting;
 }
 
+bool ARuinsMapCharacter::CanPerformAuthorityAction() const
+{
+    // 专服上的远程 Pawn 不是 IsLocallyControlled，不能用本地输入/UI 条件判断服务器行为。
+    if (!HasAuthority() || !GetController() || Health <= 0.f) return false;
+    if (HasNetworkRaidStatus()) return NetworkRaidOutcome == uint8(EExtractionResult::Playing);
+    const ASurvivalGameMode* Mode = GetWorld()->GetAuthGameMode<ASurvivalGameMode>();
+    return !Mode || Mode->IsRunning() || (GetNetMode() == NM_Standalone && Mode->Result == EExtractionResult::Waiting);
+}
+
+bool ARuinsMapCharacter::CanContinueItemUse() const
+{
+    if (!HasAuthority())
+        return CanControl() && !bInventoryOpen && GetVelocity().SizeSquared() <= 100.f;
+    return CanPerformAuthorityAction() && !bServerRaidInventoryOpen
+        && (!Locomotion || !Locomotion->IsAttacking())
+        && GetVelocity().SizeSquared() <= 100.f;
+}
+
 void ARuinsMapCharacter::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    // 服务器与客户端都用 GAS 的负重倍率设置 CMC 的 MaxWalkSpeed；预测与权威模拟取同一速度。
+    if (const URuinsAttributes* Stats = GetVitals())
+    {
+        const bool bSprint = IsSprinting() && Stats->GetStamina() > 0.f && !bInventoryOpen;
+        GetCharacterMovement()->MaxWalkSpeed = (bSprint ? SprintSpeed : WalkSpeed) * Stats->GetMoveSpeedMultiplier();
+    }
     if (Locomotion->IsAttacking() && (HasAuthority() ? !CanResolveAttack() : Health <= 0.f))
         Locomotion->StopAttack();
     if (NoticeRemaining > 0.f)
@@ -491,14 +542,15 @@ void ARuinsMapCharacter::Tick(float DeltaSeconds)
         NoticeRemaining -= DeltaSeconds;
         if (NoticeRemaining <= 0.f) Notice.Empty();
     }
-    if (UseAbility.IsValid() && (!CanControl() || bInventoryOpen || GetVelocity().SizeSquared() > 100.f))
+    if (UseAbility.IsValid() && !CanContinueItemUse())
         CancelItemUse();
     if (!CanExplore()) { if(StoragePanel) CloseStorage(); RemoveMapWidgets(); InteractionPrompt.Empty(); if(Interaction) Interaction->SetInteractionEnabled(false); return; }
     LastMapUnderground=IsOnUndergroundMap();
     if (!MinimapPanel) AttachMinimap();
     if (IsTacticalMapOpen()) return;
-    if (APlayerController* PC = Cast<APlayerController>(GetController()))
+    if (APlayerController* PC = Cast<APlayerController>(GetController()); PC && IsLocallyControlled())
     {
+        if (bInventoryOpen) SetSprinting(false);
         if (!bInventoryOpen && !PC->IsMoveInputIgnored())
         {
             FVector2D Axis(
@@ -509,11 +561,7 @@ void ARuinsMapCharacter::Tick(float DeltaSeconds)
             AddMovementInput(FRotationMatrix(Yaw).GetUnitAxis(EAxis::X), Axis.Y);
             AddMovementInput(FRotationMatrix(Yaw).GetUnitAxis(EAxis::Y), Axis.X);
             const bool Sprint=PC->IsInputKeyDown(EKeys::LeftShift) && !Axis.IsNearlyZero() && GetVitals()->GetStamina()>0.f;
-            const float Rate = Sprint ? -14.f : (PC->IsInputKeyDown(EKeys::LeftShift) ? 0.f : GetVitals()->GetStaminaRegen());
-            const float Current = GetVitals()->GetStamina();
-            if (HasAuthority() && ((Rate < 0.f && Current > 0.f) || (Rate > 0.f && Current < 100.f)))
-                GetAbilitySystemComponent()->ApplyModToAttribute(URuinsAttributes::GetStaminaAttribute(), EGameplayModOp::Additive, Rate * DeltaSeconds);
-            GetCharacterMovement()->MaxWalkSpeed=Sprint?SprintSpeed:WalkSpeed;
+            SetSprinting(Sprint);
         }
     }
     if(StoragePanel && !SearchedChest.IsExplicitlyNull() && (!SearchedChest.IsValid() || !SearchedChest->CanSearch(this)))CloseStorage();
@@ -570,7 +618,7 @@ void ARuinsMapCharacter::RefreshArmorEffects()
 
 bool ARuinsMapCharacter::CanUseStack(int32 UID, FInventoryItem& Stack) const
 {
-    if (!CanResolveAttack() || !InventoryComponent->FindItem(UID, Stack)
+    if (!CanPerformAuthorityAction() || bServerRaidInventoryOpen || !InventoryComponent->FindItem(UID, Stack)
         || Stack.Container != EContainerType::Grid || Stack.StackCount < 1) return false;
     const auto* Def = InventoryComponent->GetDefinition(Stack.ItemID);
     if (!Def || (Def->UseSeconds > 0.f && GetVelocity().SizeSquared() > 100.f)) return false;
@@ -581,12 +629,14 @@ void ARuinsMapCharacter::Died()
 {
     if (HasAuthority() && HasNetworkRaidStatus())
     {
+        CloseRaidContainerAuthority();
         Locomotion->StopAttack();
         CancelItemUse();
         if (auto* Mode = GetWorld()->GetAuthGameMode<ASurvivalGameMode>())
             Mode->HandleDeath(GetController(), nullptr);
         return;
     }
+    CloseStorage();
     Super::Died();
 }
 
@@ -608,8 +658,7 @@ bool ARuinsMapCharacter::UseInventoryStack(int32 UID)
     const auto* Spec = ASC->FindAbilitySpecFromHandle(UseAbility);
     FInventoryItem Stack;
     if (!Spec || Spec->IsActive() || !CanUseStack(UID, Stack)) return false;
-    if (bInventoryOpen) CloseStorage();
-    TGuardValue<int32> Request(RequestedStackUID, UID);
+    if (bInventoryOpen) CloseStorage();    TGuardValue<int32> Request(RequestedStackUID, UID);
     return ASC->TryActivateAbility(UseAbility);
 }
 
@@ -631,7 +680,7 @@ void ARuinsMapCharacter::CancelItemUse()
     if (Spec && Spec->IsActive())
     {
         ASC->CancelAbilityHandle(UseAbility);
-        ShowNotice(TEXT("使用已中断"));
+        NotifyRaidInteraction(TEXT("使用已中断"));
     }
 }
 
@@ -651,6 +700,7 @@ FName ARuinsMapCharacter::EquippedAttackItem() const
 void ARuinsMapCharacter::RefreshHandWeapon()
 {
     if (!HasAuthority()) return;
+    ++RaidInventoryVersion;
     RaidItems = InventoryComponent->Contents();
     VisibleWeapon = EquippedAttackItem();
     ApplyHeldWeapon(VisibleWeapon);
@@ -660,6 +710,7 @@ void ARuinsMapCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME_CONDITION(ARuinsMapCharacter, RaidItems, COND_OwnerOnly);
+    DOREPLIFETIME_CONDITION(ARuinsMapCharacter, RaidInventoryVersion, COND_OwnerOnly);
     DOREPLIFETIME(ARuinsMapCharacter, VisibleWeapon);
     DOREPLIFETIME_CONDITION(ARuinsMapCharacter, NetworkRaidOutcome, COND_OwnerOnly);
     DOREPLIFETIME_CONDITION(ARuinsMapCharacter, NetworkRaidSeconds, COND_OwnerOnly);
@@ -674,6 +725,11 @@ void ARuinsMapCharacter::SetNetworkRaidStatus(float Seconds, float Extraction, b
     NetworkExtraction = Extraction;
     bNetworkExitAvailable = bExitAvailable;
     NetworkRaidOutcome = Outcome;
+    // 重连/重新开始时清掉旧请求去重状态，避免新客户端从 1 开始被当成过期请求。
+    LastTransferRequestId = 0;
+    LastDropRequestId = 0;
+    LastTransferResult = FRaidItemTransferResult();
+    LastDropResult = FRaidDropResult();
 }
 
 void ARuinsMapCharacter::ServerMoveRaidItem_Implementation(int32 UID, bool bRotated, FIntPoint Cell, int32 Slot)
@@ -686,11 +742,412 @@ void ARuinsMapCharacter::ServerMoveRaidItem_Implementation(int32 UID, bool bRota
         ClientRaidInteractionNotice(TEXT("物品位置已变化或目标空间不足"));
 }
 
+FRaidContainerRef ARuinsMapCharacter::MakeRaidContainerRef(UInventoryComponent* Container) const
+{
+    FRaidContainerRef Ref;
+    if (!Container) return Ref;
+    if (Container == InventoryComponent) { Ref.Kind = ERaidContainerKind::Self; return Ref; }
+    if (auto* Chest = Cast<AExtractionChest>(Container->GetOwner());
+        Chest && Chest->Loot == Container && SearchedChest.Get() == Chest)
+    {
+        Ref.Kind = ERaidContainerKind::Chest;
+        Ref.Id = FName(*Chest->PointID);
+        return Ref;
+    }
+    if (auto* Ground = Cast<ARaidGroundLoot>(Container->GetOwner());
+        Ground && Ground->Items == Container && Ground->Reachable(this))
+    {
+        Ref.Kind = ERaidContainerKind::Ground;
+        Ref.Id = FName(*Ground->PointID);
+        return Ref;
+    }
+    return Ref;
+}
+
+void ARuinsMapCharacter::RequestRaidTransfer(const FRaidContainerRef& From, const FRaidContainerRef& To,
+    int32 UID, bool bRotated, FIntPoint Cell, int32 Slot)
+{
+    if (!HasNetworkRaidStatus() || !From.IsValid() || !To.IsValid()) return;
+    FRaidItemTransferRequest Request;
+    Request.RequestId = NextTransferRequestId++;
+    Request.From = From;
+    Request.To = To;
+    Request.UID = UID;
+    Request.bRotated = bRotated;
+    Request.Cell = Cell;
+    Request.Slot = Slot;
+    auto VersionOf = [this](const FRaidContainerRef& Ref) -> int32
+    {
+        if (Ref.Kind == ERaidContainerKind::Self)
+            return HasAuthority() ? RaidInventoryVersion : ClientRaidInventoryVersion;
+        if (Ref.Kind == ERaidContainerKind::Chest)
+        {
+            auto* Chest = SearchedChest.Get();
+            return Chest && FName(*Chest->PointID) == Ref.Id
+                ? (HasAuthority() ? Chest->LootVersion : Chest->SnapshotVersion) : 0;
+        }
+        if (Ref.Kind == ERaidContainerKind::Ground)
+            for (TActorIterator<ARaidGroundLoot> It(GetWorld()); It; ++It)
+                if (FName(*It->PointID) == Ref.Id) return HasAuthority() ? It->LootVersion : It->SnapshotVersion;
+        return 0;
+    };
+    Request.FromVersion = VersionOf(From);
+    Request.ToVersion = VersionOf(To);
+    if (HasAuthority()) ServerTransferItem_Implementation(Request);
+    else ServerTransferItem(Request);
+}
+
+void ARuinsMapCharacter::RequestRaidDrop(const FRaidContainerRef& From, int32 UID)
+{
+    if (!HasNetworkRaidStatus() || From.Kind != ERaidContainerKind::Self) return;
+    FRaidDropRequest Request;
+    Request.RequestId = NextDropRequestId++;
+    Request.From = From;
+    Request.UID = UID;
+    Request.FromVersion = HasAuthority() ? RaidInventoryVersion : ClientRaidInventoryVersion;
+    if (HasAuthority()) ServerDropRaidItem_Implementation(Request);
+    else ServerDropRaidItem(Request);
+}
+
+bool ARuinsMapCharacter::ResolveRaidContainer(const FRaidContainerRef& Ref, UInventoryComponent*& OutInventory,
+    int32& OutVersion, AExtractionChest*& OutChest, ARaidGroundLoot*& OutGround, FString& OutError) const
+{
+    OutInventory = nullptr;
+    OutChest = nullptr;
+    OutGround = nullptr;
+    OutVersion = 0;
+    if (Ref.Kind == ERaidContainerKind::Self)
+    {
+        OutInventory = InventoryComponent;
+        OutVersion = RaidInventoryVersion;
+        return true;
+    }
+    if (Ref.Kind == ERaidContainerKind::Chest)
+    {
+        auto* Chest = SearchedChest.Get();
+        if (!Chest || !Chest->CanSearch(this) || !Chest->IsObserver(this) || FName(*Chest->PointID) != Ref.Id)
+        {
+            OutError = TEXT("容器访问已失效");
+            return false;
+        }
+        OutChest = Chest;
+        OutInventory = Chest->Loot;
+        OutVersion = Chest->LootVersion;
+        return true;
+    }
+    if (Ref.Kind == ERaidContainerKind::Ground)
+    {
+        for (TActorIterator<ARaidGroundLoot> It(GetWorld()); It; ++It)
+        {
+            if (FName(*It->PointID) != Ref.Id || !It->Reachable(this)) continue;
+            OutGround = *It;
+            OutInventory = It->Items;
+            OutVersion = It->LootVersion;
+            return true;
+        }
+        OutError = TEXT("地面物品已失效");
+        return false;
+    }
+    OutError = TEXT("非法容器");
+    return false;
+}
+
+FRaidItemTransferResult ARuinsMapCharacter::BuildTransferResult(const FRaidItemTransferRequest& Request,
+    bool bSuccess, const FString& Reason, UInventoryComponent* FromInventory, UInventoryComponent* ToInventory,
+    int32 FromVersion, int32 ToVersion, AExtractionChest* Chest, ARaidGroundLoot* Ground) const
+{
+    FRaidItemTransferResult Result;
+    Result.RequestId = Request.RequestId;
+    Result.bSuccess = bSuccess;
+    Result.Reason = Reason;
+    Result.From = Request.From;
+    Result.To = Request.To;
+    Result.FromVersion = FromVersion;
+    Result.ToVersion = ToVersion;
+    Result.SelfVersion = RaidInventoryVersion;
+    Result.SelfItems = InventoryComponent ? InventoryComponent->Contents() : TArray<FInventoryItem>();
+    if (FromInventory) Result.FromItems = FromInventory->GetGridItems();
+    if (ToInventory) Result.ToItems = ToInventory->GetGridItems();
+    Result.Chest = IsValid(Chest) ? Chest : nullptr;
+    Result.Ground = IsValid(Ground) ? Ground : nullptr;
+    if (Request.From.Kind == ERaidContainerKind::Self) Result.FromVersion = RaidInventoryVersion;
+    else if (Request.From.Kind == ERaidContainerKind::Chest && Result.Chest) Result.FromVersion = Result.Chest->LootVersion;
+    else if (Request.From.Kind == ERaidContainerKind::Ground && Result.Ground) Result.FromVersion = Result.Ground->LootVersion;
+    if (Request.To.Kind == ERaidContainerKind::Self) Result.ToVersion = RaidInventoryVersion;
+    else if (Request.To.Kind == ERaidContainerKind::Chest && Result.Chest) Result.ToVersion = Result.Chest->LootVersion;
+    else if (Request.To.Kind == ERaidContainerKind::Ground && Result.Ground) Result.ToVersion = Result.Ground->LootVersion;
+    return Result;
+}
+
+void ARuinsMapCharacter::SendTransferResult(const FRaidItemTransferResult& Result)
+{
+    LastTransferResult = Result;
+    ClientRaidTransferResult(Result);
+}
+
+void ARuinsMapCharacter::ServerTransferItem_Implementation(FRaidItemTransferRequest Request)
+{
+    auto Fail = [this, &Request](const FString& Reason)
+    {
+        UInventoryComponent* FromInventory = nullptr;
+        UInventoryComponent* ToInventory = nullptr;
+        AExtractionChest* FromChest = nullptr;
+        AExtractionChest* ToChest = nullptr;
+        ARaidGroundLoot* FromGround = nullptr;
+        ARaidGroundLoot* ToGround = nullptr;
+        int32 FromVersion = 0, ToVersion = 0;
+        FString Ignored;
+        ResolveRaidContainer(Request.From, FromInventory, FromVersion, FromChest, FromGround, Ignored);
+        ResolveRaidContainer(Request.To, ToInventory, ToVersion, ToChest, ToGround, Ignored);
+        const FRaidItemTransferResult Result = BuildTransferResult(Request, false, Reason,
+            FromInventory, ToInventory, FromVersion, ToVersion,
+            FromChest ? FromChest : ToChest, FromGround ? FromGround : ToGround);
+        SendTransferResult(Result);
+    };
+
+    if (!CanPerformAuthorityAction() || !bServerRaidInventoryOpen || (Locomotion && Locomotion->IsAttacking()))
+    {
+        Fail(TEXT("当前无法操作背包"));
+        return;
+    }
+    if (Request.RequestId <= 0) return;
+    if (Request.RequestId == LastTransferRequestId)
+    {
+        ClientRaidTransferResult(LastTransferResult);
+        return;
+    }
+    if (Request.RequestId < LastTransferRequestId)
+    {
+        Fail(TEXT("请求已过期，请刷新容器"));
+        return;
+    }
+
+    UInventoryComponent* Source = nullptr;
+    UInventoryComponent* Target = nullptr;
+    AExtractionChest* SourceChest = nullptr;
+    AExtractionChest* TargetChest = nullptr;
+    ARaidGroundLoot* SourceGround = nullptr;
+    ARaidGroundLoot* TargetGround = nullptr;
+    int32 SourceVersion = 0, TargetVersion = 0;
+    FString Error;
+    if (!ResolveRaidContainer(Request.From, Source, SourceVersion, SourceChest, SourceGround, Error) ||
+        !ResolveRaidContainer(Request.To, Target, TargetVersion, TargetChest, TargetGround, Error))
+    {
+        Fail(Error.IsEmpty() ? TEXT("容器不可用") : Error);
+        return;
+    }
+    if (Request.To.Kind == ERaidContainerKind::Ground)
+    {
+        Fail(TEXT("不能直接把物品放进地面"));
+        return;
+    }
+    if (Request.From.Kind != ERaidContainerKind::Self && Request.To.Kind != ERaidContainerKind::Self)
+    {
+        Fail(TEXT("必须有一端是自身背包"));
+        return;
+    }
+    if (Request.From.Kind == Request.To.Kind && Request.From.Id == Request.To.Id && !Request.From.IsSelf())
+    {
+        Fail(TEXT("不能在同一容器内转移"));
+        return;
+    }
+    if (Request.FromVersion != SourceVersion || Request.ToVersion != TargetVersion)
+    {
+        Fail(TEXT("容器内容已变化，请刷新后重试"));
+        return;
+    }
+    FInventoryItem Item;
+    if (!Source || !Target || !Source->FindItem(Request.UID, Item))
+    {
+        Fail(TEXT("物品已被移走"));
+        return;
+    }
+    if (Request.Slot < INDEX_NONE || Request.Slot >= Target->GetSlots().Num()
+        || (Request.Slot == INDEX_NONE && (Request.Cell.X < 0 || Request.Cell.Y < 0
+            || Request.Cell.X >= Target->GridWidth || Request.Cell.Y >= Target->GridHeight)))
+    {
+        Fail(TEXT("目标位置无效"));
+        return;
+    }
+
+    bool bMoved = false;
+    if (Source == Target)
+    {
+        bMoved = InventoryComponent->MoveDraggedItem(InventoryComponent, Request.UID,
+            Request.bRotated, Request.Cell, Request.Slot);
+    }
+    else if (Target->CanTransfer(Source, Request.UID, Request.bRotated, Request.Cell, Request.Slot))
+    {
+        bMoved = Target->Transfer(Source, Request.UID, Request.bRotated, Request.Cell, Request.Slot);
+    }
+    if (!bMoved)
+    {
+        Fail(TEXT("目标空间不足或物品状态已变化"));
+        return;
+    }
+
+    // 等两个容器的最终状态都提交后再更新容器版本并广播给观察者。
+    if (SourceChest)
+    {
+        SourceChest->SyncLoot();
+        SourceChest->NotifyObservers();
+    }
+    if (TargetChest)
+    {
+        TargetChest->SyncLoot();
+        TargetChest->NotifyObservers();
+    }
+    if (SourceGround && IsValid(SourceGround)) SourceGround->Sync();
+
+    FRaidItemTransferResult Result = BuildTransferResult(Request, true, FString(), Source, Target,
+        SourceChest ? SourceChest->LootVersion : SourceVersion,
+        TargetChest ? TargetChest->LootVersion : TargetVersion,
+        SourceChest ? SourceChest : TargetChest, SourceGround);
+    LastTransferRequestId = Request.RequestId;
+    SendTransferResult(Result);
+}
+
+void ARuinsMapCharacter::ClientRaidTransferResult_Implementation(FRaidItemTransferResult Result)
+{
+    if (Result.SelfVersion > 0) RaidInventoryVersion = Result.SelfVersion;
+    if (Result.From.Kind == ERaidContainerKind::Self || Result.To.Kind == ERaidContainerKind::Self)
+        ClientRaidInventoryVersion = Result.SelfVersion;
+    if (Result.Chest)
+    {
+        if (!Result.Chest->Loot->ItemTable)
+            Result.Chest->Loot->ItemTable = InventoryComponent->ItemTable
+                ? InventoryComponent->ItemTable
+                : GetDefault<URaidLootSettings>()->ItemDefinitions.LoadSynchronous();
+        if (Result.From.Kind == ERaidContainerKind::Chest) Result.Chest->Loot->LoadContents(Result.FromItems);
+        if (Result.To.Kind == ERaidContainerKind::Chest) Result.Chest->Loot->LoadContents(Result.ToItems);
+        Result.Chest->LootVersion = Result.From.Kind == ERaidContainerKind::Chest ? Result.FromVersion : Result.ToVersion;
+        Result.Chest->SnapshotVersion = Result.Chest->LootVersion;
+    }
+    if (Result.Ground && IsValid(Result.Ground))
+    {
+        if (!Result.Ground->Items->ItemTable)
+            Result.Ground->Items->ItemTable = InventoryComponent->ItemTable
+                ? InventoryComponent->ItemTable
+                : GetDefault<URaidLootSettings>()->ItemDefinitions.LoadSynchronous();
+        Result.Ground->Items->LoadContents(Result.From.Kind == ERaidContainerKind::Ground ? Result.FromItems : Result.ToItems);
+        Result.Ground->SnapshotVersion = Result.From.Kind == ERaidContainerKind::Ground ? Result.FromVersion : Result.ToVersion;
+    }
+    if (Result.From.Kind == ERaidContainerKind::Self || Result.To.Kind == ERaidContainerKind::Self)
+        InventoryComponent->LoadContents(Result.SelfItems);
+    if (!Result.bSuccess && !Result.Reason.IsEmpty()) ShowNotice(Result.Reason);
+}
+
+void ARuinsMapCharacter::ServerDropRaidItem_Implementation(FRaidDropRequest Request)
+{
+    auto FailDrop = [this, &Request](const FString& Reason)
+    {
+        FRaidDropResult Result;
+        Result.RequestId = Request.RequestId;
+        Result.bSuccess = false;
+        Result.Reason = Reason;
+        Result.SelfItems = InventoryComponent->Contents();
+        Result.SelfVersion = RaidInventoryVersion;
+        LastDropResult = Result;
+        ClientRaidDropResult(Result);
+    };
+    if (!CanPerformAuthorityAction() || !bServerRaidInventoryOpen || (Locomotion && Locomotion->IsAttacking()))
+    {
+        FailDrop(TEXT("当前无法丢弃物品"));
+        return;
+    }
+    if (Request.RequestId <= 0) return;
+    if (Request.RequestId == LastDropRequestId)
+    {
+        ClientRaidDropResult(LastDropResult);
+        return;
+    }
+    if (Request.RequestId < LastDropRequestId)
+    {
+        FailDrop(TEXT("请求已过期，请刷新背包"));
+        return;
+    }
+    if (Request.From.Kind != ERaidContainerKind::Self || Request.FromVersion != RaidInventoryVersion)
+    {
+        FailDrop(TEXT("背包内容已变化，请刷新后重试"));
+        return;
+    }
+    if (!DropAtFeet(InventoryComponent, Request.UID))
+    {
+        FailDrop(TEXT("无法丢弃：地面或物品状态不可用"));
+        return;
+    }
+    FRaidDropResult Result;
+    Result.RequestId = Request.RequestId;
+    Result.bSuccess = true;
+    Result.SelfItems = InventoryComponent->Contents();
+    Result.SelfVersion = RaidInventoryVersion;
+    LastDropRequestId = Request.RequestId;
+    LastDropResult = Result;
+    ClientRaidDropResult(Result);
+}
+
+void ARuinsMapCharacter::ClientRaidDropResult_Implementation(FRaidDropResult Result)
+{
+    if (Result.SelfVersion > 0) RaidInventoryVersion = Result.SelfVersion;
+    ClientRaidInventoryVersion = Result.SelfVersion;
+    InventoryComponent->LoadContents(Result.SelfItems);
+    if (!Result.bSuccess && !Result.Reason.IsEmpty()) ShowNotice(Result.Reason);
+}
+
+void ARuinsMapCharacter::ServerCloseRaidContainer_Implementation(AExtractionChest* Chest)
+{
+    CloseRaidContainerAuthority(Chest);
+}
+
+void ARuinsMapCharacter::ServerSetRaidInventoryOpen_Implementation(bool bOpen)
+{
+    SetRaidInventoryOpenAuthority(bOpen);
+}
+
+void ARuinsMapCharacter::ClientCloseRaidContainer_Implementation(AExtractionChest* Chest)
+{
+    if (!Chest || SearchedChest.Get() == Chest) CloseStorageLocal(false);
+}
+
+void ARuinsMapCharacter::SetRaidInventoryOpenAuthority(bool bOpen)
+{
+    if (!HasAuthority()) return;
+    bServerRaidInventoryOpen = bOpen;
+    if (bOpen && UseAbility.IsValid())
+    {
+        auto* ASC = GetAbilitySystemComponent();
+        const auto* Spec = ASC ? ASC->FindAbilitySpecFromHandle(UseAbility) : nullptr;
+        if (Spec && Spec->IsActive()) CancelItemUse();
+    }
+}
+
+void ARuinsMapCharacter::CloseRaidContainerAuthority(AExtractionChest* Chest)
+{
+    AExtractionChest* Target = IsValid(Chest) ? Chest : SearchedChest.Get();
+    const bool bCurrent = !IsValid(Target) || SearchedChest.Get() == Target;
+    if (IsValid(Target))
+    {
+        Target->RemoveObserver(this);
+        if (SearchedChest.Get() == Target) SearchedChest.Reset();
+    }
+    // 旧容器被清理时如果玩家已经打开了新容器，不能把新容器的 UI/权限一起关掉。
+    if (!bCurrent) return;
+    bServerRaidInventoryOpen = false;
+    if (IsLocallyControlled()) CloseStorageLocal(false);
+    else ClientCloseRaidContainer(Target);
+}
+
 void ARuinsMapCharacter::OnRep_RaidItems()
 {
     if (!InventoryComponent->ItemTable)
         InventoryComponent->ItemTable = GetDefault<URaidLootSettings>()->ItemDefinitions.LoadSynchronous();
     InventoryComponent->LoadContents(RaidItems);
+    ClientRaidInventoryVersion = RaidInventoryVersion;
+}
+
+void ARuinsMapCharacter::OnRep_RaidInventoryVersion()
+{
+    // 客户端在收到服务端版本后立即用新版本提交后续请求；无需重建 UI。
 }
 
 void ARuinsMapCharacter::OnRep_VisibleWeapon()
@@ -944,25 +1401,47 @@ void ARuinsMapCharacter::ToggleStorage()
     View->AddViewportWidgetContent(StoragePanel.ToSharedRef(),80);
     FInputModeUIOnly Input;Input.SetWidgetToFocus(Builder.FocusTarget.Pin());PC->SetInputMode(Input);
     PC->bShowMouseCursor=true;OnInventoryOpened();
+    if (!HasAuthority()) ServerSetRaidInventoryOpen(true);
+    else bServerRaidInventoryOpen=true;
 }
 void ARuinsMapCharacter::CloseStorage()
 {
-    if(!StoragePanel)return;
-    if(auto* View=GetWorld()->GetGameViewport())View->RemoveViewportWidgetContent(StoragePanel.ToSharedRef());
-    SearchedChest.Reset();StoragePanel.Reset();bInventoryOpen=false;
-    if(MinimapPanel)MinimapPanel->SetVisibility(EVisibility::HitTestInvisible);
-    if(auto* PC=StorageController.Get())
+    CloseStorageLocal(true);
+}
+void ARuinsMapCharacter::CloseStorageLocal(bool bNotifyServer)
+{
+    if (bNotifyServer)
     {
-        for(const auto& Actor:HiddenForStorage)
-            if(Actor.IsValid())PC->HiddenActors.Remove(Actor.Get());
-        PC->SetIgnoreMoveInput(false);PC->SetIgnoreLookInput(false);
-        PC->SetInputMode(FInputModeGameOnly());PC->bShowMouseCursor=false;
+        if (HasAuthority())
+        {
+            if (auto* Chest=SearchedChest.Get()) CloseRaidContainerAuthority(Chest);
+            else bServerRaidInventoryOpen=false;
+        }
+        else
+        {
+            if (auto* Chest=SearchedChest.Get()) ServerCloseRaidContainer(Chest);
+            ServerSetRaidInventoryOpen(false);
+        }
+    }    if (StoragePanel)
+    {
+        if(auto* View=GetWorld()->GetGameViewport())View->RemoveViewportWidgetContent(StoragePanel.ToSharedRef());
+        if(MinimapPanel)MinimapPanel->SetVisibility(EVisibility::HitTestInvisible);
+        if(auto* PC=StorageController.Get())
+        {
+            for(const auto& Actor:HiddenForStorage)
+                if(Actor.IsValid())PC->HiddenActors.Remove(Actor.Get());
+            PC->SetIgnoreMoveInput(false);PC->SetIgnoreLookInput(false);
+            PC->SetInputMode(FInputModeGameOnly());PC->bShowMouseCursor=false;
+        }
+        OnInventoryClosed();
     }
-    HiddenForStorage.Reset();StorageController.Reset();OnInventoryClosed();
+    SearchedChest.Reset();StoragePanel.Reset();bInventoryOpen=false;
+    HiddenForStorage.Reset();StorageController.Reset();
 }
 void ARuinsMapCharacter::EndPlay(const EEndPlayReason::Type Reason)
 {
-    CloseStorage();
+    if (HasAuthority()) CloseRaidContainerAuthority();
+    CloseStorageLocal(false);
     RemoveMapWidgets();
     CancelItemUse();
     Super::EndPlay(Reason);
@@ -970,9 +1449,10 @@ void ARuinsMapCharacter::EndPlay(const EEndPlayReason::Type Reason)
 
 void ARuinsMapCharacter::UnPossessed()
 {
+    if (HasAuthority()) CloseRaidContainerAuthority();
+    CloseStorageLocal(false);
     CancelItemUse();
     Locomotion->StopAttack();
-    CloseStorage();
     RemoveMapWidgets();
     Super::UnPossessed();
 }
@@ -1013,23 +1493,35 @@ void ARuinsMapCharacter::NotifyRaidInteraction(const FString& Text)
 }
 
 void ARuinsMapCharacter::ClientOpenRaidContainer_Implementation(AExtractionChest* Chest,
-    const TArray<FInventoryItem>& Items, int32 GridWidth, int32 GridHeight)
+    const TArray<FInventoryItem>& Items, int32 GridWidth, int32 GridHeight, int32 Version)
+{
+    ApplyRaidContainerSnapshot(Chest, Items, GridWidth, GridHeight, Version);
+}
+
+void ARuinsMapCharacter::ApplyRaidContainerSnapshot(AExtractionChest* Chest,
+    const TArray<FInventoryItem>& Items, int32 GridWidth, int32 GridHeight, int32 Version)
 {
     if (!IsValid(Chest)) return;
     // 已经打开同一个容器时只刷新内容，避免每次拾取都关闭再打开界面。
     const bool bAlreadyOpen = StoragePanel.IsValid() && SearchedChest.Get() == Chest;
     if (!bAlreadyOpen)
     {
-        CloseStorage();
+        CloseStorageLocal(false);
         SearchedChest = Chest;
     }
     if (Chest->Loot)
     {
         // 只用于表现层展示箱内物品；权威内容与拾取结果仍以服务器为准。
+        if (!Chest->Loot->ItemTable)
+            Chest->Loot->ItemTable = InventoryComponent->ItemTable
+                ? InventoryComponent->ItemTable
+                : GetDefault<URaidLootSettings>()->ItemDefinitions.LoadSynchronous();
         Chest->Loot->GridWidth = FMath::Max(1, GridWidth);
         Chest->Loot->GridHeight = FMath::Max(1, GridHeight);
         Chest->Loot->LoadContents(Items);
     }
+    Chest->LootVersion = Version;
+    Chest->SnapshotVersion = Version;
     if (!bAlreadyOpen) ToggleStorage();
 }
 
@@ -1074,38 +1566,63 @@ bool ARuinsMapCharacter::CanUseLoot(UInventoryComponent* Container)const
 }
 void ARuinsMapCharacter::PickupGround(ARaidGroundLoot* Ground)
 {
-    if(!HasAuthority() || !Ground || !Ground->Reachable(this))return;
+    if(!HasAuthority() || !Ground || !CanPerformAuthorityAction() || !Ground->Reachable(this))return;
     auto Contents=Ground->Items->GetGridItems();
     if(Contents.IsEmpty())return;
-    auto& Stack=Contents[0];
-    int32 Count=InventoryComponent->ReceiveLoot(Stack.ItemID,Stack.StackCount);
-    if(!Count){NotifyRaidInteraction(TEXT("背包空间不足 · Tab 整理"));return;}
-    Stack.StackCount-=Count;if(!Stack.StackCount)Contents.Reset();
-    Ground->Items->LoadContents(Contents);Ground->Sync();
-    NotifyRaidInteraction(FString::Printf(TEXT("已拾取 ×%d"),Count));
+    int32 TakenTotal=0;
+    // 逐摞接收，部分接收后保留剩余；不能因为第一摞取空就清掉后面尚未拾取的物品。
+    for(int32 Index=0; Index<Contents.Num();)
+    {
+        const int32 Count=InventoryComponent->ReceiveLoot(Contents[Index].ItemID,Contents[Index].StackCount);
+        if(Count>0){TakenTotal+=Count;Contents[Index].StackCount-=Count;}
+        if(Contents[Index].StackCount<=0)Contents.RemoveAt(Index);
+        else ++Index;
+    }
+    if(!TakenTotal){NotifyRaidInteraction(TEXT("背包空间不足 · Tab 整理"));return;}
+    Ground->Items->LoadContents(Contents);
+    Ground->Sync();
+    NotifyRaidInteraction(FString::Printf(TEXT("已拾取 ×%d"),TakenTotal));
 }
 bool ARuinsMapCharacter::DropAtFeet(UInventoryComponent* From,int32 UID)
 {
-    auto* Q=GetGameInstance()->GetSubsystem<URuinsQuests>();
-    FInventoryItem I;
-    if(!HasAuthority() || !bInventoryOpen || (From!=InventoryComponent && From!=Q->Safe) || !From->FindItem(UID,I))return false;
+    if(!HasAuthority() || !CanPerformAuthorityAction() || !From)return false;
+    auto* Q=GetGameInstance()?GetGameInstance()->GetSubsystem<URuinsQuests>():nullptr;
+    if(!Q || (From!=InventoryComponent && From!=Q->Safe))return false;
+    FInventoryItem Check;
+    if(!From->FindItem(UID,Check))return false;
+
     FHitResult Floor;
     if(!GetWorld()->LineTraceSingleByChannel(Floor,GetActorLocation(),GetActorLocation()-FVector(0,0,230),ECC_Visibility,FCollisionQueryParams(SCENE_QUERY_STAT(DropFloor),false,this)))return false;
-    FTransform T(Floor.ImpactPoint+FVector(0,0,14));
+    const FTransform T(Floor.ImpactPoint+FVector(0,0,14));
     auto* Ground=GetWorld()->SpawnActorDeferred<ARaidGroundLoot>(ARaidGroundLoot::StaticClass(),T);
     if(!Ground)return false;
     Ground->PointID=FGuid::NewGuid().ToString();
     Ground->Items->ItemTable=InventoryComponent->ItemTable;
     Ground->Items->GridWidth=Ground->Items->GridHeight=FMath::Max(InventoryComponent->GridWidth,InventoryComponent->GridHeight);
     Ground->AppearanceChance=0;
-    auto& Record=GetWorld()->GetSubsystem<URaidLootState>()->Records.FindOrAdd(Ground->PointID);
-    I.GridX=I.GridY=0;I.Container=EContainerType::Grid;I.SlotIndex=INDEX_NONE;
-    Record.Items={I};Record.Searched=true;
-    Ground->FinishSpawning(T);
-    const auto Before=From->Contents();From->DropItem(UID);
-    if(From==Q->Safe && !Q->SaveStorage()){
-        From->LoadContents(Before);Ground->Items->LoadContents({});Ground->Sync();return false;
+    auto* State=GetWorld()->GetSubsystem<URaidLootState>();
+    auto& Record=State->Records.FindOrAdd(Ground->PointID);
+
+    // 先移除来源，再完成掉落物；任何一步失败都回滚，避免“背包还在 + 地面也有”。
+    const auto Before=From->Contents();
+    FInventoryItem Dropped=From->DropItem(UID);
+    if(Dropped.IsEmpty() || Dropped.UID!=UID)
+    {
+        From->LoadContents(Before);
+        Ground->Destroy();
+        State->Records.Remove(Ground->PointID);
+        return false;
     }
+    if(From==Q->Safe && !Q->SaveStorage())
+    {
+        From->LoadContents(Before);
+        Ground->Destroy();
+        State->Records.Remove(Ground->PointID);
+        return false;
+    }
+    Dropped.GridX=Dropped.GridY=0;Dropped.Container=EContainerType::Grid;Dropped.SlotIndex=INDEX_NONE;
+    Record.Items={Dropped};Record.Searched=true;
+    Ground->FinishSpawning(T);
     for(TActorIterator<ARuinsCoreAltar> It(GetWorld());It;++It)
         if(It->OfferDropped(this,Ground))break;
     return true;

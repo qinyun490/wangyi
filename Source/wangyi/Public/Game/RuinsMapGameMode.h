@@ -79,6 +79,9 @@ class WANGYI_API ARuinsMapGameMode : public ASurvivalGameMode
 public:
     ARuinsMapGameMode();
     virtual void RestartPlayer(AController* NewPlayer) override;
+    /** 出生区域预加载半径；1 表示包含对角线邻居的 3×3，联机与单机共用。 */
+    UPROPERTY(Config, EditDefaultsOnly, Category="出生", meta=(DisplayName="出生预加载半径", ClampMin="0", ClampMax="3"))
+    int32 SpawnPreloadRadius = 1;
 private:
     TWeakObjectPtr<AController> PendingLocalSpawn;
     void SpawnLocalPlayerWhenReady();

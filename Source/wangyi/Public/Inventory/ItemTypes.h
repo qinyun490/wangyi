@@ -98,6 +98,10 @@ struct FItemDefinition : public FTableRowBase
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="物品", meta = (DisplayName="撤离价值", ClampMin = "0"))
 	int32 ExtractionValue = 0;
+
+	/** 单件重量（kg）；背包总负重按该值乘以堆叠数量计算。 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="物品", meta=(DisplayName="单件重量（kg）", ClampMin="0"))
+	float Weight = 1.f;
 };
 
 // 背包里的一个具体物品实例：记录"它在哪、有几个"

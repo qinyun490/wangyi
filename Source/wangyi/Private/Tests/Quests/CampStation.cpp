@@ -8,6 +8,20 @@
 #include "GameFramework/Pawn.h"
 #include "Engine/World.h"
 
+void ACampStation::BeginPlay()
+{
+    Super::BeginPlay();
+    // 设施模型本体如果没有可见性碰撞，就在原模型上启用查询碰撞，不调整位置/尺寸。
+    if (auto* Mesh = GetStaticMeshComponent();
+        Mesh && Mesh->GetStaticMesh() && Mesh->GetCollisionEnabled() == ECollisionEnabled::NoCollision)
+    {
+        Mesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+        Mesh->SetCollisionObjectType(ECC_WorldDynamic);
+        Mesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+        Mesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+    }
+}
+
 FString ACampStation::DisplayName() const
 {
     switch (StationType)

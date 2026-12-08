@@ -4,10 +4,14 @@
 #include "Components/BoxComponent.h"
 #include "Characters/RuinsMapCharacter.h"
 #include "Components/SceneComponent.h"
+#include "CollisionQueryParams.h"
+#include "Engine/OverlapResult.h"
+#include "Engine/StaticMeshActor.h"
 #include "Game/RuinsMapGameMode.h"
 #include "Inventory/InventoryComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "EngineUtils.h"
+#include "Net/UnrealNetwork.h"
 
 AExtractionZone::AExtractionZone()
 {
@@ -24,10 +28,45 @@ AExtractionChest::AExtractionChest()
 {
  RootComponent=CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
  Loot=CreateDefaultSubobject<UInventoryComponent>(TEXT("Loot"));Loot->Slots.Reset();
+ PrimaryActorTick.bCanEverTick=true;
 }
 void AExtractionChest::BeginPlay()
 {
  Super::BeginPlay();
+ // 容器本身没有模型；把附近的展示模型映射到本容器，射线命中模型时通过 Owner
+ // 解析到真正的容器，沿用的是美术模型原本的大小和位置，不额外加碰撞盒。
+ if (UWorld* World = GetWorld())
+ {
+  TArray<FOverlapResult> Overlaps;
+  FCollisionObjectQueryParams Objects;
+  Objects.AddObjectTypesToQuery(ECC_WorldStatic);
+  Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
+  FCollisionQueryParams Params(SCENE_QUERY_STAT(ChestVisualMap), false, this);
+  if (World->OverlapMultiByObjectType(Overlaps, GetActorLocation(), FQuat::Identity, Objects,
+      FCollisionShape::MakeSphere(160.f), Params))
+  {
+   for (const FOverlapResult& Overlap : Overlaps)
+   {
+    AActor* Visual = Overlap.GetActor();
+    if (!Visual || Visual == this || !Visual->ActorHasTag(TEXT("RuinsLootVisual")) ||
+        Visual->GetOwner()) continue;
+    Visual->SetOwner(this);
+    // 若外观模型本身没有可见性碰撞，就在原模型上启用查询碰撞，尺寸和位置保持不变。
+    if (auto* MeshActor = Cast<AStaticMeshActor>(Visual))
+    {
+     if (auto* Mesh = MeshActor->GetStaticMeshComponent();
+         Mesh && Mesh->GetCollisionEnabled() == ECollisionEnabled::NoCollision)
+     {
+      Mesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+      Mesh->SetCollisionObjectType(ECC_WorldDynamic);
+      Mesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+      Mesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+     }
+    }
+    break;
+   }
+  }
+ }
  if(PointID.IsEmpty())PointID=GetPathName();
  const bool Underground=GetLevel()->GetOutermost()->GetName().EndsWith(TEXT("L_地下")) || GetActorLocation().Z < -500;
  if(LootPool.IsNone())LootPool=Underground?TEXT("Altar"):((FCrc::StrCrc32(*GetName())%3)==0?TEXT("Armory"):TEXT("Crate"));
@@ -60,6 +99,67 @@ void AExtractionChest::SyncLoot()
 {
  auto& Record=GetWorld()->GetSubsystem<URaidLootState>()->Records.FindOrAdd(PointID);
  Record.Items=Loot->GetGridItems();Record.Searched=bOpened;
+ ++LootVersion;
+ ForceNetUpdate();
+}
+void AExtractionChest::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+ Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+ DOREPLIFETIME(AExtractionChest, LootVersion);
+}
+bool AExtractionChest::AddObserver(ARuinsMapCharacter* Player)
+{
+ if(!HasAuthority()||!IsValid(Player)||!Player->CanPerformAuthorityAction()||!CanSearch(Player))return false;
+ Observers.Add(Player);
+ return true;
+}
+void AExtractionChest::RemoveObserver(ARuinsMapCharacter* Player)
+{
+ if(Player)Observers.Remove(Player);
+}
+bool AExtractionChest::IsObserver(const ARuinsMapCharacter* Player) const
+{
+ return Player && Observers.Contains(const_cast<ARuinsMapCharacter*>(Player));
+}
+void AExtractionChest::NotifyObservers()
+{
+ if(!HasAuthority())return;
+ TArray<TWeakObjectPtr<ARuinsMapCharacter>> Snapshot=Observers.Array();
+ for(const auto& Weak:Snapshot)
+ {
+  auto* Player=Weak.Get();
+  if(!Player)continue;
+  if(Player->IsLocallyControlled())
+   Player->ApplyRaidContainerSnapshot(this,Loot->GetGridItems(),Loot->GridWidth,Loot->GridHeight,LootVersion);
+  else
+   Player->ClientOpenRaidContainer(this,Loot->GetGridItems(),Loot->GridWidth,Loot->GridHeight,LootVersion);
+ }
+}
+void AExtractionChest::Tick(float DeltaSeconds)
+{
+ Super::Tick(DeltaSeconds);
+ if(!HasAuthority()||Observers.IsEmpty())return;
+ TArray<TWeakObjectPtr<ARuinsMapCharacter>> Snapshot=Observers.Array();
+ for(const auto& Weak:Snapshot)
+ {
+  auto* Player=Weak.Get();
+  if(!Player){Observers.Remove(Weak);continue;}
+  if(!Player->CanPerformAuthorityAction()||!CanSearch(Player)||Player->SearchedChest.Get()!=this)
+  {
+   Player->CloseRaidContainerAuthority(this);
+  }
+ }
+}
+void AExtractionChest::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+ if(HasAuthority())
+ {
+  TArray<TWeakObjectPtr<ARuinsMapCharacter>> Snapshot=Observers.Array();
+  for(const auto& Weak:Snapshot)
+   if(auto* Player=Weak.Get())Player->CloseRaidContainerAuthority(this);
+  Observers.Reset();
+ }
+ Super::EndPlay(EndPlayReason);
 }
 bool AExtractionChest::CanSearch(const AActor* Player)const
 {
@@ -71,30 +171,33 @@ bool AExtractionChest::CanSearch(const AActor* Player)const
 bool AExtractionChest::Open(ACombatCharacter* Player)
 {
  auto* Mode=GetWorld()->GetAuthGameMode<ASurvivalGameMode>();
- if(!HasAuthority() || !Mode || !Mode->IsRunning() || !Mode->IsActiveRaidPlayer(Player) || Player->Health<=0 || !CanSearch(Player))return false;
- // 权限校验在服务器完成后，把“打开搜刮界面”这件事定向发给所属客户端；
- // 服务器不直接操作远程客户端的界面。
- auto Show=[&]()
+ auto* Explorer=Cast<ARuinsMapCharacter>(Player);
+ if(!HasAuthority() || !Mode || !Mode->IsRunning() || !Mode->IsActiveRaidPlayer(Player)
+  || !Explorer || Player->Health<=0 || !CanSearch(Player))return false;
+
+ // 打开新容器前先撤销旧容器的观察资格，服务器只保留一个授权容器。
+ if(auto* Old=Explorer->SearchedChest.Get(); Old && Old!=this) Explorer->CloseRaidContainerAuthority(Old);
+
+ if(!bOpened)
  {
-  if(auto* Explorer=Cast<ARuinsMapCharacter>(Player))
-  {
-   if(Explorer->IsLocallyControlled()){Explorer->CloseStorage();Explorer->SearchedChest=this;Explorer->ToggleStorage();}
-   else Explorer->ClientOpenRaidContainer(this,Loot->GetGridItems(),Loot->GridWidth,Loot->GridHeight);
-  }
- };
- if(bOpened){Show();return true;}
- auto P=GetDefault<URaidLootSettings>()->Find(LootPool);
- if(!P)return false;
- if(auto* Bag=Player->FindComponentByClass<UInventoryComponent>())Loot->ItemTable=Bag->ItemTable;
- auto Random=GetWorld()->GetSubsystem<URaidLootState>()->Stream(PointID);
- Loot->GridWidth=FMath::Clamp(P->Width,1,8);Loot->GridHeight=FMath::Clamp(P->Height,1,9);
- if(ChainGroup=="Market_Key")Loot->ReceiveLoot("TaxSilver",1);
- if(ChainGroup=="Astral_Key")Loot->ReceiveLoot("StarRubbing",1);
- if(!RelicID.IsNone())Loot->ReceiveLoot(RelicID,1);
- P->Roll(Loot,Random);
- bOpened=true;SyncLoot();Mode->AddGold(GoldReward);
- UnlockLinkedChests();
- OnOpened();Show();return true;
+  auto P=GetDefault<URaidLootSettings>()->Find(LootPool);
+  if(!P)return false;
+  if(auto* Bag=Player->FindComponentByClass<UInventoryComponent>())Loot->ItemTable=Bag->ItemTable;
+  auto Random=GetWorld()->GetSubsystem<URaidLootState>()->Stream(PointID);
+  Loot->GridWidth=FMath::Clamp(P->Width,1,8);Loot->GridHeight=FMath::Clamp(P->Height,1,9);
+  if(ChainGroup=="Market_Key")Loot->ReceiveLoot("TaxSilver",1);
+  if(ChainGroup=="Astral_Key")Loot->ReceiveLoot("StarRubbing",1);
+  if(!RelicID.IsNone())Loot->ReceiveLoot(RelicID,1);
+  P->Roll(Loot,Random);
+  bOpened=true;SyncLoot();Mode->AddGold(GoldReward);
+  UnlockLinkedChests();
+  OnOpened();
+ }
+ if(!AddObserver(Explorer))return false;
+ Explorer->SearchedChest=this;
+ Explorer->SetRaidInventoryOpenAuthority(true);
+ NotifyObservers();
+ return true;
 }
 bool AExtractionChest::UnlockLinkedChests()
 {
@@ -135,38 +238,24 @@ void AExtractionChest::Interact_Implementation(AActor* Interactor)
     auto* Player = Cast<ARuinsMapCharacter>(Interactor);
     if (!HasAuthority() || !Player) return;
 
-    // 原 ServerRaidInteract 的容器分支：首次交互搜索，之后每次交互尝试拿取一摞。
-    const bool bAlreadySearched = Player->SearchedChest.Get() == this;
+    const bool bFirstSearch = !bOpened;
     if (!Open(Player))
     {
         Player->NotifyRaidInteraction(TEXT("当前无法搜索容器"));
         return;
     }
-    Player->SearchedChest = this;
-    const auto Contents = Loot->GetGridItems();
-    if (Contents.IsEmpty())
-    {
-        Player->NotifyRaidInteraction(TEXT("容器已空"));
-        return;
-    }
-    if (!bAlreadySearched)
+    if (bFirstSearch)
     {
         // 首次搜索联动宝箱时授予对应钥匙，与单机流程保持一致。
         if (!ChainGroup.IsNone())
             for (TActorIterator<ARuinsMapDoor> It(GetWorld()); It; ++It)
                 if (It->KeyId == ChainGroup) { Player->GrantKey(ChainGroup); break; }
         Player->NotifyRaidInteraction(FString::Printf(TEXT("已搜索 · +%d 金币"), GoldReward));
-        return;
     }
-    const bool bMoved = Player->InventoryComponent->AutoTransfer(Loot, Contents[0].UID);
-    if (bMoved)
+    else
     {
-        SyncLoot();
-        // 拾取后把最新箱内内容再同步给远程客户端，避免已打开的界面停留在旧数量。
-        if (!Player->IsLocallyControlled())
-            Player->ClientOpenRaidContainer(this, Loot->GetGridItems(), Loot->GridWidth, Loot->GridHeight);
+        Player->NotifyRaidInteraction(TEXT("正在查看容器 · 拖拽物品进行搜刮"));
     }
-    Player->NotifyRaidInteraction(bMoved ? FString(TEXT("已从容器拾取")) : FString(TEXT("背包空间不足")));
 }
 
 float AExtractionChest::GetInteractionRadius_Implementation()

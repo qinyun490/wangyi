@@ -50,7 +50,11 @@ ARaidGroundLoot::ARaidGroundLoot()
     Visual=CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PickupMesh"));RootComponent=Visual;
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Mesh(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
     if(Mesh.Succeeded())Visual->SetStaticMesh(Mesh.Object);
-    Visual->SetCollisionEnabled(ECollisionEnabled::NoCollision);Visual->SetCanEverAffectNavigation(false);
+    Visual->SetCollisionEnabled(ECollisionEnabled::QueryOnly);Visual->SetCanEverAffectNavigation(false);
+    // 用现有展示模型的碰撞做视线命中，不新增碰撞体；大小和位置即模型本身。
+    Visual->SetCollisionObjectType(ECC_WorldDynamic);
+    Visual->SetCollisionResponseToAllChannels(ECR_Ignore);
+    Visual->SetCollisionResponseToChannel(ECC_Visibility,ECR_Block);
     Items=CreateDefaultSubobject<UInventoryComponent>(TEXT("GroundStack"));Items->Slots.Reset();
 }
 void ARaidGroundLoot::BeginPlay()
@@ -74,6 +78,8 @@ void ARaidGroundLoot::Sync()
     if (!HasAuthority()) return;
     GroundItems = Items->GetGridItems();
     GetWorld()->GetSubsystem<URaidLootState>()->Records.FindOrAdd(PointID).Items=GroundItems;
+    ++LootVersion;
+    SnapshotVersion=LootVersion;
     if(GroundItems.IsEmpty()){Destroy();return;}
     UpdateVisual(GroundItems);
     ForceNetUpdate();
@@ -83,6 +89,7 @@ void ARaidGroundLoot::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(ARaidGroundLoot, GroundItems);
+    DOREPLIFETIME(ARaidGroundLoot, LootVersion);
 }
 
 void ARaidGroundLoot::OnRep_GroundItems()
@@ -90,6 +97,7 @@ void ARaidGroundLoot::OnRep_GroundItems()
     if (!Items->ItemTable)
         Items->ItemTable = GetDefault<URaidLootSettings>()->ItemDefinitions.LoadSynchronous();
     Items->LoadContents(GroundItems);
+    SnapshotVersion=LootVersion;
     UpdateVisual(GroundItems);
 }
 

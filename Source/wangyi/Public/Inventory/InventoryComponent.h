@@ -25,6 +25,10 @@ public:
 	UFUNCTION(BlueprintPure, Category="背包", meta=(DisplayName="获取遗物价值"))
 	int32 GetRelicValue() const;
 
+	/** 当前负重（kg）：网格与专用槽位内物品的 单件重量 × 堆叠数量 之和。 */
+	UFUNCTION(BlueprintPure, Category="背包", meta=(DisplayName="获取当前负重"))
+	float GetCarriedWeight() const;
+
 	UFUNCTION(BlueprintCallable, Category="背包", meta=(DisplayName="清空背包"))
 	void ClearInventory();
 

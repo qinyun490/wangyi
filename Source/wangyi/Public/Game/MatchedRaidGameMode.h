@@ -12,12 +12,13 @@ class AMatchedRaidPlayerController : public APlayerController
     virtual void PawnLeavingGame() override;
 public:
     UFUNCTION(Client, Reliable)
-    void ClientPrepareRaidSpawn(FName GridName);
+    void ClientPrepareRaidSpawn(FName GridName, int32 PreloadRadius);
     FName PendingClientSpawnGrid;
+    int32 PendingClientSpawnRadius = 1;
     FName LastSpawnStage;
 };
 
-UCLASS()
+UCLASS(Config=Game)
 class WANGYI_API AMatchedRaidGameMode : public ARuinsMapGameMode
 {
     GENERATED_BODY()
@@ -67,7 +68,23 @@ private:
     TMap<TWeakObjectPtr<APlayerController>, int32> SeatByController;
     TSet<TWeakObjectPtr<APlayerController>> PendingSpawns;
     void SpawnReadySeats();
+    /** 三名玩家入场后，等待出生区域加载与服务端生成的总超时。与网络入场超时分开。 */
+    UPROPERTY(Config, EditDefaultsOnly, Category="出生", meta=(DisplayName="出生区域准备超时（秒）", ClampMin="10"))
+    float SpawnPrepTimeout = 120.f;
     double JoinDeadline = 0.0;
+    double SpawnPrepDeadline = 0.0;
     double EmptyDeadline = 0.0;
     bool bAdmittedGroup = false;
+
+private:
+    TArray<FName> SpawnCenters;
+    TArray<TArray<FName>> SeatSpawnCells;
+    TSet<FName> RequiredSpawnCells;
+    void InitializeSpawnPreload();
+    void RequestSpawnLevels();
+    bool AreServerSpawnLevelsReady(int32 Seat) const;
+    bool AreClientSpawnLevelsReady(const class UNetConnection* Connection, int32 Seat) const;
+    bool IsSeatReadyToSpawn(APlayerController* Controller, int32 Seat,
+        class APlayerStart*& OutStart, FName& OutStage);
+    void ReportSpawnStage(APlayerController* Controller, int32 Seat, FName Stage);
 };

@@ -1,4 +1,5 @@
 #include "Game/RuinsMapGameMode.h"
+#include "Game/RuinsGridMap.h"
 #include "Player/MatchPlayerController.h"
 #include "Quests/RuinsQuests.h"
 #include "Characters/RuinsMapCharacter.h"
@@ -222,14 +223,26 @@ void ARuinsMapGameMode::SpawnLocalPlayerWhenReady()
     AController* Controller = PendingLocalSpawn.Get();
     if (!Controller || Controller->GetPawn()) return;
 
-    ULevelStreaming* Surface = UGameplayStatics::GetStreamingLevel(this, FName(TEXT("L_地表")));
-    ULevelStreaming* SpawnGrid = UGameplayStatics::GetStreamingLevel(this, FName(TEXT("L_地表_A01")));
-    if (!Surface || !SpawnGrid) return;
-    Surface->SetShouldBeLoaded(true);
-    Surface->SetShouldBeVisible(true);
-    SpawnGrid->SetShouldBeLoaded(true);
-    SpawnGrid->SetShouldBeVisible(true);
-    if (!Surface->IsLevelVisible() || !SpawnGrid->IsLevelVisible()) return;
+    // 与联机共用同一套网格查询：出生中心 + 相邻网格（默认 3×3）。
+    TArray<ULevelStreaming*> Required;
+    if (ULevelStreaming* Surface = UGameplayStatics::GetStreamingLevel(this, FName(TEXT("L_地表"))))
+        Required.Add(Surface);
+    else
+        UE_LOG(LogTemp, Error, TEXT("单机出生缺少 L_地表 玩法子关卡"));
+    for (const FName& Cell : RuinsGridMap::AreaCells(FName(TEXT("L_地表_A01")), SpawnPreloadRadius))
+    {
+        if (ULevelStreaming* Stream = UGameplayStatics::GetStreamingLevel(this, Cell))
+            Required.Add(Stream);
+        else
+            UE_LOG(LogTemp, Error, TEXT("单机出生缺少网格 %s"), *Cell.ToString());
+    }
+    for (ULevelStreaming* Stream : Required)
+    {
+        Stream->SetShouldBeLoaded(true);
+        Stream->SetShouldBeVisible(true);
+    }
+    for (const ULevelStreaming* Stream : Required)
+        if (!Stream->IsLevelVisible() || !Stream->GetLoadedLevel()) return;
 
     for (TActorIterator<APlayerStart> Start(GetWorld()); Start; ++Start)
     {

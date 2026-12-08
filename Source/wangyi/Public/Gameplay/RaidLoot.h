@@ -98,6 +98,10 @@ public:
     UPROPERTY(EditAnywhere,Category="搜刮", meta=(DisplayName="地面物品池标识")) FName Pool=TEXT("SurfaceGround");
     UPROPERTY(EditAnywhere,Category="搜刮",meta=(DisplayName="出现概率", ClampMin="0",ClampMax="1")) float AppearanceChance=.55f;
     UPROPERTY(EditAnywhere,Category="搜刮", meta=(DisplayName="刷新点标识")) FString PointID;
+    /** 地面容器内容版本，供统一转移请求校验。 */
+    UPROPERTY(Replicated, BlueprintReadOnly, Category="地面掉落点", meta=(DisplayName="容器版本")) int32 LootVersion=0;
+    /** 客户端最近一次收到完整地面内容的版本。 */
+    int32 SnapshotVersion=0;
     bool Reachable(const AActor* Player)const;
     void Sync();
     virtual void BeginPlay() override;

@@ -1,10 +1,60 @@
 #include "Gameplay/InteractionComponent.h"
 #include "Gameplay/Interactable.h"
 #include "Engine/World.h"
+#include "Engine/Level.h"
 #include "EngineUtils.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/Pawn.h"
 #include "CollisionQueryParams.h"
+
+namespace
+{
+// 没有碰撞的交互对象（宝箱、地面物品、金币、祭坛）用相机射线与交互位置求交。
+// 这个半径是准星到交互点的容差，不是扫描半径。
+constexpr float AimRadius = 60.f;
+// 容器外观、地面等紧贴目标的命中点视为目标自身，不算遮挡。
+constexpr float TargetSurfaceAllowance = 50.f;
+
+FVector InteractionLocationOf(AActor* Target)
+{
+    const FVector Location = IInteractable::Execute_GetInteractionLocation(Target);
+    return Location.IsNearlyZero() ? Target->GetActorLocation() : Location;
+}
+
+AActor* ResolveInteractableFromHit(AActor* HitActor)
+{
+    for (int32 Depth = 0; HitActor && Depth < 4; ++Depth)
+    {
+        if (HitActor->Implements<UInteractable>()) return HitActor;
+        if (AActor* Owner = HitActor->GetOwner(); Owner && Owner->Implements<UInteractable>()) return Owner;
+        HitActor = HitActor->GetAttachParentActor();
+    }
+    return nullptr;
+}
+
+bool IsOccluded(UWorld* World, AActor* Owner, AActor* Target, const FVector& Origin,
+    const FVector& TargetLocation)
+{
+    FHitResult Hit;
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(InteractOcclusion), false, Owner);
+    Query.AddIgnoredActor(Target);
+    if (!World->LineTraceSingleByChannel(Hit, Origin, TargetLocation, ECC_Visibility, Query))
+        return false;
+
+    AActor* HitActor = Hit.GetActor();
+    if (!HitActor || HitActor == Owner || HitActor == Target ||
+        HitActor->IsAttachedTo(Target) || HitActor->GetOwner() == Target)
+        return false;
+    // 宝箱外观是独立 Actor；命中后仍允许选中真正的容器。
+    if (HitActor->ActorHasTag(TEXT("RuinsLootVisual")) &&
+        FVector::DistSquared(Hit.ImpactPoint, TargetLocation) <= FMath::Square(150.f))
+        return false;
+    // 地面、容器底座等紧贴目标的命中点属于目标表面。
+    if (FVector::DistSquared(Hit.ImpactPoint, TargetLocation) <= FMath::Square(TargetSurfaceAllowance))
+        return false;
+    return true;
+}
+}
 
 UInteractionComponent::UInteractionComponent()
 {
@@ -17,15 +67,49 @@ UInteractionComponent::UInteractionComponent()
 void UInteractionComponent::BeginPlay()
 {
     Super::BeginPlay();
+    if (UWorld* World = GetWorld())
+    {
+        // 只缓存引用，不改变任何 Actor 的碰撞；用于射线与无碰撞交互对象求交。
+        for (TActorIterator<AActor> It(World); It; ++It) RegisterCandidate(*It);
+        ActorSpawnedHandle = World->AddOnActorSpawnedHandler(
+            FOnActorSpawned::FDelegate::CreateUObject(this, &UInteractionComponent::HandleActorSpawned));
+        FWorldDelegates::LevelAddedToWorld.AddUObject(this, &UInteractionComponent::HandleLevelAdded);
+    }
 }
 
 void UInteractionComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+    if (UWorld* World = GetWorld())
+    {
+        if (ActorSpawnedHandle.IsValid()) World->RemoveOnActorSpawnedHandler(ActorSpawnedHandle);
+    }
+    ActorSpawnedHandle.Reset();
+    FWorldDelegates::LevelAddedToWorld.RemoveAll(this);
+    Candidates.Reset();
     CurrentTarget.Reset();
     CurrentPrompt.Reset();
     OnInteractionRequested.Clear();
     RequestIdAllocator.Unbind();
     Super::EndPlay(EndPlayReason);
+}
+
+void UInteractionComponent::RegisterCandidate(AActor* Actor)
+{
+    if (!IsValid(Actor) || !Actor->Implements<UInteractable>()) return;
+    for (const TWeakObjectPtr<AActor>& Existing : Candidates)
+        if (Existing.Get() == Actor) return;
+    Candidates.Add(Actor);
+}
+
+void UInteractionComponent::HandleActorSpawned(AActor* Actor)
+{
+    if (Actor && Actor->GetWorld() == GetWorld()) RegisterCandidate(Actor);
+}
+
+void UInteractionComponent::HandleLevelAdded(ULevel* Level, UWorld* World)
+{
+    if (!Level || World != GetWorld()) return;
+    for (AActor* Actor : Level->Actors) RegisterCandidate(Actor);
 }
 
 bool UInteractionComponent::IsLocallyControlled() const
@@ -86,60 +170,60 @@ bool UInteractionComponent::DetectTarget(AActor*& OutTarget, FString& OutPrompt)
     OutPrompt.Reset();
 
     AActor* Owner = GetOwner();
-    if (!Owner || !GetWorld()) return false;
+    const APawn* Pawn = Cast<APawn>(Owner);
+    AController* Controller = Pawn ? Pawn->GetController() : nullptr;
+    if (!Owner || !Controller || !GetWorld()) return false;
 
-    auto ResolveLocation = [](AActor* Target)
+    // 统一从相机视线发射射线：玩家瞄准什么就提示什么。
+    FVector Eye;
+    FRotator Aim;
+    Controller->GetPlayerViewPoint(Eye, Aim);
+    const FVector Direction = Aim.Vector();
+
+    FHitResult Hit;
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(InteractTrace), false, Owner);
+    const bool bHit = GetWorld()->LineTraceSingleByChannel(Hit, Eye,
+        Eye + Direction * TraceDistance, ECC_Visibility, Query);
+    AActor* HitTarget = bHit ? ResolveInteractableFromHit(Hit.GetActor()) : nullptr;
+    const float HitDistance = bHit ? Hit.Distance : TNumericLimits<float>::Max();
+    if (HitTarget && !IInteractable::Execute_CanInteract(HitTarget, Owner)) HitTarget = nullptr;
+
+    // 没有碰撞的交互对象：同一条相机射线与它们的交互位置求交，不做全场景扫描。
+    AActor* RayTarget = nullptr;
+    float RayDistance = TNumericLimits<float>::Max();
+    for (int32 Index = Candidates.Num() - 1; Index >= 0; --Index)
     {
-        const FVector Location = IInteractable::Execute_GetInteractionLocation(Target);
-        return Location.IsNearlyZero() ? Target->GetActorLocation() : Location;
-    };
-
-    if (Detection == EInteractionDetection::ViewTrace)
-    {
-        // 射线从本地相机出发：玩家瞄准什么就提示什么，不会隔墙交互。
-        const APawn* Pawn = Cast<APawn>(Owner);
-        AController* Controller = Pawn ? Pawn->GetController() : nullptr;
-        if (!Controller) return false;
-
-        FVector Eye;
-        FRotator Aim;
-        Controller->GetPlayerViewPoint(Eye, Aim);
-        FHitResult Hit;
-        FCollisionQueryParams Query(SCENE_QUERY_STAT(InteractTrace), false, Owner);
-        if (!GetWorld()->LineTraceSingleByChannel(Hit, Eye, Eye + Aim.Vector() * TraceDistance, ECC_Visibility, Query))
-            return false;
-
-        // 命中门扇、展示模型等附属 Actor 时，向上找真正实现接口的对象。
-        AActor* HitActor = Hit.GetActor();
-        for (int32 Depth = 0; HitActor && Depth < 3; ++Depth)
-        {
-            if (HitActor->Implements<UInteractable>())
-            {
-                OutTarget = HitActor;
-                break;
-            }
-            HitActor = HitActor->GetAttachParentActor();
-        }
-        if (!OutTarget || !IInteractable::Execute_CanInteract(OutTarget, Owner)) return false;
-        OutPrompt = IInteractable::Execute_GetInteractionText(OutTarget, Owner);
-        return !OutPrompt.IsEmpty();
-    }
-
-    // 邻近扫描：与旧遗迹交互逻辑一致，取范围内最近的可交互对象。
-    float BestDistance = TNumericLimits<float>::Max();
-    for (TActorIterator<AActor> It(GetWorld()); It; ++It)
-    {
-        AActor* Candidate = *It;
-        if (!Candidate || Candidate == Owner || !Candidate->Implements<UInteractable>()) continue;
+        AActor* Candidate = Candidates[Index].Get();
+        if (!Candidate) continue; // 失效引用直接跳过；列表只保存弱引用，不做额外分配。
+        if (Candidate == Owner || Candidate == HitTarget || !Candidate->Implements<UInteractable>()) continue;
         if (!IInteractable::Execute_CanInteract(Candidate, Owner)) continue;
-        const float Distance = FVector::Dist(Owner->GetActorLocation(), ResolveLocation(Candidate));
-        if (Distance > ScanRadius || Distance >= BestDistance) continue;
-        BestDistance = Distance;
-        OutTarget = Candidate;
+
+        const FVector Location = InteractionLocationOf(Candidate);
+        FVector Closest;
+        FMath::SphereDistToLine(Location, AimRadius, Eye, Direction, Closest);
+        if (FVector::DistSquared(Closest, Location) > FMath::Square(AimRadius)) continue;
+        const float Along = FVector::DotProduct(Closest - Eye, Direction);
+        if (Along <= 0.f || Along >= RayDistance || Along > TraceDistance) continue;
+        if (IsOccluded(GetWorld(), Owner, Candidate, Eye, Location)) continue;
+
+        RayDistance = Along;
+        RayTarget = Candidate;
     }
-    if (!OutTarget) return false;
-    OutPrompt = IInteractable::Execute_GetInteractionText(OutTarget, Owner);
-    return !OutPrompt.IsEmpty();
+
+    AActor* Target = RayTarget && (!HitTarget || RayDistance < HitDistance) ? RayTarget : HitTarget;
+    if (!Target) return false;
+
+    // 与服务器使用同一距离公式，避免射线比目标交互半径更长时提示出会被拒绝的目标。
+    const float Reach = IInteractable::Execute_GetInteractionRadius(Target) + ServerRangePadding;
+    if (FVector::DistSquared(Owner->GetActorLocation(), InteractionLocationOf(Target)) > FMath::Square(Reach))
+        return false;
+
+    const FString Prompt = IInteractable::Execute_GetInteractionText(Target, Owner);
+    if (Prompt.IsEmpty()) return false;
+
+    OutTarget = Target;
+    OutPrompt = Prompt;
+    return true;
 }
 
 int32 UInteractionComponent::TryInteract()
@@ -147,7 +231,7 @@ int32 UInteractionComponent::TryInteract()
     AActor* Owner = GetOwner();
     if (!bInteractionEnabled || !Owner || !IsLocallyControlled()) return 0;
 
-    // 以服务器/本地权威的最新检测结果为准再提交，避免使用过期的每帧缓存。
+    // 以本地重新检测的结果为准再提交，避免使用过期的每帧缓存。
     Refresh();
     AActor* Target = CurrentTarget.Get();
     if (!Target) return 0;
@@ -185,39 +269,23 @@ bool UInteractionComponent::HandleAuthorityInteract(AActor* Candidate, int32 Req
 bool UInteractionComponent::ValidateAuthorityTarget(AActor* Candidate) const
 {
     AActor* Owner = GetOwner();
-    if (!Owner || !Owner->HasAuthority() || !GetWorld()) return false;
+    UWorld* World = GetWorld();
+    if (!Owner || !Owner->HasAuthority() || !World) return false;
     if (!IsValid(Candidate) || !Candidate->Implements<UInteractable>()) return false;
 
     // 目标自身的资格检查（是否上锁、是否已开启、玩家是否存活等）。
     if (!IInteractable::Execute_CanInteract(Candidate, Owner)) return false;
 
-    const FVector TargetLocation = [Candidate]()
-    {
-        const FVector Location = IInteractable::Execute_GetInteractionLocation(Candidate);
-        return Location.IsNearlyZero() ? Candidate->GetActorLocation() : Location;
-    }();
+    const FVector TargetLocation = InteractionLocationOf(Candidate);
     const float Radius = IInteractable::Execute_GetInteractionRadius(Candidate) + ServerRangePadding;
     if (FVector::DistSquared(Owner->GetActorLocation(), TargetLocation) > FMath::Square(Radius))
         return false;
 
-    // 视线相机在客户端，服务器没有相同的视角；营地的视线复验从角色眼睛发出。
-    // 遗迹的邻近交互各自在 CanInteract（箱子/地面物品）内做遮挡检查，这里不重复。
-    if (Detection == EInteractionDetection::ViewTrace)
-    {
-        FHitResult Hit;
-        FCollisionQueryParams Query(SCENE_QUERY_STAT(InteractValidate), false, Owner);
-        Query.AddIgnoredActor(Candidate);
-        const FVector Eye = Owner->GetActorLocation() + FVector(0.f, 0.f, 35.f);
-        if (GetWorld()->LineTraceSingleByChannel(Hit, Eye, TargetLocation, ECC_Visibility, Query))
-        {
-            AActor* HitActor = Hit.GetActor();
-            if (HitActor && HitActor != Owner && !HitActor->IsAttachedTo(Candidate) &&
-                !HitActor->ActorHasTag(TEXT("RuinsLootVisual")))
-                return false;
-        }
-    }
+    // 服务器没有客户端的相机视角，用角色眼睛复验遮挡；容器外观等代理模型不算遮挡。
+    const FVector Eye = Owner->GetActorLocation() + FVector(0.f, 0.f, 35.f);
+    if (IsOccluded(World, Owner, Candidate, Eye, TargetLocation)) return false;
 
     // 防止同一客户端在一帧内重复提交交互。
-    if (GetWorld()->GetTimeSeconds() - LastAuthoritySeconds < MinInteractInterval) return false;
+    if (World->GetTimeSeconds() - LastAuthoritySeconds < MinInteractInterval) return false;
     return true;
 }

@@ -6,6 +6,7 @@
 #include "GameplayEffectTypes.h"
 #include "GameplayAbilitySpecHandle.h"
 #include "Inventory/ItemTypes.h"
+#include "Gameplay/RaidInventoryTypes.h"
 #include "RuinsMapCharacter.generated.h"
 
 class URuinsAttributes;
@@ -102,6 +103,7 @@ class USpringArmComponent;
 class UCameraComponent;
 class UInventoryComponent;
 class UInteractionComponent;
+class URuinsEncumbranceComponent;
 class UInputAction;
 class UInputMappingContext;
 struct FInputActionValue;
@@ -125,6 +127,14 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="背包", meta=(DisplayName="背包组件"))
 	UInventoryComponent* InventoryComponent;
 
+	/** 负重与 GAS 效果管理；服务器权威，客户端读取复制属性。 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="负重", meta=(DisplayName="负重组件"))
+	URuinsEncumbranceComponent* Encumbrance;
+
+	bool IsSprinting() const { return bWantsToSprint; }
+	void SetSprinting(bool bSprint);
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
 	UPROPERTY(BlueprintReadOnly, Category="背包", meta=(DisplayName="背包已打开"))
 	bool bInventoryOpen = false;
 
@@ -138,7 +148,6 @@ public:
 	// ==== Enhanced Input 资产（在角色蓝图/编辑器里赋值） ====
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="输入", meta=(DisplayName="移动输入"))
 	UInputAction* MoveAction = nullptr;
-
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="输入", meta=(DisplayName="视角输入"))
 	UInputAction* LookAction = nullptr;
 
@@ -183,6 +192,15 @@ protected:
 	void InteractPressed();
 	void ToggleInventoryPressed();
 
+	/** 设置冲刺意图；本地立即生效，非服务器时发给服务器，CMC 两侧取同一状态。 */
+	UFUNCTION(Server, Reliable)
+	void ServerSetSprinting(bool bSprint);
+	UFUNCTION()
+	void OnRep_Sprinting();
+
+	UPROPERTY(ReplicatedUsing=OnRep_Sprinting)
+	bool bWantsToSprint = false;
+
 	// ==== 蓝图事件钩子：具体玩法后续在蓝图接 ====
 	UFUNCTION(BlueprintImplementableEvent, Category="战斗", meta=(DisplayName="开火时"))
 	void OnFire();
@@ -224,6 +242,13 @@ public:
     bool ShowsRangedReticle() const;
     void SetNetworkRaidStatus(float Seconds, float Extraction, bool bExitAvailable, uint8 Outcome);
     UFUNCTION(Server, Reliable) void ServerMoveRaidItem(int32 UID, bool bRotated, FIntPoint Cell, int32 Slot);
+    UFUNCTION(Server, Reliable) void ServerTransferItem(FRaidItemTransferRequest Request);
+    UFUNCTION(Server, Reliable) void ServerDropRaidItem(FRaidDropRequest Request);
+    UFUNCTION(Server, Reliable) void ServerCloseRaidContainer(AExtractionChest* Chest);
+    UFUNCTION(Server, Reliable) void ServerSetRaidInventoryOpen(bool bOpen);
+    UFUNCTION(Client, Reliable) void ClientRaidTransferResult(FRaidItemTransferResult Result);
+    UFUNCTION(Client, Reliable) void ClientRaidDropResult(FRaidDropResult Result);
+    UFUNCTION(Client, Reliable) void ClientCloseRaidContainer(AExtractionChest* Chest);
     bool HasNetworkRaidStatus() const { return NetworkRaidOutcome != 0; }
     uint8 GetNetworkRaidOutcome() const { return NetworkRaidOutcome; }
     float GetNetworkRaidSeconds() const { return NetworkRaidSeconds; }
@@ -243,6 +268,16 @@ public:
     bool CanUseLoot(class UInventoryComponent* Container)const;
     bool DropAtFeet(UInventoryComponent* From,int32 UID);
     void PickupGround(class ARaidGroundLoot* Ground);
+    /** 客户端填写 RequestId/版本后提交统一转移请求。 */
+    void RequestRaidTransfer(const FRaidContainerRef& From, const FRaidContainerRef& To,
+        int32 UID, bool bRotated, FIntPoint Cell, int32 Slot);
+    void RequestRaidDrop(const FRaidContainerRef& From, int32 UID);
+    /** 把本地组件映射成服务器可验证的容器标识；非法容器返回 None。 */
+    FRaidContainerRef MakeRaidContainerRef(UInventoryComponent* Container) const;
+    bool CanPerformAuthorityAction() const;
+    bool CanContinueItemUse() const;
+    void CloseRaidContainerAuthority(AExtractionChest* Chest = nullptr);
+    void SetRaidInventoryOpenAuthority(bool bOpen);
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     virtual void Tick(float DeltaSeconds) override;
 
@@ -259,7 +294,10 @@ public:
     void NotifyRaidInteraction(const FString& Text);
     /** 服务器批准的容器搜索：把“打开搜刮界面”和容器内容定向发给所属客户端。 */
     UFUNCTION(Client, Reliable) void ClientOpenRaidContainer(class AExtractionChest* Chest,
-        const TArray<FInventoryItem>& Items, int32 GridWidth, int32 GridHeight);
+        const TArray<FInventoryItem>& Items, int32 GridWidth, int32 GridHeight, int32 Version);
+    /** 本地/监听服直接应用容器快照；远程客户端由 ClientOpenRaidContainer 调用。 */
+    void ApplyRaidContainerSnapshot(class AExtractionChest* Chest,
+        const TArray<FInventoryItem>& Items, int32 GridWidth, int32 GridHeight, int32 Version);
 
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="地图|交互", meta=(DisplayName="交互组件"))
     TObjectPtr<UInteractionComponent> Interaction;
@@ -288,6 +326,13 @@ private:
     TArray<TWeakObjectPtr<AActor>> HiddenForStorage;
     bool CanControl() const;
     bool CanExplore() const;
+    bool ResolveRaidContainer(const FRaidContainerRef& Ref, UInventoryComponent*& OutInventory,
+        int32& OutVersion, AExtractionChest*& OutChest, ARaidGroundLoot*& OutGround, FString& OutError) const;
+    FRaidItemTransferResult BuildTransferResult(const FRaidItemTransferRequest& Request, bool bSuccess,
+        const FString& Reason, UInventoryComponent* FromInventory, UInventoryComponent* ToInventory,
+        int32 FromVersion, int32 ToVersion, AExtractionChest* Chest, ARaidGroundLoot* Ground) const;
+    void SendTransferResult(const FRaidItemTransferResult& Result);
+    void CloseStorageLocal(bool bNotifyServer);
     void MouseYaw(float Value);
     void MousePitch(float Value);
     void MapJump();
@@ -338,6 +383,17 @@ private:
     UFUNCTION(Client, Unreliable) void ClientHitFeedback(float Damage);
     UFUNCTION() void OnRep_RaidItems();
     UFUNCTION() void OnRep_VisibleWeapon();
+    UFUNCTION(BlueprintPure, Category="背包", meta=(DisplayName="服务端背包版本")) int32 GetRaidInventoryVersion() const { return RaidInventoryVersion; }
+    UPROPERTY(ReplicatedUsing=OnRep_RaidInventoryVersion) int32 RaidInventoryVersion = 0;
+    UFUNCTION() void OnRep_RaidInventoryVersion();
+    bool bServerRaidInventoryOpen = false;
+    int32 NextTransferRequestId = 1;
+    int32 NextDropRequestId = 1;
+    int32 ClientRaidInventoryVersion = 0;
+    int32 LastTransferRequestId = 0;
+    UPROPERTY() FRaidItemTransferResult LastTransferResult;
+    int32 LastDropRequestId = 0;
+    UPROPERTY() FRaidDropResult LastDropResult;
     UPROPERTY(ReplicatedUsing=OnRep_RaidItems) TArray<FInventoryItem> RaidItems;
     UPROPERTY(ReplicatedUsing=OnRep_VisibleWeapon) FName VisibleWeapon;
     UPROPERTY(Replicated) uint8 NetworkRaidOutcome = 0;

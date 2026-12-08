@@ -18,6 +18,7 @@ void URuinsUseItemAbility::ActivateAbility(const FGameplayAbilitySpecHandle Hand
     FInventoryItem Stack;
     if (!Player || !Player->CanUseStack(Player->RequestedStackUID, Stack))
     {
+        if (Player) Player->NotifyRaidInteraction(TEXT("当前无法使用该物品"));
         EndAbility(Handle, Info, Activation, true, true);
         return;
     }
@@ -29,7 +30,7 @@ void URuinsUseItemAbility::ActivateAbility(const FGameplayAbilitySpecHandle Hand
         FinishUse();
         return;
     }
-    Player->ShowNotice(FString::Printf(TEXT("正在使用%s（%.1f秒），移动会中断"),
+    Player->NotifyRaidInteraction(FString::Printf(TEXT("正在使用%s（%.1f秒），移动会中断"),
         *Player->InventoryComponent->GetDefinition(ItemID)->DisplayName.ToString(), Seconds));
     auto* Delay = UAbilityTask_WaitDelay::WaitDelay(this, Seconds);
     Delay->OnFinish.AddDynamic(this, &URuinsUseItemAbility::FinishUse);
@@ -41,7 +42,7 @@ void URuinsUseItemAbility::FinishUse()
     auto* Player = Cast<ARuinsMapCharacter>(GetAvatarActorFromActorInfo());
     FInventoryItem Stack;
     bool bApplied = false;
-    if (Player && !Player->bInventoryOpen && Player->CanUseStack(StackUID, Stack) && Stack.ItemID == ItemID)
+    if (Player && Player->CanUseStack(StackUID, Stack) && Stack.ItemID == ItemID)
     {
         // Copy magnitudes before the inventory change delegate can refresh the UI.
         const auto* Def = Player->InventoryComponent->GetDefinition(ItemID);
@@ -50,9 +51,10 @@ void URuinsUseItemAbility::FinishUse()
         if (Player->InventoryComponent->ConsumeOne(ItemID, StackUID))
         {
             URuinsResourceEffect::Apply(*Player->GetAbilitySystemComponent(), Heal, Stamina);
-            Player->ShowNotice(TEXT("物品使用成功"));
+            Player->NotifyRaidInteraction(TEXT("物品使用成功"));
             bApplied = true;
         }
     }
+    if (!bApplied && Player) Player->NotifyRaidInteraction(TEXT("使用已中断，未消耗物品"));
     EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, !bApplied);
 }

@@ -27,4 +27,7 @@ public:
     virtual void Interact_Implementation(AActor* Interactor) override;
     virtual float GetInteractionRadius_Implementation() override;
     virtual FVector GetInteractionLocation_Implementation() override;
+
+protected:
+    virtual void BeginPlay() override;
 };

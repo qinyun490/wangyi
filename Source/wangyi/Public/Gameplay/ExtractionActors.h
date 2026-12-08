@@ -5,6 +5,7 @@
 #include "ExtractionActors.generated.h"
 class UBoxComponent;
 class ACombatCharacter;
+class ARuinsMapCharacter;
 
 UCLASS(meta=(DisplayName="撤离区域"))
 class WANGYI_API AExtractionZone : public AActor
@@ -23,6 +24,9 @@ class WANGYI_API AExtractionChest : public AActor, public IInteractable
 public:
  AExtractionChest();
  virtual void BeginPlay() override;
+ virtual void Tick(float DeltaSeconds) override;
+ virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+ virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
  UPROPERTY(EditAnywhere,Category="搜刮", meta=(DisplayName="物品池标识")) FName LootPool;
  UPROPERTY(EditAnywhere,Category="搜刮", meta=(DisplayName="刷新点标识")) FString PointID;
  UPROPERTY(EditAnywhere,Category="搜刮", meta=(DisplayName="生成地面拾取点")) bool bPlaceGroundPoint=true;
@@ -32,6 +36,17 @@ public:
  void SyncLoot();
  bool UnlockLinkedChests();
  FString LootLabel()const;
+ /** 容器内容版本；观察者请求用它拒绝过期转移。 */
+ UPROPERTY(Replicated, BlueprintReadOnly, Category="容器", meta=(DisplayName="容器版本")) int32 LootVersion=0;
+ /** 客户端最近一次收到的完整快照版本；请求使用它而不是可能先到的复制属性。 */
+ int32 SnapshotVersion=0;
+ bool AddObserver(ARuinsMapCharacter* Player);
+ void RemoveObserver(ARuinsMapCharacter* Player);
+ bool IsObserver(const ARuinsMapCharacter* Player) const;
+ void NotifyObservers();
+private:
+ TSet<TWeakObjectPtr<ARuinsMapCharacter>> Observers;
+public:
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="容器", meta=(DisplayName="金币奖励")) int32 GoldReward=20;
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="容器", meta=(DisplayName="联动组标识")) FName ChainGroup;
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="容器", meta=(DisplayName="已上锁")) bool bLocked=false;

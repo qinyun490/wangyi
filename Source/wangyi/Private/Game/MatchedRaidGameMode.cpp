@@ -1,6 +1,7 @@
 #include "Game/MatchedRaidGameMode.h"
 #include "Game/RaidExtractionReceipt.h"
 #include "Game/RaidAccountSave.h"
+#include "Game/RuinsGridMap.h"
 #include "JsonObjectConverter.h"
 
 #include "Engine/NetDriver.h"
@@ -134,6 +135,120 @@ void AMatchedRaidGameMode::BeginPlay()
         ESearchCase::CaseSensitive, ESearchDir::FromEnd) || !BoundPort.IsNumeric() ||
         !FFileHelper::SaveStringToFile(TEXT("READY|") + BoundPort, *ReadyPath))
         FPlatformMisc::RequestExit(false);
+    InitializeSpawnPreload();
+}
+
+void AMatchedRaidGameMode::InitializeSpawnPreload()
+{
+    // 三个固定出生中心；每个中心的 3×3 由统一的网格表计算，不再手写第二套坐标。
+    SpawnCenters = {FName(TEXT("L_地表_A01")), FName(TEXT("L_地表_A04")), FName(TEXT("L_地表_D01"))};
+    SeatSpawnCells.SetNum(SpawnCenters.Num());
+    RequiredSpawnCells.Reset();
+    for (int32 Seat = 0; Seat < SpawnCenters.Num(); ++Seat)
+    {
+        SeatSpawnCells[Seat] = RuinsGridMap::AreaCells(SpawnCenters[Seat], SpawnPreloadRadius);
+        for (const FName& Cell : SeatSpawnCells[Seat]) RequiredSpawnCells.Add(Cell);
+        UE_LOG(LogTemp, Display, TEXT("RaidSpawn 预加载 席位=%d 中心=%s 网格数=%d"),
+            Seat + 1, *SpawnCenters[Seat].ToString(), SeatSpawnCells[Seat].Num());
+    }
+    // 只提交流送请求，让关卡流送按自己的预算异步加载，不阻塞 GameThread。
+    RequestSpawnLevels();
+}
+
+void AMatchedRaidGameMode::RequestSpawnLevels()
+{
+    auto Request = [this](FName Name)
+    {
+        if (ULevelStreaming* Stream = UGameplayStatics::GetStreamingLevel(this, Name))
+        {
+            Stream->SetShouldBeLoaded(true);
+            Stream->SetShouldBeVisible(true);
+        }
+    };
+    Request(FName(TEXT("L_地表")));
+    for (const FName& Cell : RequiredSpawnCells) Request(Cell);
+}
+
+bool AMatchedRaidGameMode::AreServerSpawnLevelsReady(int32 Seat) const
+{
+    auto Ready = [this](FName Name)
+    {
+        const ULevelStreaming* Stream = UGameplayStatics::GetStreamingLevel(this, Name);
+        return Stream && Stream->IsLevelVisible() && Stream->GetLoadedLevel();
+    };
+    if (!SeatSpawnCells.IsValidIndex(Seat) || !Ready(FName(TEXT("L_地表")))) return false;
+    for (const FName& Cell : SeatSpawnCells[Seat])
+        if (!Ready(Cell)) return false;
+    return true;
+}
+
+bool AMatchedRaidGameMode::AreClientSpawnLevelsReady(const UNetConnection* Connection, int32 Seat) const
+{
+    if (!Connection || !SeatSpawnCells.IsValidIndex(Seat)) return false;
+    auto Ready = [this, Connection](FName Name)
+    {
+        const ULevelStreaming* Stream = UGameplayStatics::GetStreamingLevel(this, Name);
+        return Stream && Stream->GetLoadedLevel() &&
+            Connection->ClientHasInitializedLevel(Stream->GetLoadedLevel());
+    };
+    if (!Ready(FName(TEXT("L_地表")))) return false;
+    for (const FName& Cell : SeatSpawnCells[Seat])
+        if (!Ready(Cell)) return false;
+    return true;
+}
+
+void AMatchedRaidGameMode::ReportSpawnStage(APlayerController* Controller, int32 Seat, FName Stage)
+{
+    auto* RaidController = Cast<AMatchedRaidPlayerController>(Controller);
+    if (!RaidController || RaidController->LastSpawnStage == Stage) return;
+    RaidController->LastSpawnStage = Stage;
+    UE_LOG(LogTemp, Display, TEXT("RaidSpawn 席位=%d 阶段=%s"), Seat + 1, *Stage.ToString());
+}
+
+bool AMatchedRaidGameMode::IsSeatReadyToSpawn(APlayerController* Controller, int32 Seat,
+    APlayerStart*& OutStart, FName& OutStage)
+{
+    OutStart = nullptr;
+    OutStage = NAME_None;
+    if (!Controller || !SeatSpawnCells.IsValidIndex(Seat))
+    {
+        OutStage = TEXT("InvalidSeat");
+        return false;
+    }
+    RequestSpawnLevels();
+    if (!AreServerSpawnLevelsReady(Seat)) { OutStage = TEXT("WaitingForServerGrids"); return false; }
+    // 监听服主机的本地控制器没有 NetConnection，它和服务器共用同一份已加载关卡。
+    if (!Controller->IsLocalController() &&
+        !AreClientSpawnLevelsReady(Controller->GetNetConnection(), Seat))
+    {
+        OutStage = TEXT("WaitingForClientGrids");
+        return false;
+    }
+
+    const FName Tag(*FString::Printf(TEXT("RaidSpawn%d"), Seat + 1));
+    for (TActorIterator<APlayerStart> Start(GetWorld()); Start; ++Start)
+    {
+        if (Start->PlayerStartTag != Tag) continue;
+        const UClass* PawnClass = GetDefaultPawnClassForController(Controller);
+        const ACharacter* CharacterClass = PawnClass ? Cast<ACharacter>(PawnClass->GetDefaultObject()) : nullptr;
+        if (!CharacterClass) { OutStage = TEXT("InvalidPawnClass"); return false; }
+        const FVector Position = Start->GetActorLocation();
+        const float HalfHeight = CharacterClass->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+        FHitResult Ground;
+        FCollisionQueryParams Params(SCENE_QUERY_STAT(RaidSpawnGround), true);
+        if (!GetWorld()->LineTraceSingleByChannel(Ground, Position,
+            Position - FVector(0, 0, HalfHeight + 80.f), ECC_Pawn, Params)
+            || Ground.ImpactNormal.Z < .7f)
+        {
+            OutStage = TEXT("WaitingForGround");
+            return false;
+        }
+        OutStart = *Start;
+        OutStage = TEXT("Ready");
+        return true;
+    }
+    OutStage = TEXT("MissingPlayerStart");
+    return false;
 }
 
 void AMatchedRaidGameMode::PreLogin(const FString& Options, const FString& Address,
@@ -176,89 +291,74 @@ FString AMatchedRaidGameMode::InitNewPlayer(APlayerController* Controller, const
     return Error;
 }
 
-void AMatchedRaidPlayerController::ClientPrepareRaidSpawn_Implementation(FName GridName)
+void AMatchedRaidPlayerController::ClientPrepareRaidSpawn_Implementation(FName GridName, int32 PreloadRadius)
 {
     PendingClientSpawnGrid = GridName;
+    PendingClientSpawnRadius = FMath::Clamp(PreloadRadius, 0, 8);
 }
 
 void AMatchedRaidGameMode::SpawnReadySeats()
 {
-    if (PendingSpawns.Num() == 0) return;
-    ULevelStreaming* Surface = UGameplayStatics::GetStreamingLevel(GetWorld(), FName(TEXT("L_地表")));
-    if (!Surface) return;
-    Surface->SetShouldBeLoaded(true);
-    Surface->SetShouldBeVisible(true);
+    if (!bAdmittedGroup || PendingSpawns.Num() == 0) return;
+    RequestSpawnLevels();
 
-    static const TCHAR* const SpawnGrids[] = {
-        TEXT("L_地表_A01"), TEXT("L_地表_A04"), TEXT("L_地表_D04")
+    struct FReadySeat
+    {
+        APlayerController* Controller = nullptr;
+        int32 Seat = INDEX_NONE;
+        APlayerStart* Start = nullptr;
     };
+    TArray<FReadySeat> Ready;
+
     for (auto It = PendingSpawns.CreateIterator(); It; ++It)
     {
         APlayerController* Controller = It->Get();
         const int32* Seat = Controller ? SeatByController.Find(Controller) : nullptr;
-        if (!Seat || *Seat < 0 || *Seat >= UE_ARRAY_COUNT(SpawnGrids) || Controller->GetPawn())
+        if (!Controller || !Seat || !SeatSpawnCells.IsValidIndex(*Seat))
+        {
+            It.RemoveCurrent();
+            continue;
+        }
+        if (Controller->GetPawn())
         {
             It.RemoveCurrent();
             continue;
         }
 
         auto* RaidController = CastChecked<AMatchedRaidPlayerController>(Controller);
-        const FName GridName(SpawnGrids[*Seat]);
-        auto ReportStage = [&](FName Stage)
-        {
-            if (RaidController->LastSpawnStage == Stage) return;
-            RaidController->LastSpawnStage = Stage;
-            UE_LOG(LogTemp, Display, TEXT("RaidSpawn seat=%d grid=%s stage=%s"),
-                *Seat + 1, *GridName.ToString(), *Stage.ToString());
-        };
         if (RaidController->LastSpawnStage.IsNone())
-            RaidController->ClientPrepareRaidSpawn(GridName);
+            RaidController->ClientPrepareRaidSpawn(SpawnCenters[*Seat], SpawnPreloadRadius);
 
-        ULevelStreaming* Grid = UGameplayStatics::GetStreamingLevel(GetWorld(), GridName);
-        if (!Grid)
+        APlayerStart* Start = nullptr;
+        FName Stage;
+        if (!IsSeatReadyToSpawn(Controller, *Seat, Start, Stage))
         {
-            ReportStage(TEXT("MissingGrid"));
-            continue;
+            ReportSpawnStage(Controller, *Seat, Stage);
+            // 任一座位未就绪就全员等待，避免已经生成的玩家抢先行动。
+            return;
         }
-        // 未生成 Pawn 时没有位置可供专服流送查询，直接请求指定的出生格。
-        Grid->SetShouldBeLoaded(true);
-        Grid->SetShouldBeVisible(true);
-        if (!Surface->IsLevelVisible() || !Surface->GetLoadedLevel() || !Grid->IsLevelVisible() || !Grid->GetLoadedLevel()) { ReportStage(TEXT("WaitingForServerGrid")); continue; }
+        Ready.Add({Controller, *Seat, Start});
+    }
 
-        // 使用 UE 的关卡可见性回报，确认此连接已经把出生格加入客户端世界。
-        const UNetConnection* Connection = Controller->GetNetConnection();
-        if (Connection && (!Connection->ClientHasInitializedLevel(Surface->GetLoadedLevel()) ||
-            !Connection->ClientHasInitializedLevel(Grid->GetLoadedLevel()))) { ReportStage(TEXT("WaitingForClientGrid")); continue; }
-
-        FName SpawnStage(TEXT("MissingPlayerStart"));
-        const FName Tag(*FString::Printf(TEXT("RaidSpawn%d"), *Seat + 1));
-        for (TActorIterator<APlayerStart> Start(GetWorld()); Start; ++Start)
+    if (Ready.Num() == 0) return;
+    for (const FReadySeat& Entry : Ready)
+    {
+        RestartPlayerAtPlayerStart(Entry.Controller, Entry.Start);
+        if (!Entry.Controller->GetPawn())
         {
-            if (Start->PlayerStartTag != Tag) continue;
-            const UClass* PawnClass = GetDefaultPawnClassForController(Controller);
-            const ACharacter* CharacterClass = PawnClass ? Cast<ACharacter>(PawnClass->GetDefaultObject()) : nullptr;
-            if (!CharacterClass) { SpawnStage = TEXT("InvalidPawnClass"); break; }
-            const FVector Position = Start->GetActorLocation();
-            const float HalfHeight = CharacterClass->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-            FHitResult Ground;
-            FCollisionQueryParams Params(SCENE_QUERY_STAT(RaidSpawnGround), true);
-            if (!GetWorld()->LineTraceSingleByChannel(Ground, Position,
-                Position - FVector(0, 0, HalfHeight + 80.f), ECC_Pawn, Params)
-                || Ground.ImpactNormal.Z < .7f) { SpawnStage = TEXT("WaitingForGround"); break; }
-
-            RestartPlayerAtPlayerStart(Controller, *Start);
-            SpawnStage = Controller->GetPawn() ? TEXT("Spawned") : TEXT("SpawnFailed");
-            if (Controller->GetPawn()) It.RemoveCurrent();
-            break;
+            ReportSpawnStage(Entry.Controller, Entry.Seat, TEXT("SpawnFailed"));
+            // 保留 PendingSpawns，下一次 Tick 继续等待并重试。
+            return;
         }
-        ReportStage(SpawnStage);
+        PendingSpawns.Remove(Entry.Controller);
+        ReportSpawnStage(Entry.Controller, Entry.Seat, TEXT("Spawned"));
     }
 }
 
 void AMatchedRaidGameMode::Tick(float DeltaSeconds)
 {
     const double Now = FPlatformTime::Seconds();
-    if (Result == EExtractionResult::Waiting && Now < JoinDeadline) SpawnReadySeats();
+
     if (!bAdmittedGroup)
     {
         bAdmittedGroup = AvailableTickets.IsEmpty() && GetNumPlayers() == 3;
@@ -267,6 +367,22 @@ void AMatchedRaidGameMode::Tick(float DeltaSeconds)
             if (JoinDeadline > 0. && Now >= JoinDeadline) FPlatformMisc::RequestExit(false);
             return;
         }
+        // 三名玩家入场后开始计算地图准备超时，与网络入场超时区分。
+        SpawnPrepDeadline = Now + FMath::Max(10.f, SpawnPrepTimeout);
+    }
+
+    if (Result == EExtractionResult::Waiting)
+    {
+        if (SpawnPrepDeadline <= 0.) SpawnPrepDeadline = Now + FMath::Max(10.f, SpawnPrepTimeout);
+        // 网络入场超时（JoinDeadline）与出生区域准备超时分开处理。
+        if (Now >= SpawnPrepDeadline)
+        {
+            UE_LOG(LogTemp, Error, TEXT("遗迹出生区域准备超时：席位或客户端网格未在 %.0f 秒内就绪"),
+                SpawnPrepTimeout);
+            FPlatformMisc::RequestExit(false);
+            return;
+        }
+        SpawnReadySeats();
     }
 
     if (Result != EExtractionResult::Waiting && !IsRunning())
@@ -281,11 +397,7 @@ void AMatchedRaidGameMode::Tick(float DeltaSeconds)
         for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
             if (auto* PC = It->Get())
                 if (auto* Pawn = Cast<ARuinsMapCharacter>(PC->GetPawn())) Players.Add(Pawn);
-        if (Players.Num() != 3)
-        {
-            if (Now >= JoinDeadline) FPlatformMisc::RequestExit(false);
-            return;
-        }
+        if (Players.Num() != 3) return;
 
         // 联机房间暂用独立的局内装备，避免三人读写同一个营地档案。
         auto* Definitions = GetDefault<URaidLootSettings>()->ItemDefinitions.LoadSynchronous();
@@ -313,15 +425,22 @@ void AMatchedRaidGameMode::Tick(float DeltaSeconds)
             FPlatformMisc::RequestExit(false);
             return;
         }
-        Result = EExtractionResult::Playing;
+
+        // 先完成三名玩家的权威装备初始化，再正式进入 Playing。
         Remaining = FMath::Max(1.f, RoundDuration);
+        bool bInitialized = true;
         for (int32 Seat = 0; Seat < Players.Num(); ++Seat)
         {
             auto* Pawn = Players[Seat];
+            auto* Bag = Pawn ? Pawn->FindComponentByClass<UInventoryComponent>() : nullptr;
+            if (!Bag)
+            {
+                bInitialized = false;
+                break;
+            }
             FParticipant& Participant = Participants.AddDefaulted_GetRef();
             Participant.Pawn = Pawn;
             Participant.Seat = SeatByController.FindChecked(CastChecked<APlayerController>(Pawn->GetController()));
-            auto* Bag = Pawn->FindComponentByClass<UInventoryComponent>();
             Bag->ItemTable = Definitions;
             if (AccountsBySeat[Participant.Seat].IsValid())
             {
@@ -334,8 +453,18 @@ void AMatchedRaidGameMode::Tick(float DeltaSeconds)
                 Bag->AddItemToSlot(Participant.Seat == 0 ? TEXT("ScoutBow") : TEXT("SurveyBlade"), 0);
                 if (Participant.Seat == 0) Bag->AddItemToGrid(TEXT("StoneBolt"), 0, 0, 12);
             }
-            Pawn->SetNetworkRaidStatus(Remaining, 0.f, false, uint8(Participant.Outcome));
         }
+        if (!bInitialized)
+        {
+            UE_LOG(LogTemp, Error, TEXT("遗迹出生装备初始化失败"));
+            FPlatformMisc::RequestExit(false);
+            return;
+        }
+
+        Result = EExtractionResult::Playing;
+        for (FParticipant& Participant : Participants)
+            if (auto* Pawn = Participant.Pawn.Get())
+                Pawn->SetNetworkRaidStatus(Remaining, 0.f, false, uint8(Participant.Outcome));
     }
     if (IsRunning()) Super::Tick(DeltaSeconds);
 }

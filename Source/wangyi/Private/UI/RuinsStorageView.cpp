@@ -387,8 +387,16 @@ public:
         Move(G.AbsoluteToLocal(E.GetScreenSpacePosition()));
         TOptional<bool> DropResult;
         if(Player.IsValid() && DropHit(Pointer)){
-            DropResult=Player->DropAtFeet(Source.Get(),Item.UID);
-            if(!DropResult.GetValue())Message=TEXT("无法丢弃此物品");
+            if(Player->HasNetworkRaidStatus()){
+                const FRaidContainerRef From=Player->MakeRaidContainerRef(Source.Get());
+                if(From.Kind==ERaidContainerKind::Self)
+                    Player->RequestRaidDrop(From,Item.UID);
+                else
+                    Message=TEXT("不能丢弃容器内物品");
+            }else{
+                DropResult=Player->DropAtFeet(Source.Get(),Item.UID);
+                if(!DropResult.GetValue())Message=TEXT("无法丢弃此物品");
+            }
         }else if(Last.Bag){
             const FIntPoint Cell=Last.Slot==INDEX_NONE?Last.Cell-Grip:FIntPoint::ZeroValue;
             const bool SamePlace=Source.Get()==Last.Bag && Item.SlotIndex==Last.Slot &&
@@ -396,9 +404,14 @@ public:
             if(!SamePlace){
                 if (Player.IsValid() && Player->HasNetworkRaidStatus())
                 {
-                    if (Valid && Source.Get() == Pack.Get() && Last.Bag == Pack.Get())
-                        Player->ServerMoveRaidItem(Item.UID, Rotated, Cell, Last.Slot);
-                    else Message = TEXT("联机探索中只能整理随身背包");
+                    const FRaidContainerRef From=Player->MakeRaidContainerRef(Source.Get());
+                    const FRaidContainerRef To=Player->MakeRaidContainerRef(Last.Bag);
+                    if(!From.IsValid() || !To.IsValid())
+                        Message=TEXT("容器已关闭或不在可操作范围");
+                    else if(To.Kind==ERaidContainerKind::Ground)
+                        Message=TEXT("不能把物品直接放进地面");
+                    else
+                        Player->RequestRaidTransfer(From,To,Item.UID,Rotated,Cell,Last.Slot);
                 }
                 else
                 {

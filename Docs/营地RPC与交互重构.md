@@ -105,10 +105,10 @@
 1. 目标有效且实现 `IInteractable`；
 2. 目标自己的 `CanInteract`（上锁、是否已开启、玩家是否存活等）；
 3. 服务器角色到目标交互位置的距离 ≤ 目标交互半径 + `ServerRangePadding`；
-4. 营地视线模式额外从角色眼睛做一次可见性检查（客户端相机视角不能作为服务器依据）；
+4. 从角色眼睛做一次可见性检查（客户端相机视角不能作为服务器依据）；容器外观、门扇碰撞体等属于目标自身的代理模型不算遮挡；
 5. 两次交互之间的最小间隔，避免同一帧刷请求。
 
-遗迹的邻近交互（箱子/地面物品）在各自 `CanInteract` 内完成遮挡检查，因此服务器只复用这些检查，不重复一次可能误判的视线射线。
+客户端与服务端使用同一套距离公式；这样瞄准射线可以比目标交互半径更长，但不会提示出服务器会拒绝的目标。
 
 ### 4.3 `AQuestHubMode::HandleCampCommand`
 
@@ -221,8 +221,11 @@ Pawn 销毁/切换地图 → UnbindCampNetwork 清空等待（不回调已销毁
 | `ARuinsCoreAltar` | 献上首领核心 | `Offer` |
 | `AExtractionGold` | 拾取金币 | `Collect` |
 
-- 营地检测方式：相机视线射线（240 cm）。
-- 遗迹检测方式：邻近扫描（420 cm），每个目标用自己的半径和 `CanInteract` 判定；与旧 `RefreshInteraction` 的“取最近目标”一致。
+- 营地与遗迹统一使用相机视线射线：营地 240 cm（第一人称相机在胶囊上），遗迹 800 cm（第三人称相机在角色后方，需覆盖相机臂长 + 目标半径）。
+- 带碰撞的交互对象直接由物理射线命中；宝箱、地面物品、金币、祭坛等没有碰撞的对象，用同一条射线与它们注册的交互位置做包围球求交（容差 60 cm），不做全场景扫描。
+- 碰撞沿用美术模型原本的大小和位置：宝箱外观映射到容器 Actor，模型没有可见性碰撞时在原模型上启用查询碰撞；地面掉落和祭坛的现有模型开启只阻挡 Visibility 的查询碰撞；营地设施模型缺少碰撞时同样在原模型上启用。没有新增固定大小的碰撞盒。
+- 没有模型的金币仍由同一条相机射线与交互位置求交命中（60 cm 容差），不生成额外碰撞体。
+- 距离由目标自己的 `GetInteractionRadius` + `ServerRangePadding` 限制；服务器再从角色眼睛复验遮挡。
 - 自动触发的撤离区、毒雾区没有接入主动交互接口，保持原逻辑。
 - 联机宝箱新增 `ClientOpenRaidContainer`：只把箱内快照发给搜索者用于显示，拾取仍由服务器逐摞执行；拖拽仍然只允许整理随身背包。
 
@@ -255,11 +258,13 @@ Pawn 销毁/切换地图 → UnbindCampNetwork 清空等待（不回调已销毁
 | Game 目标 | `Build.bat wangyi Win64 Development -Project=...` | 通过 |
 | Dedicated Server 目标 | `Build.bat wangyiServer Win64 Development -Project=...` | 未通过：当前安装版引擎返回 `Server targets are not currently supported from this engine distribution.`（环境限制，非代码错误） |
 | 网络协议/快照 | `Automation RunTests Wangyi.Network` | 3/3 通过：`CampCommandAdapter`、`CampSnapshotRoundTrip`、`CampSnapshotApply` |
-| 单机设施交互 | `Wangyi.Camp.InteractionInterface` | 通过：`UInteractionComponent` 检测委托板 → `Interact` → 打开面板 → 关闭清理 |
+| 单机设施交互 | `Wangyi.Camp.InteractionInterface` | 通过：`UInteractionComponent` 视线命中委托板 → `Interact` → 打开面板 → 关闭清理；另含无碰撞设施的视线求交回退 |
 | 营地交易/委托/仓库 UI | `Wangyi.Inventory.CampCommerce`、`Wangyi.Quests.DesignerBoard`、`Wangyi.Inventory.WarehouseScroll` | 全部通过 |
-| 门/背包/掉落 | `Wangyi.MapIntegration.DoorsAndControls`、`Wangyi.Inventory.GridAndDrag`、`Wangyi.Inventory.RaidLoot` | 全部通过 |
+| 门/背包/掉落 | `Wangyi.Inventory.GridAndDrag`、`Wangyi.Inventory.RaidLoot` | 通过 |
 | 账号与结算 | `Wangyi.Extraction.AccountSettlement`、`Wangyi.Extraction.PackRecovery`、`Wangyi.Inventory.CampSnapshotDelta` | 全部通过 |
 | 专服注册冒烟 | 专服启动后 POST `register` | 通过（返回 `registered|<32 位 GUID>`）；旧 `camp|...` 返回 `rpc-required` |
+
+`Wangyi.MapIntegration.DoorsAndControls` 本轮在 PIE 加载遗迹地图时约 55 秒超时，没有断言错误；当前工作区的地图有未提交修改，需要在《遗迹出生区域预加载》的地图稳定后复测。
 
 未在本环境验证（需要人工双/三客户端）：
 
@@ -279,7 +284,9 @@ Pawn 销毁/切换地图 → UnbindCampNetwork 清空等待（不回调已销毁
 6. **客户端不落盘服务端快照**：客户端本地存档仍只保存账号凭据、待领取记录等本机信息；仓库/余额以服务器快照为准。断线后重新打开设施会重新拉取完整快照。
 7. **`bSuccess` 与业务失败**：业务失败（如材料不足、版本过期）会返回 `bSuccess=false` 但仍带最新快照；调用方必须按“先应用快照、再看提示”的顺序处理，不能把 `bSuccess` 当作唯一结果。
 8. **旧字符串适配层**：`CampCommandFromLegacy` / `CampCommandToLegacyArgs` 是迁移期兼容层，后续可改为强类型 UI 调用并删除。
-9. **Server 目标未编译**：当前安装版引擎不支持 Server 目标；打包专服前需使用支持 Server Target 的源码版引擎（见根目录《服务器权威联机改造指南.md》第 6 节）。
+9. **无碰撞交互对象的视线容差**：没有碰撞的宝箱/地面物品/金币/祭坛依赖射线与交互位置 60 cm 的包围球求交；这比纯物理射线宽，但只对已注册的交互对象生效，不会拾取视野外的物体。
+10. **原模型的查询碰撞**：宝箱外观通过 Owner 映射到容器；地面掉落与祭坛的模型开启了只阻挡 Visibility 的查询碰撞。以后替换模型或关闭碰撞会影响视线检测，需要同时检查 `RuinsLootVisual` 标签和 Owner 映射。
+11. **Server 目标未编译**：当前安装版引擎不支持 Server 目标；打包专服前需使用支持 Server Target 的源码版引擎（见根目录《服务器权威联机改造指南.md》第 6 节）。
 
 ## 10. 源码阅读指南
 
@@ -328,7 +335,7 @@ Pawn 销毁/切换地图 → UnbindCampNetwork 清空等待（不回调已销毁
 
 1. `Source/wangyi/Public/Gameplay/Interactable.h`：接口契约。
 2. `Source/wangyi/Public/Gameplay/InteractionComponent.h` 与 `Private/Gameplay/InteractionComponent.cpp`：
-   - `Refresh` / `DetectTarget`：客户端两种检测方式；
+   - `Refresh` / `DetectTarget`：客户端视线射线检测、无碰撞对象的交互位置求交与遮挡解析；
    - `TryInteract`：输入入口；
    - `ServerInteract_Implementation` / `HandleAuthorityInteract` / `ValidateAuthorityTarget`：服务器复验与接口分发。
 3. `Source/wangyi/Public/Quests/CampStation.h` 与 `Private/Tests/Quests/CampStation.cpp`：设施如何把交互转交大厅。
