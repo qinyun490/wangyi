@@ -432,10 +432,10 @@ ARuinsMapCharacter::ARuinsMapCharacter()
     SwordModel = Sword.Object;
     CrossbowModel = Bow.Object;
 
-    // 遗迹交互：邻近扫描找最近的可交互对象，客户端提交候选目标，服务器复验后执行。
+    // 遗迹交互：与营地一致，从相机视线发一条射线；第三人称相机在角色后方，
+    // 因此距离要覆盖相机臂长 + 目标交互半径。
     Interaction = CreateDefaultSubobject<UInteractionComponent>(TEXT("Interaction"));
-    Interaction->Detection = EInteractionDetection::Proximity;
-    Interaction->ScanRadius = 420.f;
+    Interaction->TraceDistance = 800.f;
 }
 
 void ARuinsMapCharacter::SetupPlayerInputComponent(UInputComponent* Input)

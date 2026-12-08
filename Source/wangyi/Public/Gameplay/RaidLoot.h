@@ -8,6 +8,7 @@
 #include "RaidLoot.generated.h"
 
 class UInventoryComponent;
+class USphereComponent;
 
 UENUM(meta=(DisplayName="掉落稀有度"))
 enum class ELootTier:uint8 { Common UMETA(DisplayName="普通"), Fine UMETA(DisplayName="精良"), Rare UMETA(DisplayName="稀有"), Epic UMETA(DisplayName="史诗") };
@@ -95,6 +96,8 @@ class WANGYI_API ARaidGroundLoot:public AActor, public IInteractable
 public:
     ARaidGroundLoot();
     UPROPERTY(VisibleAnywhere, Category="地面掉落点", meta=(DisplayName="物品容器")) TObjectPtr<UInventoryComponent> Items;
+    /** 视线交互查询体：只阻挡 Visibility，不参与角色移动。 */
+    UPROPERTY(VisibleAnywhere, Category="地面掉落点", meta=(DisplayName="交互碰撞")) TObjectPtr<USphereComponent> InteractBounds;
     UPROPERTY(EditAnywhere,Category="搜刮", meta=(DisplayName="地面物品池标识")) FName Pool=TEXT("SurfaceGround");
     UPROPERTY(EditAnywhere,Category="搜刮",meta=(DisplayName="出现概率", ClampMin="0",ClampMax="1")) float AppearanceChance=.55f;
     UPROPERTY(EditAnywhere,Category="搜刮", meta=(DisplayName="刷新点标识")) FString PointID;

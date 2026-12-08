@@ -4,6 +4,7 @@
 #include "Gameplay/Interactable.h"
 #include "ExtractionActors.generated.h"
 class UBoxComponent;
+class USphereComponent;
 class ACombatCharacter;
 
 UCLASS(meta=(DisplayName="撤离区域"))
@@ -23,6 +24,8 @@ class WANGYI_API AExtractionChest : public AActor, public IInteractable
 public:
  AExtractionChest();
  virtual void BeginPlay() override;
+ /** 视线交互查询体：只阻挡 Visibility，不参与角色移动。 */
+ UPROPERTY(VisibleAnywhere, Category="搜刮", meta=(DisplayName="交互碰撞")) TObjectPtr<UBoxComponent> InteractBounds;
  UPROPERTY(EditAnywhere,Category="搜刮", meta=(DisplayName="物品池标识")) FName LootPool;
  UPROPERTY(EditAnywhere,Category="搜刮", meta=(DisplayName="刷新点标识")) FString PointID;
  UPROPERTY(EditAnywhere,Category="搜刮", meta=(DisplayName="生成地面拾取点")) bool bPlaceGroundPoint=true;
@@ -56,6 +59,8 @@ class WANGYI_API AExtractionGold : public AActor, public IInteractable
  GENERATED_BODY()
 public:
  AExtractionGold();
+ /** 视线交互查询体：只阻挡 Visibility，不参与角色移动。 */
+ UPROPERTY(VisibleAnywhere, Category="搜刮", meta=(DisplayName="交互碰撞")) TObjectPtr<USphereComponent> InteractBounds;
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="搜刮", meta=(DisplayName="数量")) int32 Amount=10;
  UFUNCTION(BlueprintCallable, Category="搜刮", meta=(DisplayName="拾取")) bool Collect(UPARAM(DisplayName="玩家") ACombatCharacter* Player);
 

@@ -6,6 +6,7 @@
 class UPointLightComponent;
 class UStaticMeshComponent;
 class UStaticMesh;
+class UBoxComponent;
 class UMaterialInterface;
 class UMaterialInstanceDynamic;
 class ACombatCharacter;
@@ -54,6 +55,8 @@ public:
     FString Prompt() const;
     void Offer(class ARuinsMapCharacter* Player);
     bool OfferDropped(class ARuinsMapCharacter* Player, class ARaidGroundLoot* Ground);
+    /** 视线交互查询体：祭坛模型不参与碰撞，只阻挡 Visibility 的查询体负责命中。 */
+    UPROPERTY(VisibleAnywhere, Category="祭坛", meta=(DisplayName="交互碰撞")) TObjectPtr<UBoxComponent> InteractionBounds;
 
     // ==== IInteractable ====
     virtual bool CanInteract_Implementation(AActor* Interactor) override;

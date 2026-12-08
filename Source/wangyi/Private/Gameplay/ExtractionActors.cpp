@@ -2,6 +2,7 @@
 #include "Gameplay/RaidLoot.h"
 #include "Gameplay/RuinsMapDoor.h"
 #include "Components/BoxComponent.h"
+#include "Components/SphereComponent.h"
 #include "Characters/RuinsMapCharacter.h"
 #include "Components/SceneComponent.h"
 #include "Game/RuinsMapGameMode.h"
@@ -24,6 +25,16 @@ AExtractionChest::AExtractionChest()
 {
  RootComponent=CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
  Loot=CreateDefaultSubobject<UInventoryComponent>(TEXT("Loot"));Loot->Slots.Reset();
+ // 容器本身没有模型，视线交互需要一个可见性查询体；只做查询，不阻挡角色移动。
+ InteractBounds=CreateDefaultSubobject<UBoxComponent>(TEXT("InteractBounds"));
+ InteractBounds->SetupAttachment(RootComponent);
+ InteractBounds->SetBoxExtent(FVector(80,80,60));
+ InteractBounds->SetRelativeLocation(FVector(0,0,50));
+ InteractBounds->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+ InteractBounds->SetCollisionObjectType(ECC_WorldDynamic);
+ InteractBounds->SetCollisionResponseToAllChannels(ECR_Ignore);
+ InteractBounds->SetCollisionResponseToChannel(ECC_Visibility,ECR_Block);
+ InteractBounds->SetGenerateOverlapEvents(false);
 }
 void AExtractionChest::BeginPlay()
 {
@@ -110,7 +121,20 @@ bool AExtractionChest::UnlockLinkedChests()
  }
  return false;
 }
-AExtractionGold::AExtractionGold() { RootComponent=CreateDefaultSubobject<USceneComponent>(TEXT("Root")); }
+AExtractionGold::AExtractionGold()
+{
+ RootComponent=CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+ // 金币没有模型碰撞，补一个只阻挡 Visibility 的查询球。
+ InteractBounds=CreateDefaultSubobject<USphereComponent>(TEXT("InteractBounds"));
+ InteractBounds->SetupAttachment(RootComponent);
+ InteractBounds->InitSphereRadius(45.f);
+ InteractBounds->SetRelativeLocation(FVector(0,0,30));
+ InteractBounds->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+ InteractBounds->SetCollisionObjectType(ECC_WorldDynamic);
+ InteractBounds->SetCollisionResponseToAllChannels(ECR_Ignore);
+ InteractBounds->SetCollisionResponseToChannel(ECC_Visibility,ECR_Block);
+ InteractBounds->SetGenerateOverlapEvents(false);
+}
 bool AExtractionGold::Collect(ACombatCharacter* Player)
 {
  ASurvivalGameMode* Mode=GetWorld()->GetAuthGameMode<ASurvivalGameMode>();
@@ -122,7 +146,7 @@ bool AExtractionChest::CanInteract_Implementation(AActor* Interactor)
     const auto* Player = Cast<ACombatCharacter>(Interactor);
     const auto* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ASurvivalGameMode>() : nullptr;
     // 上锁的容器仍然显示提示，按 E 时由 Open 给出具体失败原因，保持原有交互手感。
-    return Player && Player->Health > 0.f && GetDistanceTo(Player) <= 220.f && (!Mode || Mode->IsRunning());
+    return Player && Player->Health > 0.f && GetDistanceTo(Player) <= 200.f && (!Mode || Mode->IsRunning());
 }
 
 FString AExtractionChest::GetInteractionText_Implementation(AActor* Interactor)
@@ -171,7 +195,8 @@ void AExtractionChest::Interact_Implementation(AActor* Interactor)
 
 float AExtractionChest::GetInteractionRadius_Implementation()
 {
-    return 220.f;
+    // 与 CanSearch/Open 的 200 cm 搜索距离保持一致，避免提示出现后服务器拒绝。
+    return 200.f;
 }
 
 FVector AExtractionChest::GetInteractionLocation_Implementation()

@@ -4,22 +4,14 @@
 #include "Components/ActorComponent.h"
 #include "InteractionComponent.generated.h"
 
-/** 本地交互目标检测方式。营地使用视线射线，遗迹地图使用邻近扫描。 */
-UENUM(BlueprintType, meta=(DisplayName="交互检测方式"))
-enum class EInteractionDetection : uint8
-{
-    ViewTrace UMETA(DisplayName="视线射线"),
-    Proximity UMETA(DisplayName="邻近扫描")
-};
-
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnInteractionRequested, int32 /*RequestId*/, AActor* /*Target*/);
 DECLARE_DELEGATE_RetVal(int32, FInteractionRequestIdAllocator);
 
 /**
  * 玩家交互组件。
  *
- * 客户端：按刷新间隔检测当前可交互目标并生成提示；按下交互键时只提交候选目标，
- *         不修改任何游戏状态。
+ * 客户端：从相机视线发一条射线，命中实现了 IInteractable 的 Actor 时生成提示；
+ *         按下交互键只提交候选目标，不修改任何游戏状态。
  * 服务器：收到 ServerInteract 后按自己保存的角色位置重新检查距离、视线、目标资格，
  *         再通过 IInteractable::Execute_Interact 执行权威业务。
  *
@@ -34,17 +26,9 @@ class WANGYI_API UInteractionComponent : public UActorComponent
 public:
     UInteractionComponent();
 
-    /** 交互目标检测方式。 */
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="交互", meta=(DisplayName="检测方式"))
-    EInteractionDetection Detection = EInteractionDetection::ViewTrace;
-
-    /** 视线射线模式下的最大距离。 */
+    /** 视线射线的最大长度。第三人称角色需要覆盖相机到角色的距离。 */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="交互", meta=(DisplayName="视线距离"))
     float TraceDistance = 240.f;
-
-    /** 邻近扫描模式下的最大半径。 */
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="交互", meta=(DisplayName="扫描半径"))
-    float ScanRadius = 420.f;
 
     /** 服务器复验时允许的距离余量，吸收客户端与服务器位置误差。 */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="交互", meta=(DisplayName="服务器距离余量"))

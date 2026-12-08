@@ -1,6 +1,7 @@
 #include "Gameplay/RuinsRitual.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/BoxComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Characters/RuinsMapCharacter.h"
 #include "Game/RuinsMapGameMode.h"
@@ -137,6 +138,16 @@ ARuinsCoreAltar::ARuinsCoreAltar()
     Glow->SetRelativeLocation(FVector(0,-18,32));
     Glow->SetAttenuationRadius(480);
     Glow->SetCastShadows(false);
+    // 祭坛模型全部 NoCollision，补一个只阻挡 Visibility 的查询盒供视线交互命中。
+    InteractionBounds=CreateDefaultSubobject<UBoxComponent>(TEXT("InteractionBounds"));
+    InteractionBounds->SetupAttachment(OfferingStone);
+    InteractionBounds->SetBoxExtent(FVector(85,85,90));
+    InteractionBounds->SetRelativeLocation(FVector(0,0,60));
+    InteractionBounds->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+    InteractionBounds->SetCollisionObjectType(ECC_WorldDynamic);
+    InteractionBounds->SetCollisionResponseToAllChannels(ECR_Ignore);
+    InteractionBounds->SetCollisionResponseToChannel(ECC_Visibility,ECR_Block);
+    InteractionBounds->SetGenerateOverlapEvents(false);
 }
 void ARuinsCoreAltar::Configure(bool Dungeon,bool Lit)
 {
