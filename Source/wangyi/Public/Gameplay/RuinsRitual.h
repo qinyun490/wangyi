@@ -1,5 +1,6 @@
 #pragma once
 #include "GameFramework/Actor.h"
+#include "Gameplay/Interactable.h"
 #include "RuinsRitual.generated.h"
 
 class UPointLightComponent;
@@ -43,7 +44,7 @@ private:
 };
 
 UCLASS(meta=(DisplayName="首领核心祭坛"))
-class WANGYI_API ARuinsCoreAltar : public AActor
+class WANGYI_API ARuinsCoreAltar : public AActor, public IInteractable
 {
     GENERATED_BODY()
 public:
@@ -53,6 +54,13 @@ public:
     FString Prompt() const;
     void Offer(class ARuinsMapCharacter* Player);
     bool OfferDropped(class ARuinsMapCharacter* Player, class ARaidGroundLoot* Ground);
+
+    // ==== IInteractable ====
+    virtual bool CanInteract_Implementation(AActor* Interactor) override;
+    virtual FString GetInteractionText_Implementation(AActor* Interactor) override;
+    virtual void Interact_Implementation(AActor* Interactor) override;
+    virtual float GetInteractionRadius_Implementation() override;
+    virtual FVector GetInteractionLocation_Implementation() override;
 private:
     void Activate(class ARuinsMapCharacter* Player);
     UPROPERTY() TObjectPtr<UStaticMeshComponent> OfferingStone;

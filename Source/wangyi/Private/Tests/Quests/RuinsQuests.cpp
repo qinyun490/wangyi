@@ -186,6 +186,7 @@ bool URuinsQuests::SelectLocalCampProfile(const FString& Name)
         if (!Next) return false;
     }
     else Next = NewObject<URuinsQuestSave>(this);
+    if (State && State->RaidAccountCredential != Next->RaidAccountCredential) ResetCampNetworkState();
     ProfileSlot = Slot;
     State = Next;
     bWritable = true;

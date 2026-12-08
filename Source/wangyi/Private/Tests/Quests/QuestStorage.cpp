@@ -1,10 +1,7 @@
 #include "Quests/RuinsQuests.h"
-#include "Quests/CampResident.h"
+#include "Quests/CampNetworkComponent.h"
 #include "Game/RaidAccountSave.h"
-#include "HttpModule.h"
-#include "Interfaces/IHttpRequest.h"
-#include "Interfaces/IHttpResponse.h"
-#include "JsonObjectConverter.h"
+#include "Quests/CampResident.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Characters/RuinsMapCharacter.h"
@@ -82,9 +79,55 @@ bool URuinsQuests::BeginRun(UInventoryComponent* Bag)
 bool URuinsQuests::UsesRemoteCamp() const
 {
     if (bServerCampTransaction || !Hub() || FParse::Param(FCommandLine::Get(), TEXT("SoloRaid"))) return false;
+    // 只有真实的客户端连接才具备服务器 RPC 通道。单进程模式下 -ServerCamp /
+    // -RaidMatchUrl 曾用于直接访问 HTTP 营地服务；改为 RPC 后这两个参数只用于
+    // 注册端点，不能再静默退化为本地权威，因此明确告警而不是假装联机。
+    if (GetWorld() && GetWorld()->GetNetMode() == NM_Client) return true;
+    bool bLegacy = FParse::Param(FCommandLine::Get(), TEXT("ServerCamp"));
     FString Endpoint;
-    return GetWorld()->GetNetMode() == NM_Client || FParse::Param(FCommandLine::Get(), TEXT("ServerCamp")) ||
-        FParse::Value(FCommandLine::Get(), TEXT("RaidMatchUrl="), Endpoint);
+    if (!bLegacy) bLegacy = FParse::Value(FCommandLine::Get(), TEXT("RaidMatchUrl="), Endpoint);
+    if (bLegacy && !bLegacyCampWarningLogged)
+    {
+        bLegacyCampWarningLogged = true;
+        UE_LOG(LogTemp, Warning, TEXT("旧参数 -ServerCamp/-RaidMatchUrl 仅用于账号注册；营地业务已改为 UE RPC，请使用真实客户端连接专用服务器。"));
+    }
+    return false;
+}
+
+void URuinsQuests::BindCampNetwork(UCampNetworkComponent* Network)
+{
+    if (CampNetwork.Get() == Network) return;
+    CancelCampNetworkRequests(TEXT("营地会话已更换"));
+    CampNetwork = Network;
+    // 新的 Pawn 可能来自另一次登录，旧版本缓存不能作为增量基线。
+    RemoteCampRevision = INDEX_NONE;
+}
+
+void URuinsQuests::UnbindCampNetwork(UCampNetworkComponent* Network)
+{
+    if (CampNetwork.Get() != Network) return;
+    CampNetwork.Reset();
+    RemoteCampRevision = INDEX_NONE;
+    // 地图切换期间不触发界面回调，只清空等待状态，避免访问已经销毁的界面。
+    CampRequests.Reset();
+    bRemotePending = false;
+    Error = TEXT("营地连接已断开");
+}
+
+void URuinsQuests::CancelCampNetworkRequests(const FString& Reason)
+{
+    if (CampRequests.IsEmpty() && !bRemotePending) return;
+    CampRequests.Reset();
+    bRemotePending = false;
+    Error = Reason;
+    OnRemoteCampChanged.Broadcast();
+}
+
+void URuinsQuests::ResetCampNetworkState()
+{
+    CampRequests.Reset();
+    bRemotePending = false;
+    RemoteCampRevision = INDEX_NONE;
 }
 
 static void ApplyCampInventory(UInventoryComponent& Bag, const TArray<FInventoryItem>& Items,
@@ -106,72 +149,96 @@ static void ApplyCampInventory(UInventoryComponent& Bag, const TArray<FInventory
     Bag.LoadContents(Current);
 }
 
+bool URuinsQuests::ApplyCampSnapshot(const FCampCommandResponse& Response)
+{
+    FRaidCampSnapshot Remote;
+    CampSnapshotFromNetwork(Response.Snapshot, Remote);
+    const bool bDelta = Remote.DeltaBaseRevision != INDEX_NONE;
+    if (bDelta && Remote.DeltaBaseRevision != RemoteCampRevision)
+    {
+        // 客户端基线落后：服务端已发送的是相对其他版本的增量，不能直接合并。
+        // 丢弃本次数据，由调用方立即请求完整快照。
+        RemoteCampRevision = INDEX_NONE;
+        return false;
+    }
+
+    RemoteCampRevision = Remote.Revision;
+    State->Credits = Remote.Credits;
+    State->WarehouseRows = Remote.WarehouseRows;
+    State->ShopLevel = Remote.ShopLevel;
+    State->CraftLevel = Remote.CraftLevel;
+    State->StorageLevel = Remote.StorageLevel;
+    State->Active = Remote.ActiveQuest;
+    State->Progress = Remote.QuestProgress;
+    State->Completed = MoveTemp(Remote.CompletedQuests);
+    Warehouse->GridHeight = Remote.WarehouseRows;
+    ApplyCampInventory(*Warehouse, Remote.Warehouse, Remote.RemovedWarehouse, bDelta);
+    ApplyCampInventory(*CampPack, Remote.Pack, Remote.RemovedPack, bDelta);
+    ApplyCampInventory(*Safe, Remote.Safe, Remote.RemovedSafe, bDelta);
+    return true;
+}
+
 bool URuinsQuests::RequestRemoteCamp(const FString& Command, FSimpleDelegate Complete)
 {
-    if (!UsesRemoteCamp() || !State || bRemotePending) return false;
-    auto Request = FHttpModule::Get().CreateRequest();
-    Request->SetURL(ACampResident::MatchEndpoint());
-    Request->SetVerb(TEXT("POST"));
-    Request->SetHeader(TEXT("Content-Type"), TEXT("text/plain"));
-    Request->SetTimeout(6.f);
-    const bool bRegister = !State->RaidAccountCredential.IsValid();
-    const FString Payload = Command == TEXT("view") && RemoteCampRevision != INDEX_NONE ?
-        FString::Printf(TEXT("view|%d"), RemoteCampRevision) : Command;
-    Request->SetContentAsString(bRegister ? TEXT("register") :
-        TEXT("camp|") + State->RaidAccountCredential.ToString(EGuidFormats::Digits) + TEXT("|") + Payload);
-    Error = TEXT("正在等待营地服务器");
-    Request->OnProcessRequestComplete().BindWeakLambda(this,
-        [this, Command, Complete, bRegister](FHttpRequestPtr, FHttpResponsePtr Response, bool bSuccess)
-    {
-        bRemotePending = false;
-        if (!UsesRemoteCamp()) return;
-        const FString Body = bSuccess && Response && Response->GetResponseCode() == 200 ?
-            Response->GetContentAsString() : FString();
-        if (bRegister)
-        {
-            FGuid Credential;
-            if (Body.StartsWith(TEXT("registered|")) && FGuid::ParseExact(Body.Mid(11), EGuidFormats::Digits, Credential) &&
-                RememberRaidAccount(Credential))
-            {
-                RequestRemoteCamp(Command, Complete);
-                return;
-            }
-        }
+    if (!UsesRemoteCamp() || !State) return false;
 
-        FRaidCampSnapshot Remote;
-        if (bRegister || !Body.StartsWith(TEXT("{")) ||
-            !FJsonObjectConverter::JsonObjectStringToUStruct(Body, &Remote, 0, 0))
-            Error = TEXT("营地服务器不可用，请重试");
-        else
-        {
-            const bool bDelta = Remote.DeltaBaseRevision != INDEX_NONE;
-            if (bDelta && Remote.DeltaBaseRevision != RemoteCampRevision)
-            {
-                RemoteCampRevision = INDEX_NONE;
-                RequestRemoteCamp(TEXT("view"), Complete);
-                return;
-            }
-            Error = Remote.Issue;
-            RemoteCampRevision = Remote.Revision;
-            State->Credits = Remote.Credits;
-            State->WarehouseRows = Remote.WarehouseRows;
-            State->ShopLevel = Remote.ShopLevel;
-            State->CraftLevel = Remote.CraftLevel;
-            State->StorageLevel = Remote.StorageLevel;
-            State->Active = Remote.ActiveQuest;
-            State->Progress = Remote.QuestProgress;
-            State->Completed = MoveTemp(Remote.CompletedQuests);
-            Warehouse->GridHeight = Remote.WarehouseRows;
-            ApplyCampInventory(*Warehouse, Remote.Warehouse, Remote.RemovedWarehouse, bDelta);
-            ApplyCampInventory(*CampPack, Remote.Pack, Remote.RemovedPack, bDelta);
-            ApplyCampInventory(*Safe, Remote.Safe, Remote.RemovedSafe, bDelta);
-            Complete.ExecuteIfBound();
-        }
-        OnRemoteCampChanged.Broadcast();
-    });
-    bRemotePending = Request->ProcessRequest();
-    if (!bRemotePending) Error = TEXT("营地服务器不可用，请重试");
-    return bRemotePending;
+    FCampCommandRequest Request;
+    FString ParseError;
+    if (!CampCommandFromLegacy(Command, 0, Request, ParseError))
+    {
+        Error = ParseError;
+        return false;
+    }
+    // 与迁移前一致：同一时间只允许一个营地业务请求，避免同一批 UI 操作并发提交。
+    if (bRemotePending) return false;
+    auto* Network = CampNetwork.Get();
+    if (!Network)
+    {
+        Error = TEXT("尚未连接营地服务器");
+        return false;
+    }
+    if (Request.Operation == ECampCommandType::View && RemoteCampRevision != INDEX_NONE)
+        Request.ExpectedRevision = RemoteCampRevision;
+
+    Request.RequestId = Network->AllocateRequestId();
+    FPendingCampRequest Pending;
+    Pending.Complete = Complete;
+    CampRequests.Add(Request.RequestId, MoveTemp(Pending));
+
+    if (!Network->SubmitCommand(Request))
+    {
+        CampRequests.Remove(Request.RequestId);
+        Error = TEXT("无法提交营地请求");
+        return false;
+    }
+    bRemotePending = true;
+    Error = TEXT("正在等待营地服务器");
+    return true;
+}
+
+bool URuinsQuests::HandleCampNetworkResponse(const FCampCommandResponse& Response)
+{
+    if (!UsesRemoteCamp() || !State) return false;
+
+    // 只有营地业务命令才占用"同一时间一个请求"的闸门；设施打开、结算领取不占。
+    if (CampRequests.Contains(Response.RequestId)) bRemotePending = false;
+    const bool bCarriesSnapshot = Response.bHasSnapshot && CampCommandCarriesSnapshot(Response.Operation);
+    const bool bApplied = bCarriesSnapshot && ApplyCampSnapshot(Response);
+
+    // 结算领取没有营地快照，错误文本由领取方自己解释，不覆盖仓库/交易界面提示。
+    // 其他响应无论成功失败都以服务器返回为准，成功后清空旧的“正在等待”提示。
+    if (Response.Operation != ECampCommandType::ClaimRaidResult) Error = Response.Error;
+
+    const bool bNeedsFullSnapshot = bCarriesSnapshot && !bApplied;
+    FPendingCampRequest Pending;
+    if (CampRequests.RemoveAndCopyValue(Response.RequestId, Pending))
+    {
+        FSimpleDelegate Done = Pending.Complete;
+        Done.ExecuteIfBound();
+    }
+    if (bNeedsFullSnapshot) RequestRemoteCamp(TEXT("view"));
+    OnRemoteCampChanged.Broadcast();
+    return bCarriesSnapshot ? bApplied : Response.bSuccess;
 }
 
 bool URuinsQuests::RememberRaidAccount(const FGuid& Credential, bool bAllowSwitch)
@@ -183,7 +250,10 @@ bool URuinsQuests::RememberRaidAccount(const FGuid& Credential, bool bAllowSwitc
     Next->RaidAccountCredential = Credential;
     Next->LatestRaidClaim.Reset();
     Next->LatestRaidReconnect.Reset();
-    return Commit(Next);
+    if (!Commit(Next)) return false;
+    // 换了账号，旧账号的营地版本不能作为新会话的增量基线。
+    RemoteCampRevision = INDEX_NONE;
+    return true;
 }
 
 bool URuinsQuests::RememberRaidClaim(const FString& Claim, const FString& Reconnect)
@@ -289,6 +359,7 @@ bool URuinsQuests::DepositAll()
     if(SaveStorage())return true;
     CampPack->LoadContents(Before);Warehouse->LoadContents(Other);return false;
 }
+
 
 
 

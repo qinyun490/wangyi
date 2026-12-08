@@ -1,5 +1,6 @@
 #include "Gameplay/ExtractionActors.h"
 #include "Gameplay/RaidLoot.h"
+#include "Gameplay/RuinsMapDoor.h"
 #include "Components/BoxComponent.h"
 #include "Characters/RuinsMapCharacter.h"
 #include "Components/SceneComponent.h"
@@ -71,7 +72,16 @@ bool AExtractionChest::Open(ACombatCharacter* Player)
 {
  auto* Mode=GetWorld()->GetAuthGameMode<ASurvivalGameMode>();
  if(!HasAuthority() || !Mode || !Mode->IsRunning() || !Mode->IsActiveRaidPlayer(Player) || Player->Health<=0 || !CanSearch(Player))return false;
- auto Show=[&](){if(auto* Explorer=Cast<ARuinsMapCharacter>(Player)){if(!Explorer->IsLocallyControlled())return;Explorer->CloseStorage();Explorer->SearchedChest=this;Explorer->ToggleStorage();}};
+ // 权限校验在服务器完成后，把“打开搜刮界面”这件事定向发给所属客户端；
+ // 服务器不直接操作远程客户端的界面。
+ auto Show=[&]()
+ {
+  if(auto* Explorer=Cast<ARuinsMapCharacter>(Player))
+  {
+   if(Explorer->IsLocallyControlled()){Explorer->CloseStorage();Explorer->SearchedChest=this;Explorer->ToggleStorage();}
+   else Explorer->ClientOpenRaidContainer(this,Loot->GetGridItems(),Loot->GridWidth,Loot->GridHeight);
+  }
+ };
  if(bOpened){Show();return true;}
  auto P=GetDefault<URaidLootSettings>()->Find(LootPool);
  if(!P)return false;
@@ -107,6 +117,99 @@ bool AExtractionGold::Collect(ACombatCharacter* Player)
  if (!HasAuthority() || bCollected || !Mode || Player!=Mode->GetRunPlayer() || !IsValid(Player) || GetDistanceTo(Player)>200.f || !Mode->AddGold(Amount)) return false;
  bCollected=true; Destroy(); return true;
 }
+bool AExtractionChest::CanInteract_Implementation(AActor* Interactor)
+{
+    const auto* Player = Cast<ACombatCharacter>(Interactor);
+    const auto* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ASurvivalGameMode>() : nullptr;
+    // 上锁的容器仍然显示提示，按 E 时由 Open 给出具体失败原因，保持原有交互手感。
+    return Player && Player->Health > 0.f && GetDistanceTo(Player) <= 220.f && (!Mode || Mode->IsRunning());
+}
+
+FString AExtractionChest::GetInteractionText_Implementation(AActor* Interactor)
+{
+    return bLocked ? FString(TEXT("已上锁 · 先搜索关联宝箱")) : (TEXT("E  搜索") + LootLabel());
+}
+
+void AExtractionChest::Interact_Implementation(AActor* Interactor)
+{
+    auto* Player = Cast<ARuinsMapCharacter>(Interactor);
+    if (!HasAuthority() || !Player) return;
+
+    // 原 ServerRaidInteract 的容器分支：首次交互搜索，之后每次交互尝试拿取一摞。
+    const bool bAlreadySearched = Player->SearchedChest.Get() == this;
+    if (!Open(Player))
+    {
+        Player->NotifyRaidInteraction(TEXT("当前无法搜索容器"));
+        return;
+    }
+    Player->SearchedChest = this;
+    const auto Contents = Loot->GetGridItems();
+    if (Contents.IsEmpty())
+    {
+        Player->NotifyRaidInteraction(TEXT("容器已空"));
+        return;
+    }
+    if (!bAlreadySearched)
+    {
+        // 首次搜索联动宝箱时授予对应钥匙，与单机流程保持一致。
+        if (!ChainGroup.IsNone())
+            for (TActorIterator<ARuinsMapDoor> It(GetWorld()); It; ++It)
+                if (It->KeyId == ChainGroup) { Player->GrantKey(ChainGroup); break; }
+        Player->NotifyRaidInteraction(FString::Printf(TEXT("已搜索 · +%d 金币"), GoldReward));
+        return;
+    }
+    const bool bMoved = Player->InventoryComponent->AutoTransfer(Loot, Contents[0].UID);
+    if (bMoved)
+    {
+        SyncLoot();
+        // 拾取后把最新箱内内容再同步给远程客户端，避免已打开的界面停留在旧数量。
+        if (!Player->IsLocallyControlled())
+            Player->ClientOpenRaidContainer(this, Loot->GetGridItems(), Loot->GridWidth, Loot->GridHeight);
+    }
+    Player->NotifyRaidInteraction(bMoved ? FString(TEXT("已从容器拾取")) : FString(TEXT("背包空间不足")));
+}
+
+float AExtractionChest::GetInteractionRadius_Implementation()
+{
+    return 220.f;
+}
+
+FVector AExtractionChest::GetInteractionLocation_Implementation()
+{
+    return GetActorLocation() + FVector(0.f, 0.f, 35.f);
+}
+
+bool AExtractionGold::CanInteract_Implementation(AActor* Interactor)
+{
+    const auto* Player = Cast<ACombatCharacter>(Interactor);
+    return Player && !bCollected && Player->Health > 0.f && GetDistanceTo(Player) <= 200.f;
+}
+
+FString AExtractionGold::GetInteractionText_Implementation(AActor* Interactor)
+{
+    return TEXT("E  拾取金币");
+}
+
+void AExtractionGold::Interact_Implementation(AActor* Interactor)
+{
+    auto* Player = Cast<ACombatCharacter>(Interactor);
+    if (!HasAuthority() || !Player) return;
+    const int32 Collected = Amount;
+    if (!Collect(Player)) return;
+    if (auto* Explorer = Cast<ARuinsMapCharacter>(Player))
+        Explorer->NotifyRaidInteraction(FString::Printf(TEXT("+%d 金币"), Collected));
+}
+
+float AExtractionGold::GetInteractionRadius_Implementation()
+{
+    return 200.f;
+}
+
+FVector AExtractionGold::GetInteractionLocation_Implementation()
+{
+    return GetActorLocation() + FVector(0.f, 0.f, 35.f);
+}
+
 AExtractionFogZone::AExtractionFogZone() { PrimaryActorTick.bCanEverTick=true; }
 void AExtractionFogZone::Tick(float DeltaSeconds)
 {

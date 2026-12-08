@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Gameplay/Interactable.h"
 #include "RuinsMapDoor.generated.h"
 
 class AStaticMeshActor;
@@ -10,7 +11,7 @@ class ARuinsMapCharacter;
 
 // 指定关闭时的两侧门扇，模型原点通常位于铰链处。
 UCLASS(meta=(DisplayName="遗迹交互门"))
-class WANGYI_API ARuinsMapDoor : public AActor
+class WANGYI_API ARuinsMapDoor : public AActor, public IInteractable
 {
     GENERATED_BODY()
 
@@ -33,12 +34,19 @@ public:
     UPROPERTY(BlueprintReadOnly, Category="门", meta=(DisplayName="当前开启比例")) float OpenFraction = 0.f;
     UPROPERTY(BlueprintReadOnly, Category="门", meta=(DisplayName="已开启")) bool bOpen = false;
 
-    UFUNCTION(BlueprintCallable, Category="门", meta=(DisplayName="交互")) bool Interact(UPARAM(DisplayName="玩家") ARuinsMapCharacter* Player);
+    UFUNCTION(BlueprintCallable, Category="门", meta=(DisplayName="交互")) bool ToggleOpenForPlayer(UPARAM(DisplayName="玩家") ARuinsMapCharacter* Player);
     UFUNCTION(BlueprintCallable, Category="门", meta=(DisplayName="设置开关状态")) bool SetOpen(UPARAM(DisplayName="开启") bool bNewOpen);
     UFUNCTION(BlueprintCallable, Category="门", meta=(DisplayName="解锁")) void Unlock();
     UFUNCTION(BlueprintCallable, Category="门", meta=(DisplayName="初始化门扇")) void InitializeLeaves();
-    UFUNCTION(BlueprintPure, Category="门", meta=(DisplayName="获取交互位置")) FVector GetInteractionLocation() const;
+    UFUNCTION(BlueprintPure, Category="门", meta=(DisplayName="获取交互位置")) FVector GetDoorInteractionPoint() const;
     UFUNCTION(BlueprintPure, Category="门", meta=(DisplayName="交互距离")) float InteractionDistance(UPARAM(DisplayName="玩家") const AActor* Player) const;
+
+    // ==== IInteractable ====
+    virtual bool CanInteract_Implementation(AActor* Interactor) override;
+    virtual FString GetInteractionText_Implementation(AActor* Interactor) override;
+    virtual void Interact_Implementation(AActor* Interactor) override;
+    virtual float GetInteractionRadius_Implementation() override;
+    virtual FVector GetInteractionLocation_Implementation() override;
 
 protected:
     virtual void BeginPlay() override;

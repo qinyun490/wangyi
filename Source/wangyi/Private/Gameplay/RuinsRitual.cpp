@@ -180,6 +180,33 @@ FString ARuinsCoreAltar::Prompt()const
     if(bLit)return TEXT("祭坛已点亮");
     return bDungeon?TEXT("E  献上典狱长核心"):TEXT("E  献上日轮圣卫核心");
 }
+
+bool ARuinsCoreAltar::CanInteract_Implementation(AActor* Interactor)
+{
+    const auto* Player = Cast<ARuinsMapCharacter>(Interactor);
+    const auto* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ASurvivalGameMode>() : nullptr;
+    return Player && Player->Health > 0.f && GetDistanceTo(Player) <= 220.f && (!Mode || Mode->IsRunning());
+}
+
+FString ARuinsCoreAltar::GetInteractionText_Implementation(AActor* Interactor)
+{
+    return Prompt();
+}
+
+void ARuinsCoreAltar::Interact_Implementation(AActor* Interactor)
+{
+    if (auto* Player = Cast<ARuinsMapCharacter>(Interactor)) Offer(Player);
+}
+
+float ARuinsCoreAltar::GetInteractionRadius_Implementation()
+{
+    return 220.f;
+}
+
+FVector ARuinsCoreAltar::GetInteractionLocation_Implementation()
+{
+    return GetActorLocation() + FVector(0.f, 0.f, 35.f);
+}
 void ARuinsCoreAltar::Offer(ARuinsMapCharacter* Player)
 {
     auto* Mode=GetWorld()->GetAuthGameMode<ARuinsMapGameMode>();
@@ -187,7 +214,7 @@ void ARuinsCoreAltar::Offer(ARuinsMapCharacter* Player)
        GetDistanceTo(Player)>220 || Mode->IsAltarLit(bDungeon))return;
     const FName Core=bDungeon?TEXT("B02VaultCore"):TEXT("B01SolarCore");
     auto* Bag=Player->FindComponentByClass<UInventoryComponent>();
-    if(!Bag || !Bag->ConsumeOne(Core)){Player->ShowNotice(TEXT("背包中缺少祭坛对应的核心"));return;}
+    if(!Bag || !Bag->ConsumeOne(Core)){Player->NotifyRaidInteraction(TEXT("背包中缺少祭坛对应的核心"));return;}
     Activate(Player);
 }
 bool ARuinsCoreAltar::OfferDropped(ARuinsMapCharacter* Player,ARaidGroundLoot* Ground)
@@ -209,5 +236,5 @@ void ARuinsCoreAltar::Activate(ARuinsMapCharacter* Player)
     Mode->LightAltar(bDungeon);
     Configure(bDungeon,true);
     if(auto* FX=GetWorld()->SpawnActor<ARuinsMagicFlash>(GetActorLocation(),FRotator::ZeroRotator))FX->Ignite(RitualColor(bDungeon),220);
-    Player->ShowNotice(Mode->IsAltarLit(true)&&Mode->IsAltarLit(false)?TEXT("双坛共鸣 · 无冕之王将在地表日环神殿现身"):TEXT("核心已献上 · 祭坛点亮"));
+    Player->NotifyRaidInteraction(Mode->IsAltarLit(true)&&Mode->IsAltarLit(false)?TEXT("双坛共鸣 · 无冕之王将在地表日环神殿现身"):TEXT("核心已献上 · 祭坛点亮"));
 }

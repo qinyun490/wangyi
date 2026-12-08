@@ -53,9 +53,9 @@ bool FRuinsMapDoorTest::RunTest(const FString& Parameters)
     Door->InitializeLeaves();
     TestEqual(TEXT("A locked initial state wins over stale open metadata"), Door->OpenFraction, 0.f);
     TestFalse(TEXT("Locked door cannot open directly"), Door->SetOpen(true));
-    TestFalse(TEXT("Wrong or absent key does not unlock"), Door->Interact(Player));
+    TestFalse(TEXT("Wrong or absent key does not unlock"), Door->ToggleOpenForPlayer(Player));
     Player->GrantKey(TEXT("Guard_Key"));
-    TestTrue(TEXT("Collected matching key unlocks door"), Door->Interact(Player));
+    TestTrue(TEXT("Collected matching key unlocks door"), Door->ToggleOpenForPlayer(Player));
     TestFalse(TEXT("Lock cleared"), Door->bLocked);
     Door->Tick(1.f);
     TestTrue(TEXT("Left leaf turns around its explicit hinge"), Left->GetActorLocation().Equals(FVector(-200.f, -50.f, 0.f), .1f));

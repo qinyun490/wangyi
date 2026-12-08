@@ -101,6 +101,7 @@ public:
 class USpringArmComponent;
 class UCameraComponent;
 class UInventoryComponent;
+class UInteractionComponent;
 class UInputAction;
 class UInputMappingContext;
 struct FInputActionValue;
@@ -254,6 +255,15 @@ public:
     UFUNCTION(BlueprintPure, Category="地图|钥匙", meta=(DisplayName="获取钥匙数量")) int32 GetKeyCount() const { return Keys.Num(); }
     UFUNCTION(BlueprintCallable, Category="地图|交互", meta=(DisplayName="显示提示")) void ShowNotice(UPARAM(DisplayName="提示文字") const FString& Text);
 
+    /** 交互结果提示：服务器调用时走 Client RPC，本地权威直接显示。 */
+    void NotifyRaidInteraction(const FString& Text);
+    /** 服务器批准的容器搜索：把“打开搜刮界面”和容器内容定向发给所属客户端。 */
+    UFUNCTION(Client, Reliable) void ClientOpenRaidContainer(class AExtractionChest* Chest,
+        const TArray<FInventoryItem>& Items, int32 GridWidth, int32 GridHeight);
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="地图|交互", meta=(DisplayName="交互组件"))
+    TObjectPtr<UInteractionComponent> Interaction;
+
 protected:
     virtual void PostInitializeComponents() override;
     virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
@@ -272,9 +282,7 @@ private:
     void CloseTacticalMap();
     void RemoveMapWidgets();
     UPROPERTY() TSet<FName> Keys;
-    TWeakObjectPtr<AActor> InteractionTarget;
     float NoticeRemaining = 0.f;
-    float InteractionRefresh = 0.f;
     TSharedPtr<SWidget> StoragePanel;
     TWeakObjectPtr<APlayerController> StorageController;
     TArray<TWeakObjectPtr<AActor>> HiddenForStorage;
@@ -323,7 +331,6 @@ private:
     void StartAuthorityAttack();
     bool CanResolveAttack() const;
     UFUNCTION(Server, Reliable) void ServerRequestAttack();
-    UFUNCTION(Server, Reliable) void ServerRaidInteract();
     UFUNCTION(Server, Reliable) void ServerUseRaidItem(int32 UID);
     virtual void Died() override;
     UFUNCTION(Client, Reliable) void ClientRaidInteractionNotice(const FString& NoticeText);

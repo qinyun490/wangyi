@@ -32,6 +32,8 @@
 #include "Quests/RuinsQuests.h"
 #include "Engine/GameInstance.h"
 #include "Gameplay/RuinsMapDoor.h"
+#include "Gameplay/InteractionComponent.h"
+#include "Gameplay/Interactable.h"
 #include "UI/RuinsStorageView.h"
 #include "Gameplay/RaidLoot.h"
 #include "Engine/GameViewportClient.h"
@@ -429,6 +431,11 @@ ARuinsMapCharacter::ARuinsMapCharacter()
     HammerModel = Hammer.Object;
     SwordModel = Sword.Object;
     CrossbowModel = Bow.Object;
+
+    // 遗迹交互：邻近扫描找最近的可交互对象，客户端提交候选目标，服务器复验后执行。
+    Interaction = CreateDefaultSubobject<UInteractionComponent>(TEXT("Interaction"));
+    Interaction->Detection = EInteractionDetection::Proximity;
+    Interaction->ScanRadius = 420.f;
 }
 
 void ARuinsMapCharacter::SetupPlayerInputComponent(UInputComponent* Input)
@@ -486,7 +493,7 @@ void ARuinsMapCharacter::Tick(float DeltaSeconds)
     }
     if (UseAbility.IsValid() && (!CanControl() || bInventoryOpen || GetVelocity().SizeSquared() > 100.f))
         CancelItemUse();
-    if (!CanExplore()) { if(StoragePanel) CloseStorage(); RemoveMapWidgets(); InteractionPrompt.Empty(); return; }
+    if (!CanExplore()) { if(StoragePanel) CloseStorage(); RemoveMapWidgets(); InteractionPrompt.Empty(); if(Interaction) Interaction->SetInteractionEnabled(false); return; }
     LastMapUnderground=IsOnUndergroundMap();
     if (!MinimapPanel) AttachMinimap();
     if (IsTacticalMapOpen()) return;
@@ -510,11 +517,11 @@ void ARuinsMapCharacter::Tick(float DeltaSeconds)
         }
     }
     if(StoragePanel && !SearchedChest.IsExplicitlyNull() && (!SearchedChest.IsValid() || !SearchedChest->CanSearch(this)))CloseStorage();
-    InteractionRefresh -= DeltaSeconds;
-    if (InteractionRefresh <= 0.f)
+    // 交互目标与提示由交互组件在客户端检测；打开背包或不可操作时关闭提交入口。
+    if (Interaction)
     {
+        Interaction->SetInteractionEnabled(!bInventoryOpen && CanControl());
         RefreshInteraction();
-        InteractionRefresh = .12f;
     }
 }
 
@@ -987,55 +994,10 @@ bool ARuinsMapCharacter::HasKey(FName KeyId) const
 
 void ARuinsMapCharacter::RefreshInteraction()
 {
-    InteractionTarget.Reset();
-    InteractionPrompt.Empty();
-    if (bInventoryOpen) return;
-    float BestScore = TNumericLimits<float>::Max();
-    for (TActorIterator<AActor> It(GetWorld()); It; ++It)
-    {
-        AActor* Candidate = *It;
-        float Distance = GetDistanceTo(Candidate);
-        float Radius = 200.f;
-        FVector TargetLocation = Candidate->GetActorLocation() + FVector(0.f, 0.f, 35.f);
-        FString Prompt;
-        if (const ARuinsMapDoor* Door = Cast<ARuinsMapDoor>(Candidate))
-        {
-            Distance = Door->InteractionDistance(this);
-            Radius = Door->InteractionRadius;
-            TargetLocation = Door->GetInteractionLocation();
-            Prompt = Door->bLocked ? (HasKey(Door->KeyId) ? TEXT("E  解锁并开门") : TEXT("已上锁 · 需要钥匙 ") + Door->KeyId.ToString())
-                                  : (Door->bOpen ? TEXT("E  关门") : TEXT("E  开门"));
-        }
-        else if (const AExtractionChest* Chest = Cast<AExtractionChest>(Candidate))
-        {
-
-            Prompt = Chest->bLocked ? TEXT("已上锁 · 先搜索关联宝箱") : (TEXT("E  搜索") + Chest->LootLabel());
-        }
-        else if(auto* Ground=Cast<ARaidGroundLoot>(Candidate)){
-            if(!Ground->Reachable(this))continue;
-            Radius=GetDefault<URaidLootSettings>()->SearchRadius;TargetLocation=Ground->GetActorLocation();Prompt=TEXT("E  拾取");
-        }
-        else if (auto* Altar=Cast<ARuinsCoreAltar>(Candidate)){Radius=220;Prompt=Altar->Prompt();}
-        else if (Candidate->IsA<AExtractionGold>()) Prompt = TEXT("E  拾取金币");
-        else continue;
-        if (Distance > Radius || Distance >= BestScore) continue;
-
-        // Do not interact through a wall. The imported visible chest may be a separate actor.
-        FHitResult Hit;
-        FCollisionQueryParams Query(SCENE_QUERY_STAT(RuinsInteraction), false, this);
-        if (GetWorld()->LineTraceSingleByChannel(Hit, GetActorLocation() + FVector(0.f, 0.f, 35.f), TargetLocation, ECC_Visibility, Query))
-        {
-            const ARuinsMapDoor* Door = Cast<ARuinsMapDoor>(Candidate);
-            const bool bDoorLeaf = Door && (Hit.GetActor() == Door->LeftLeaf || Hit.GetActor() == Door->RightLeaf);
-            const bool bLootVisual = Hit.GetActor() && Hit.GetActor()->ActorHasTag(TEXT("RuinsLootVisual"))
-                && FVector::Dist(Hit.ImpactPoint, TargetLocation) <= 100.f;
-            if (Hit.GetActor() != Candidate && !bDoorLeaf && !bLootVisual) continue;
-        }
-        BestScore = Distance;
-        InteractionTarget = Candidate;
-        InteractionPrompt = Prompt;
-    }
-    if (GetGameInstance()->GetSubsystem<URuinsQuests>()->NearSite(GetActorLocation())) InteractionPrompt=TEXT("E  调查遗迹");
+    InteractionPrompt = Interaction ? Interaction->GetPrompt() : FString();
+    if (auto* Quests = GetGameInstance() ? GetGameInstance()->GetSubsystem<URuinsQuests>() : nullptr;
+        Quests && Quests->NearSite(GetActorLocation()))
+        InteractionPrompt = TEXT("E  调查遗迹");
 }
 
 void ARuinsMapCharacter::ClientRaidInteractionNotice_Implementation(const FString& NoticeText)
@@ -1043,77 +1005,51 @@ void ARuinsMapCharacter::ClientRaidInteractionNotice_Implementation(const FStrin
     ShowNotice(NoticeText);
 }
 
-void ARuinsMapCharacter::ServerRaidInteract_Implementation()
+void ARuinsMapCharacter::NotifyRaidInteraction(const FString& Text)
 {
-    if (!HasNetworkRaidStatus() || !CanResolveAttack()) return;
-    RefreshInteraction();
-    AActor* Target = InteractionTarget.Get();
-    if (auto* Chest = Cast<AExtractionChest>(Target))
+    // 服务器上的提示必须走 Client RPC 才能显示在所属玩家屏幕上；监听服主机直接显示。
+    if (HasAuthority()) ClientRaidInteractionNotice(Text);
+    else ShowNotice(Text);
+}
+
+void ARuinsMapCharacter::ClientOpenRaidContainer_Implementation(AExtractionChest* Chest,
+    const TArray<FInventoryItem>& Items, int32 GridWidth, int32 GridHeight)
+{
+    if (!IsValid(Chest)) return;
+    // 已经打开同一个容器时只刷新内容，避免每次拾取都关闭再打开界面。
+    const bool bAlreadyOpen = StoragePanel.IsValid() && SearchedChest.Get() == Chest;
+    if (!bAlreadyOpen)
     {
-        // 初次交互搜索，之后每次交互尝试拿取一摞。
-        const bool bAlreadySearched = SearchedChest.Get() == Chest;
-        if (!Chest->Open(this))
-        {
-            ClientRaidInteractionNotice(TEXT("当前无法搜索容器"));
-            return;
-        }
+        CloseStorage();
         SearchedChest = Chest;
-        const auto Contents = Chest->Loot->GetGridItems();
-        if (Contents.IsEmpty())
-        {
-            ClientRaidInteractionNotice(TEXT("容器已空"));
-            return;
-        }
-        if (!bAlreadySearched)
-        {
-            ClientRaidInteractionNotice(TEXT("搜索完成 · 再按 E 拾取一摞"));
-            return;
-        }
-        const bool bMoved = InventoryComponent->AutoTransfer(Chest->Loot, Contents[0].UID);
-        if (bMoved) Chest->SyncLoot();
-        ClientRaidInteractionNotice(bMoved ? FString(TEXT("已从容器拾取")) : FString(TEXT("背包空间不足")));
     }
-    else if (auto* Door = Cast<ARuinsMapDoor>(Target))
+    if (Chest->Loot)
     {
-        if (!Door->Interact(this)) ClientRaidInteractionNotice(TEXT("当前无法开门，请检查钥匙"));
+        // 只用于表现层展示箱内物品；权威内容与拾取结果仍以服务器为准。
+        Chest->Loot->GridWidth = FMath::Max(1, GridWidth);
+        Chest->Loot->GridHeight = FMath::Max(1, GridHeight);
+        Chest->Loot->LoadContents(Items);
     }
-    else if (auto* Ground = Cast<ARaidGroundLoot>(Target)) PickupGround(Ground);
-    else if (auto* Altar = Cast<ARuinsCoreAltar>(Target)) Altar->Offer(this);
+    if (!bAlreadyOpen) ToggleStorage();
 }
 
 void ARuinsMapCharacter::MapInteract()
 {
     if (!CanControl() || bInventoryOpen) return;
-    if (HasNetworkRaidStatus())
-    {
-        ServerRaidInteract();
-        return;
-    }
-    RefreshInteraction();
-    if (GetGameInstance()->GetSubsystem<URuinsQuests>()->Survey(GetActorLocation())) {ShowNotice(TEXT("调查已记录 · 请在本局安全撤离"));return;}
-    AActor* Target = InteractionTarget.Get();
-    if (ARuinsMapDoor* Door = Cast<ARuinsMapDoor>(Target)) Door->Interact(this);
-    else if (AExtractionChest* Chest = Cast<AExtractionChest>(Target))
-    {
-        const bool First=!Chest->bOpened;
-        if (Chest->Open(this))
-        {
 
-            if(First)ShowNotice(FString::Printf(TEXT("已搜索 · +%d 金币"),Chest->GoldReward));
-            if (First && !Chest->ChainGroup.IsNone())
-                for (TActorIterator<ARuinsMapDoor> It(GetWorld()); It; ++It)
-                    if (It->KeyId == Chest->ChainGroup) { GrantKey(Chest->ChainGroup); break; }
-        }
-        else ShowNotice(Chest->bLocked ? TEXT("需要先搜索关联宝箱") : TEXT("无法搜刮 · 请检查背包空间和箱内余量"));
-    }
-    else if(auto* Ground=Cast<ARaidGroundLoot>(Target)) PickupGround(Ground);
-    else if(auto* Altar=Cast<ARuinsCoreAltar>(Target)) Altar->Offer(this);
-    else if (AExtractionGold* Gold = Cast<AExtractionGold>(Target))
+    // 本地单机：调查地点只需要本地记录；联机由服务器在撤离结算时确认。
+    if (!HasNetworkRaidStatus())
     {
-        const int32 Amount = Gold->Amount;
-        if (Gold->Collect(this)) ShowNotice(FString::Printf(TEXT("+%d 金币"), Amount));
+        if (auto* Quests = GetGameInstance() ? GetGameInstance()->GetSubsystem<URuinsQuests>() : nullptr;
+            Quests && Quests->Survey(GetActorLocation()))
+        {
+            ShowNotice(TEXT("调查已记录 · 请在本局安全撤离"));
+            return;
+        }
     }
-    RefreshInteraction();
+
+    // 单机与联机共用同一个入口：客户端只提交候选目标，服务器复验后执行接口实现。
+    if (Interaction) Interaction->TryInteract();
 }
 
 void ARuinsMapCharacter::BuySpeed()
@@ -1143,10 +1079,10 @@ void ARuinsMapCharacter::PickupGround(ARaidGroundLoot* Ground)
     if(Contents.IsEmpty())return;
     auto& Stack=Contents[0];
     int32 Count=InventoryComponent->ReceiveLoot(Stack.ItemID,Stack.StackCount);
-    if(!Count){ShowNotice(TEXT("背包空间不足 · Tab 整理"));return;}
+    if(!Count){NotifyRaidInteraction(TEXT("背包空间不足 · Tab 整理"));return;}
     Stack.StackCount-=Count;if(!Stack.StackCount)Contents.Reset();
     Ground->Items->LoadContents(Contents);Ground->Sync();
-    ClientRaidInteractionNotice(FString::Printf(TEXT("已拾取 ×%d"),Count));
+    NotifyRaidInteraction(FString::Printf(TEXT("已拾取 ×%d"),Count));
 }
 bool ARuinsMapCharacter::DropAtFeet(UInventoryComponent* From,int32 UID)
 {

@@ -103,6 +103,21 @@ void ACampHouseHUD::ReturnToHouse()
     if(Board && GetWorld()->GetGameViewport())GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(Board.ToSharedRef());
     Board.Reset();
     if(auto* PC=GetOwningPlayerController()){PC->SetInputMode(FInputModeGameOnly());PC->bShowMouseCursor=false;}
+    // 关闭任何营地界面都通知服务器清理设施授权；之后的资产修改必须重新交互。
+    if (auto* Resident = Cast<ACampResident>(GetOwningPawn())) Resident->CloseCampStation();
+}
+
+void ACampHouseHUD::OpenStation(ECampStationType Station)
+{
+    // 表现层路由：交互已由 IInteractable 完成，这里只决定打开哪个界面。
+    switch (Station)
+    {
+    case ECampStationType::Board: ShowBoard(); break;
+    case ECampStationType::Craft: OpenCommerce(ECampAction::Craft); break;
+    case ECampStationType::Shop: OpenCommerce(ECampAction::Buy); break;
+    case ECampStationType::Storage: OpenStorage(); break;
+    default: break;
+    }
 }
 
 void ACampHouseHUD::OpenCommerce(ECampAction Action)
@@ -277,6 +292,263 @@ bool AQuestHubMode::AuthorizeCampStation(APlayerController* Controller, const AC
     Player->StationActor = Station;
     Player->Pawn = Controller->GetPawn();
     return true;
+}
+
+bool AQuestHubMode::RememberCampRequest(FConnectedCampPlayer& Player, int32 RequestId)
+{
+    // 同号请求只处理一次：客户端超时重发必须换新号，避免重复扣材料或重复发奖。
+    if (RequestId <= 0 || Player.RecentRequests.Contains(RequestId)) return false;
+    Player.RecentRequests.Add(RequestId);
+    Player.RecentRequestOrder.Add(RequestId);
+    while (Player.RecentRequestOrder.Num() > 64)
+    {
+        Player.RecentRequests.Remove(Player.RecentRequestOrder[0]);
+        Player.RecentRequestOrder.RemoveAt(0);
+    }
+    return true;
+}
+
+bool AQuestHubMode::IsCampOperationAllowed(uint8 Station, const FCampCommandRequest& Request,
+    FString& OutError) const
+{
+    // 规则与迁移前的 HTTP 授权完全一致：设施类型决定可执行的操作。
+    const bool bStorage = Station == uint8(ECampStationType::Storage);
+    const bool bCraft = Station == uint8(ECampStationType::Craft);
+    const bool bShop = Station == uint8(ECampStationType::Shop);
+    const bool bCommerce = bCraft || bShop;
+    const bool bBoard = Station == uint8(ECampStationType::Board);
+
+    switch (Request.Operation)
+    {
+    case ECampCommandType::View:
+        return true;
+    case ECampCommandType::MoveItem:
+    case ECampCommandType::DepositAll:
+        if (!bStorage) { OutError = TEXT("只能在仓库整理物品"); return false; }
+        return true;
+    case ECampCommandType::UpgradeFacility:
+        if (!bStorage && !bCommerce) { OutError = TEXT("只有仓库、合成台和商店可以升级"); return false; }
+        {
+            const uint8 Expected = bStorage ? uint8(ECampFacility::Storage) :
+                bCraft ? uint8(ECampFacility::Craft) : uint8(ECampFacility::Shop);
+            if (Request.Facility != Expected) { OutError = TEXT("升级设施与当前工作台不符"); return false; }
+        }
+        return true;
+    case ECampCommandType::CampOrder:
+        if (!bCommerce) { OutError = TEXT("只能在合成台或商店交易"); return false; }
+        if (bCraft && Request.OrderAction != uint8(ECampAction::Craft))
+        { OutError = TEXT("合成台只能合成"); return false; }
+        if (bShop && Request.OrderAction == uint8(ECampAction::Craft))
+        { OutError = TEXT("商店不支持合成"); return false; }
+        return true;
+    case ECampCommandType::AcceptQuest:
+    case ECampCommandType::AbandonQuest:
+    case ECampCommandType::DeliverQuest:
+        if (!bBoard) { OutError = TEXT("只能在委托板处理委托"); return false; }
+        return true;
+    default:
+        OutError = TEXT("未知的营地操作");
+        return false;
+    }
+}
+
+FCampCommandResponse AQuestHubMode::HandleCampCommand(APlayerController* Controller,
+    const FCampCommandRequest& Request)
+{
+    FCampCommandResponse Response;
+    Response.RequestId = Request.RequestId;
+    Response.Operation = Request.Operation;
+
+    auto* Player = Controller ? ConnectedCampPlayers.Find(Controller) : nullptr;
+    if (!HostsNetworkCamp() || !Controller || !Player || !Controller->GetPawn())
+    {
+        Response.Error = TEXT("营地连接无效，请重新进入营地");
+        return Response;
+    }
+    if (!RememberCampRequest(*Player, Request.RequestId))
+    {
+        Response.Error = TEXT("重复的营地请求已被忽略");
+        return Response;
+    }
+    if (Request.Operation == ECampCommandType::CloseStation)
+    {
+        CloseCampFacility(Controller);
+        Response.bSuccess = true;
+        return Response;
+    }
+    if (Request.Operation == ECampCommandType::ClaimRaidResult)
+        return HandleRaidClaim(Controller, Request.Claim, Request.RequestId);
+
+    auto* Account = LoadCampAccount(Player->Credential);
+    if (!Account || !RecoverAccount(*Account, Player->Credential))
+    {
+        Response.Error = TEXT("营地账号数据不可用");
+        return Response;
+    }
+    // 离开设施或走远后不能再修改资产；服务器每次都用自己记录的设施状态复验。
+    if (Request.Operation != ECampCommandType::View && !Player->IsNearStation())
+    {
+        Response.Error = TEXT("距离设施过远，请靠近后重试");
+        return Response;
+    }
+    FString Error;
+    if (!IsCampOperationAllowed(Player->Station, Request, Error))
+    {
+        Response.Error = Error;
+        return Response;
+    }
+    // 迁移期适配器：强类型 RPC 请求转换为现有 RunCampCommand 的命令参数，
+    // 底层存档、交易和背包算法保持原样。
+    TArray<FString> Args;
+    if (!CampCommandToLegacyArgs(Request, Args, Error))
+    {
+        Response.Error = Error;
+        return Response;
+    }
+    FRaidCampSnapshot Snapshot;
+    if (!Account->RunCampCommand(Player->Credential, GetGameInstance(), Args, Snapshot))
+    {
+        Response.Error = TEXT("营地业务处理失败");
+        return Response;
+    }
+    Response.bSuccess = Snapshot.Issue.IsEmpty();
+    Response.Error = Snapshot.Issue;
+    Response.bHasSnapshot = true;
+    CampSnapshotToNetwork(Snapshot, Response.Snapshot);
+    return Response;
+}
+
+FCampCommandResponse AQuestHubMode::HandleRaidClaim(APlayerController* Controller,
+    const FString& Claim, int32 RequestId)
+{
+    FCampCommandResponse Response;
+    Response.RequestId = RequestId;
+    Response.Operation = ECampCommandType::ClaimRaidResult;
+    Response.Claim = Claim;
+
+    auto* Player = Controller ? ConnectedCampPlayers.Find(Controller) : nullptr;
+    if (!HostsNetworkCamp() || !Player)
+    {
+        Response.Error = TEXT("营地连接无效");
+        return Response;
+    }
+
+    TArray<FString> Parts;
+    Claim.ParseIntoArray(Parts, TEXT("|"), false);
+    FGuid Raid, TicketId;
+    if (Parts.Num() != 3 || !FGuid::ParseExact(Parts[0], EGuidFormats::Digits, Raid) ||
+        Parts[1].Len() != 1 || !Parts[1].IsNumeric() ||
+        !FGuid::ParseExact(Parts[2], EGuidFormats::Digits, TicketId))
+    {
+        Response.Error = TEXT("结算凭证无效");
+        return Response;
+    }
+    const FString Ticket = Parts[2];
+    const int32 Seat = FCString::Atoi(*Parts[1]);
+    if (Seat < 0 || Seat >= 3)
+    {
+        Response.Error = TEXT("结算席位无效");
+        return Response;
+    }
+
+    auto* Account = LoadCampAccount(Player->Credential);
+    if (!Account)
+    {
+        Response.Error = TEXT("营地账号数据不可用");
+        return Response;
+    }
+    // 断线或大厅重启后先按持久化的配装锁恢复，再查结算记录。
+    if (Account->LockedRaid == Raid && !RecoverAccount(*Account, Player->Credential))
+    {
+        Response.Error = TEXT("pending");
+        return Response;
+    }
+    const auto* Receipt = URaidExtractionReceipt::Load(Raid, Seat);
+    if (!Receipt || Receipt->ClaimTicket != Ticket)
+    {
+        Response.Error = TEXT("pending");
+        return Response;
+    }
+    if (Receipt->AccountId.IsValid())
+    {
+        if (Account->AccountId != Receipt->AccountId)
+        {
+            Response.Error = TEXT("结算记录不属于当前账号");
+            return Response;
+        }
+        // ApplyResult 自带幂等键：重复领取只返回成功，不会再次发放资产。
+        if (!Account->ApplyResult(Player->Credential, *Receipt))
+        {
+            Response.Error = TEXT("pending");
+            return Response;
+        }
+    }
+    Response.bSettled = true;
+    Response.bSuccess = true;
+    if (Receipt->Outcome == uint8(EExtractionResult::Extracted))
+        for (const auto& Item : Receipt->ExtractedItems)
+        {
+            Response.ClaimItems.Add(Item.ItemID);
+            Response.ClaimCounts.Add(Item.StackCount);
+        }
+    return Response;
+}
+
+bool AQuestHubMode::OpenCampFacility(ACampResident* Resident, const ACampStation* Station,
+    FCampCommandResponse& OutResponse)
+{
+    OutResponse = FCampCommandResponse();
+    OutResponse.Operation = ECampCommandType::OpenStation;
+
+    auto* Controller = Resident ? Cast<APlayerController>(Resident->GetController()) : nullptr;
+    if (!HostsNetworkCamp() || !Controller || !Station || Controller->GetPawn() != Resident)
+    {
+        OutResponse.Error = TEXT("营地服务器未启用联机设施");
+        return false;
+    }
+    auto* Player = ConnectedCampPlayers.Find(Controller);
+    if (!Player)
+    {
+        OutResponse.Error = TEXT("营地连接无效");
+        return false;
+    }
+    // 授权记录必须指向当前交互的设施，并且服务器重新校验玩家仍在设施附近。
+    if (!AuthorizeCampStation(Controller, Station) || !Player->IsNearStation())
+    {
+        OutResponse.Error = TEXT("距离设施过远，请靠近后重试");
+        return false;
+    }
+    OutResponse.Station = uint8(Station->StationType);
+    if (Station->StationType == ECampStationType::Departure)
+    {
+        // 出发入口继续复用现有匹配 RPC，这里只完成设施授权。
+        OutResponse.bSuccess = true;
+        return true;
+    }
+
+    auto* Account = LoadCampAccount(Player->Credential);
+    FRaidCampSnapshot Snapshot;
+    TArray<FString> View = {TEXT("view")};
+    if (!Account || !RecoverAccount(*Account, Player->Credential) ||
+        !Account->RunCampCommand(Player->Credential, GetGameInstance(), View, Snapshot))
+    {
+        OutResponse.Error = TEXT("营地数据读取失败");
+        return false;
+    }
+    // 设施授权与初始数据合并为一次往返：客户端先应用快照再创建界面。
+    OutResponse.bSuccess = true;
+    OutResponse.bHasSnapshot = true;
+    CampSnapshotToNetwork(Snapshot, OutResponse.Snapshot);
+    return true;
+}
+
+void AQuestHubMode::CloseCampFacility(APlayerController* Controller)
+{
+    auto* Player = Controller ? ConnectedCampPlayers.Find(Controller) : nullptr;
+    if (!Player) return;
+    Player->Station = MAX_uint8;
+    Player->StationActor.Reset();
+    Player->Pawn.Reset();
 }
 
 void AQuestHubMode::BeginPlay()
@@ -492,88 +764,22 @@ void AQuestHubMode::StartCampEndpoint()
             Complete(FHttpServerResponse::Create(Text, TEXT("text/plain")));
             return true;
         };
-        if (Request.Body.Num() < 8 || Request.Body.Num() > 512) return Reply(TEXT("invalid"));
+        if (Request.Body.Num() < 8 || Request.Body.Num() > 112) return Reply(TEXT("invalid"));
         const FUTF8ToTCHAR Body(reinterpret_cast<const ANSICHAR*>(Request.Body.GetData()), Request.Body.Num());
         const FString Message(Body.Length(), Body.Get());
-        if (Message.StartsWith(TEXT("camp|")))
-        {
-            TArray<FString> Parts;
-            Message.ParseIntoArray(Parts, TEXT("|"), false);
-            FGuid Credential;
-            if (Parts.Num() < 3 || !FGuid::ParseExact(Parts[1], EGuidFormats::Digits, Credential))
-                return Reply(TEXT("unauthorized"));
-            auto* Account = LoadCampAccount(Credential);
-            if (!Account) return Reply(TEXT("unauthorized"));
-            if (!RecoverAccount(*Account, Credential)) return Reply(TEXT("unavailable"));
-            if (HostsNetworkCamp())
-            {
-                const auto* Player = FindCampPlayer(Credential);
-                if (!Player) return Reply(TEXT("unauthorized"));
-                const FString& Op = Parts[2];
-                const uint8 Station = Player->Station;
-                const bool bStorage = Station == uint8(ECampStationType::Storage);
-                const bool bCommerce = Station == uint8(ECampStationType::Craft) || Station == uint8(ECampStationType::Shop);
-                const bool bBoard = Station == uint8(ECampStationType::Board);
-                if (Op != TEXT("view") &&
-                    (!Player->IsNearStation() || !((bStorage && (Op == TEXT("move") || Op == TEXT("deposit"))) ||
-                      ((bStorage || bCommerce) && Op == TEXT("upgrade")) ||
-                      (bCommerce && Op == TEXT("order")) ||
-                      (bBoard && (Op == TEXT("accept") || Op == TEXT("abandon") || Op == TEXT("deliver"))))))
-                    return Reply(TEXT("unauthorized"));
-                int32 Type = INDEX_NONE;
-                if ((Op == TEXT("order") || Op == TEXT("upgrade")) &&
-                    (Parts.Num() < 5 || !LexTryParseString(Type, *Parts[4]) ||
-                     (Op == TEXT("order") && (Station == uint8(ECampStationType::Craft) ? Type != 0 : (Type != 1 && Type != 2))) ||
-                     (Op == TEXT("upgrade") && Type != (bStorage ? 2 : Station == uint8(ECampStationType::Craft) ? 1 : 0))))
-                    return Reply(TEXT("unauthorized"));
-            }
-            FRaidCampSnapshot Snapshot;
-            FString Json;
-            if (!Account->RunCampCommand(Credential, GetGameInstance(), MakeArrayView(Parts).RightChop(2), Snapshot) ||
-                !FJsonObjectConverter::UStructToJsonObjectString(Snapshot, Json)) return Reply(TEXT("unavailable"));
-            Complete(FHttpServerResponse::Create(Json, TEXT("application/json")));
-            return true;
-        }
-        if (Request.Body.Num() > 112) return Reply(TEXT("invalid"));
+        // 营地业务（快照、仓库、交易、委托、结算领取）已迁移到 UE RPC：
+        // 这里只保留建立游戏连接之前的账号注册，旧客户端的营地 HTTP 请求会收到明确拒绝。
+        if (Message.StartsWith(TEXT("camp|")) || Message.StartsWith(TEXT("claim|")))
+            return Reply(TEXT("rpc-required"));
         if (Message == TEXT("register"))
         {
             FGuid Credential;
             return Reply(URaidAccountSave::Create(Credential)
                 ? TEXT("registered|") + Credential.ToString(EGuidFormats::Digits) : TEXT("unavailable"));
         }
-        if (Message.StartsWith(TEXT("claim|")))
-        {
-            TArray<FString> Parts;
-            Message.ParseIntoArray(Parts, TEXT("|"), false);
-            FGuid Raid, Ticket;
-            if ((Parts.Num() != 4 && Parts.Num() != 5) || !FGuid::ParseExact(Parts[1], EGuidFormats::Digits, Raid) ||
-                Parts[2].Len() != 1 || !Parts[2].IsNumeric() ||
-                !FGuid::ParseExact(Parts[3], EGuidFormats::Digits, Ticket)) return Reply(TEXT("invalid"));
-            URaidAccountSave* Account = nullptr;
-            FGuid Credential;
-            if (Parts.Num() == 5)
-            {
-                if (!FGuid::ParseExact(Parts[4], EGuidFormats::Digits, Credential) ||
-                    !(Account = LoadCampAccount(Credential))) return Reply(TEXT("unauthorized"));
-                if (Account->LockedRaid == Raid && !RecoverAccount(*Account, Credential))
-                    return Reply(TEXT("pending"));
-            }
-            const auto* Receipt = URaidExtractionReceipt::Load(Raid, FCString::Atoi(*Parts[2]));
-            if (!Receipt || Receipt->ClaimTicket != Parts[3]) return Reply(TEXT("pending"));
-            if (Receipt->AccountId.IsValid())
-            {
-                if (!Account || Account->AccountId != Receipt->AccountId) return Reply(TEXT("unauthorized"));
-                if (!Account->ApplyResult(Credential, *Receipt)) return Reply(TEXT("pending"));
-            }
-            FString Result = TEXT("settled");
-            if (Receipt->Outcome == uint8(EExtractionResult::Extracted))
-                for (const auto& Item : Receipt->ExtractedItems)
-                    Result += FString::Printf(TEXT("|%s:%d"), *Item.ItemID.ToString(), Item.StackCount);
-            return Reply(Result);
-        }
         return Reply(TEXT("invalid"));
     }));
-    if (CampRoute) UE_LOG(LogTemp, Display, TEXT("私人营地匹配服务已启动，端口 %d"), Port);
+    if (CampRoute) UE_LOG(LogTemp, Display, TEXT("营地账号注册服务已启动，端口 %d（营地业务使用 UE RPC）"), Port);
 }
 
 void AQuestHubMode::MatchPrivateCamps(double Now)

@@ -1,9 +1,12 @@
+#include "Quests/CampResident.h"
 #include "Engine/GameViewportClient.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Text/STextBlock.h"
-#include "Quests/CampResident.h"
+#include "Quests/CampNetworkComponent.h"
+#include "Gameplay/InteractionComponent.h"
+#include "Gameplay/Interactable.h"
 #include "HttpModule.h"
 #include "Interfaces/IHttpRequest.h"
 #include "Interfaces/IHttpResponse.h"
@@ -34,6 +37,13 @@ ACampResident::ACampResident()
     Eye->bUsePawnControlRotation=true;Eye->FieldOfView=85;
     GetCharacterMovement()->MaxWalkSpeed=275;
     GetCharacterMovement()->MaxStepHeight=45;
+
+    // 营地交互：从相机射线选择设施，只提交候选目标，服务器复验后执行业务。
+    Interaction = CreateDefaultSubobject<UInteractionComponent>(TEXT("Interaction"));
+    Interaction->Detection = EInteractionDetection::ViewTrace;
+    Interaction->TraceDistance = 240.f;
+    // 营地业务请求：RPC 由本 Pawn 拥有的连接发送，服务器按连接解析账号。
+    CampNetwork = CreateDefaultSubobject<UCampNetworkComponent>(TEXT("CampNetwork"));
 }
 bool ACampResident::IsNetRelevantFor(const AActor* RealViewer, const AActor* ViewTarget, const FVector& SrcLocation) const
 {
@@ -85,90 +95,136 @@ FString ACampResident::MatchEndpoint()
     return Endpoint + TEXT("/raid/match");
 }
 
+void ACampResident::BeginPlay()
+{
+    Super::BeginPlay();
+    if (Interaction && CampNetwork)
+    {
+        // 设施打开请求与营地业务命令共用一个序号空间，响应不会串号。
+        Interaction->RequestIdAllocator.BindUObject(CampNetwork.Get(), &UCampNetworkComponent::AllocateRequestId);
+        Interaction->OnInteractionRequested.AddUObject(this, &ACampResident::HandleInteractionRequested);
+        CampNetwork->OnResponse.AddUObject(this, &ACampResident::HandleCampResponse);
+    }
+    if (IsLocallyControlled())
+    {
+        if (auto* Quests = GetGameInstance() ? GetGameInstance()->GetSubsystem<URuinsQuests>() : nullptr)
+            Quests->BindCampNetwork(CampNetwork);
+    }
+}
+
+void ACampResident::EndPlay(const EEndPlayReason::Type Reason)
+{
+    if (auto* Quests = GetGameInstance() ? GetGameInstance()->GetSubsystem<URuinsQuests>() : nullptr)
+        Quests->UnbindCampNetwork(CampNetwork);
+    if (CampNetwork) CampNetwork->OnResponse.RemoveAll(this);
+    if (Interaction)
+    {
+        Interaction->OnInteractionRequested.RemoveAll(this);
+        Interaction->RequestIdAllocator.Unbind();
+    }
+    Super::EndPlay(Reason);
+}
+
 void ACampResident::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
     if (!IsLocallyControlled()) return;
+
+    const double Now = GetWorld()->GetTimeSeconds();
+    if (PendingStationRequest != 0 && Now >= PendingStationDeadline)
+    {
+        PendingStationRequest = 0;
+        ShowCampNotice(TEXT("营地服务器响应超时，请重试"));
+    }
+    if (!CampNotice.IsEmpty() && Now >= CampNoticeUntil) CampNotice.Reset();
+
     if (!IsMatchingRaid() && !bClaimPending && FPlatformTime::Seconds() >= NextClaimPoll)
         PollRaidClaim();
     auto* PC = Cast<APlayerController>(Controller);
     const auto* HUD = CampHUD(Controller);
+    if (Interaction) Interaction->SetInteractionEnabled(!HUD || !HUD->HasCampPanel());
     if (PC && (!HUD || !HUD->HasCampPanel()))
     {
         AddMovementInput(GetActorForwardVector(), int(PC->IsInputKeyDown(EKeys::W)) - int(PC->IsInputKeyDown(EKeys::S)));
         AddMovementInput(GetActorRightVector(), int(PC->IsInputKeyDown(EKeys::D)) - int(PC->IsInputKeyDown(EKeys::A)));
     }
 }
+
 ACampStation* ACampResident::FocusedStation() const
 {
-    const auto* HUD = CampHUD(Controller);
-    if (!Controller || (HUD && HUD->HasCampPanel())) return nullptr;
-    FVector Eye;
-    FRotator Aim;
-    Controller->GetPlayerViewPoint(Eye, Aim);
-    FHitResult Hit;
-    FCollisionQueryParams Query(SCENE_QUERY_STAT(CampInteract), true, this);
-    GetWorld()->LineTraceSingleByChannel(Hit, Eye, Eye + Aim.Vector() * 210.f, ECC_Visibility, Query);
-    return Cast<ACampStation>(Hit.GetActor());
+    return Interaction ? Cast<ACampStation>(Interaction->GetTarget()) : nullptr;
 }
 
 void ACampResident::Interact()
 {
-    if (!IsLocallyControlled()) return;
-    const auto* Station = FocusedStation();
-    if (!Station) return;
-    if (GetNetMode() == NM_Client)
+    if (!IsLocallyControlled() || !Interaction) return;
+    // 客户端只提交候选目标；服务器复验距离、视线和设施授权后执行接口实现。
+    Interaction->TryInteract();
+}
+
+void ACampResident::HandleInteractionRequested(int32 RequestId, AActor* Target)
+{
+    // 只有设施打开需要等待服务器回包；单机/监听服主机本地直接执行，不设等待。
+    if (GetNetMode() != NM_Client || !Cast<ACampStation>(Target)) return;
+    PendingStationRequest = RequestId;
+    PendingStationDeadline = GetWorld()->GetTimeSeconds() + 6.0;
+}
+
+void ACampResident::HandleCampResponse(const FCampCommandResponse& Response)
+{
+    auto* Quests = GetGameInstance() ? GetGameInstance()->GetSubsystem<URuinsQuests>() : nullptr;
+    // 先应用快照（任务、仓库、余额），再打开界面，保证 UI 创建时读到的就是权威数据。
+    const bool bDataReady = Quests && Quests->HandleCampNetworkResponse(Response);
+    if (Response.Operation == ECampCommandType::OpenStation && Response.RequestId == PendingStationRequest)
     {
-        ServerInteractWithCamp();
-        return;
+        PendingStationRequest = 0;
+        if (Response.bSuccess && bDataReady && Response.Station != MAX_uint8)
+            OpenLocalStation(ECampStationType(Response.Station));
+        else
+            ShowCampNotice(Response.Error.IsEmpty() ? FString(TEXT("无法打开设施")) : Response.Error);
     }
-    OpenLocalStation(Station->StationType);
-}
-
-void ACampResident::ServerInteractWithCamp_Implementation()
-{
-    const auto* Station = FocusedStation();
-    auto* Lobby = GetWorld()->GetAuthGameMode<AQuestHubMode>();
-    auto* PC = Cast<APlayerController>(Controller);
-    if (!PC || !Station || !Lobby || !Lobby->HostsNetworkCamp() ||
-        !Lobby->AuthorizeCampStation(PC, Station)) return;
-    ClientOpenCampStation(Station->StationType);
-}
-
-void ACampResident::ClientOpenCampStation_Implementation(ECampStationType Station)
-{
-    OpenLocalStation(Station);
 }
 
 void ACampResident::OpenLocalStation(ECampStationType Station)
 {
-    auto* HUD = CampHUD(Controller);
-    if (!HUD) return;
+    auto* LocalHUD = CampHUD(Controller);
+    if (!LocalHUD) return;
+
     if (Station == ECampStationType::Departure)
     {
+        // 出发入口继续复用现有匹配逻辑，不在这里重写匹配算法。
         if (GetNetMode() == NM_Standalone && FParse::Param(FCommandLine::Get(), TEXT("SoloRaid")))
             UGameplayStatics::OpenLevel(this, TEXT("/Game/地图/遗迹/L_遗迹总图"));
         else if (GetNetMode() == NM_Client) ToggleRaidMatch();
         else UGameplayStatics::OpenLevel(this, TEXT("/Engine/Maps/Entry"));
         return;
     }
+    if (LocalHUD->HasCampPanel()) return;
+    LocalHUD->OpenStation(Station);
+}
 
-    auto Open = FSimpleDelegate::CreateWeakLambda(this, [this, Station]
+void ACampResident::ShowCampNotice(const FString& Text)
+{
+    // 服务器上的提示必须走 Client RPC 才能显示在远程玩家屏幕上。
+    if (HasAuthority() && !IsLocallyControlled())
     {
-        auto* LocalHUD = CampHUD(Controller);
-        if (!LocalHUD || LocalHUD->HasCampPanel()) return;
-        switch (Station)
-        {
-        case ECampStationType::Board: LocalHUD->ShowBoard(); break;
-        case ECampStationType::Craft: LocalHUD->OpenCommerce(ECampAction::Craft); break;
-        case ECampStationType::Shop: LocalHUD->OpenCommerce(ECampAction::Buy); break;
-        case ECampStationType::Storage: LocalHUD->OpenStorage(); break;
-        default: break;
-        }
-    });
-    auto* Profile = GetGameInstance()->GetSubsystem<URuinsQuests>();
-    if (Profile && Profile->UsesRemoteCamp()) Profile->RequestRemoteCamp(TEXT("view"), Open);
-    else Open.ExecuteIfBound();
+        ClientCampNotice(Text);
+        return;
+    }
+    CampNotice = Text;
+    CampNoticeUntil = GetWorld() ? GetWorld()->GetTimeSeconds() + 4.0 : 0.0;
+}
+
+void ACampResident::ClientCampNotice_Implementation(const FString& Text)
+{
+    CampNotice = Text;
+    CampNoticeUntil = GetWorld() ? GetWorld()->GetTimeSeconds() + 4.0 : 0.0;
+}
+
+void ACampResident::CloseCampStation()
+{
+    // 服务器据此清理设施授权；之后的资产修改必须重新靠近设施。
+    if (CampNetwork && GetNetMode() == NM_Client) CampNetwork->NotifyStationClosed();
 }
 
 void ACampResident::ReconnectToRaid()
@@ -247,50 +303,63 @@ void ACampResident::ApplyMatchResponse(const FString& State)
 void ACampResident::PollRaidClaim()
 {
     NextClaimPoll = FPlatformTime::Seconds() + ClaimRetrySeconds;
-    auto* Quests = GetGameInstance()->GetSubsystem<URuinsQuests>();
+    auto* Quests = GetGameInstance() ? GetGameInstance()->GetSubsystem<URuinsQuests>() : nullptr;
     if (!Quests || !Quests->State || Quests->State->PendingRaidClaims.IsEmpty()) return;
+    // 只有已连接营地服务器的客户端才能结算；单机沿用本地流程。
+    if (!Quests->UsesRemoteCamp() || !CampNetwork || bClaimPending) return;
+
     const auto& Claims = Quests->State->PendingRaidClaims;
     ClaimCursor %= Claims.Num();
     const FString Claim = Claims[ClaimCursor++];
-    auto Request = FHttpModule::Get().CreateRequest();
-    Request->SetURL(ACampResident::MatchEndpoint());
-    Request->SetVerb(TEXT("POST"));
-    Request->SetHeader(TEXT("Content-Type"), TEXT("text/plain"));
-    FString Message = TEXT("claim|") + Claim;
-    if (Quests->State->RaidAccountCredential.IsValid())
-        Message += TEXT("|") + Quests->State->RaidAccountCredential.ToString(EGuidFormats::Digits);
-    Request->SetContentAsString(Message);
-    Request->SetTimeout(5.f);
-    Request->OnProcessRequestComplete().BindWeakLambda(this,
-        [this, Claim](FHttpRequestPtr, FHttpResponsePtr Response, bool bSuccess)
+
+    FCampCommandRequest Request;
+    Request.Operation = ECampCommandType::ClaimRaidResult;
+    Request.Claim = Claim;
+    Request.RequestId = CampNetwork->AllocateRequestId();
+
+    // 结算记录由服务器验证并幂等入账，客户端只更新本地待领取列表，不能自行加物品。
+    const TWeakObjectPtr<ACampResident> WeakThis(this);
+    bClaimPending = CampNetwork->SubmitCommand(Request,
+        [WeakThis, Claim](const FCampCommandResponse& Response)
+        {
+            if (auto* Self = WeakThis.Get()) Self->HandleClaimResponse(Claim, Response);
+        });
+    if (!bClaimPending) ClaimStatus = TEXT("无法提交结算领取");
+}
+
+void ACampResident::HandleClaimResponse(const FString& Claim, const FCampCommandResponse& Response)
+{
+    bClaimPending = false;
+    auto* Quests = GetGameInstance() ? GetGameInstance()->GetSubsystem<URuinsQuests>() : nullptr;
+    if (!Quests) return;
+
+    if (Response.bSettled)
     {
-        bClaimPending = false;
-        ClaimRetrySeconds = FMath::Min(60.f, ClaimRetrySeconds * 2.f);
-        NextClaimPoll = FPlatformTime::Seconds() + ClaimRetrySeconds;
-        if (!bSuccess || !Response || Response->GetResponseCode() != 200) return;
-        TArray<FString> Parts;
-        Response->GetContentAsString().ParseIntoArray(Parts, TEXT("|"), false);
-        if (Parts.IsEmpty() || Parts[0] != TEXT("settled")) return;
         TArray<TPair<FName, int32>> Loot;
-        for (int32 Index = 1; Index < Parts.Num(); ++Index)
+        const int32 Count = FMath::Min(Response.ClaimItems.Num(), Response.ClaimCounts.Num());
+        for (int32 Index = 0; Index < Count; ++Index)
         {
-            FString Name, Count;
-            int32 Quantity = 0;
-            if (!Parts[Index].Split(TEXT(":"), &Name, &Count) || Name.IsEmpty() ||
-                !LexTryParseString(Quantity, *Count) || Quantity <= 0) return;
-            Loot.Emplace(FName(*Name), Quantity);
+            if (!Response.ClaimItems[Index].IsNone() && Response.ClaimCounts[Index] > 0)
+                Loot.Emplace(Response.ClaimItems[Index], Response.ClaimCounts[Index]);
         }
-        auto* Profile = GetGameInstance()->GetSubsystem<URuinsQuests>();
-        if (!Profile || !Profile->ImportRaidClaim(Claim, Loot))
+        // 远端模式下这里只清理待领取记录并请求最新快照；物资已由服务器入账。
+        if (!Quests->ImportRaidClaim(Claim, Loot))
+        {
             ClaimStatus = TEXT("撤离记录待入仓，请检查仓库空间和存档");
-        else
-        {
-            ClaimRetrySeconds = 5.f;
+            ClaimRetrySeconds = FMath::Min(60.f, ClaimRetrySeconds * 2.f);
             NextClaimPoll = FPlatformTime::Seconds() + ClaimRetrySeconds;
-            ClaimStatus = Loot.IsEmpty() ? TEXT("上局已结算") : TEXT("撤离战利品已结算");
+            return;
         }
-    });
-    bClaimPending = Request->ProcessRequest();
+        ClaimRetrySeconds = 5.f;
+        NextClaimPoll = FPlatformTime::Seconds() + ClaimRetrySeconds;
+        ClaimStatus = Loot.IsEmpty() ? TEXT("上局已结算") : TEXT("撤离战利品已结算");
+        return;
+    }
+
+    // pending：保留待领取记录，按退避间隔继续重试；其他错误提示后同样保留记录。
+    if (!Response.Error.IsEmpty() && Response.Error != TEXT("pending")) ClaimStatus = Response.Error;
+    NextClaimPoll = FPlatformTime::Seconds() + ClaimRetrySeconds;
+    ClaimRetrySeconds = FMath::Min(60.f, ClaimRetrySeconds * 2.f);
 }
 
 void ACampHouseHUD::DrawHUD()
@@ -313,12 +382,25 @@ void ACampHouseHUD::DrawHUD()
     if (auto* Station = Resident->FocusedStation())
     {
         const float S = FMath::Min(Canvas->SizeX / 1280.f, Canvas->SizeY / 720.f);
-        const float X = Canvas->SizeX * .5f - 118*S, Y = Canvas->SizeY * .76f;
-        DrawRect(FLinearColor(.017,.025,.031,.92),X,Y,236*S,42*S);
-        DrawRect(FLinearColor(.65,.4,.14),X,Y,236*S,S);
-        DrawText(TEXT("E"),FLinearColor(1,.72,.31),X+15*S,Y+10*S,nullptr,1.1f*S);
-        const FString Action = Station->StationType == ECampStationType::Departure ? FString(Resident->IsMatchingRaid() ? TEXT("取消匹配") : TEXT("匹配进入遗迹")) : FString::Printf(TEXT("打开%s"),*Station->DisplayName());
-        DrawText(Action,FLinearColor(.97,.86,.66),X+49*S,Y+10*S,nullptr,1.1f*S);
+        const FString Prompt = Resident->GetInteraction()
+            ? Resident->GetInteraction()->GetPrompt() : FString::Printf(TEXT("E  打开%s"), *Station->DisplayName());
+        if (!Prompt.IsEmpty())
+        {
+            const float Width = FMath::Max(236.f, Prompt.Len() * 14.f + 32.f) * S;
+            const float X = Canvas->SizeX * .5f - Width * .5f, Y = Canvas->SizeY * .76f;
+            DrawRect(FLinearColor(.017,.025,.031,.92),X,Y,Width,42*S);
+            DrawRect(FLinearColor(.65,.4,.14),X,Y,Width,S);
+            DrawText(Prompt,FLinearColor(.97,.86,.66),X+16*S,Y+11*S,nullptr,1.1f*S);
+        }
+    }
+    if (!Resident->GetCampNotice().IsEmpty())
+    {
+        const float S = FMath::Min(Canvas->SizeX / 1280.f, Canvas->SizeY / 720.f);
+        const FString CampText = Resident->GetCampNotice();
+        const float Width = FMath::Max(236.f, CampText.Len() * 13.f + 32.f) * S;
+        const float X = Canvas->SizeX * .5f - Width * .5f;
+        DrawRect(FLinearColor(.017,.025,.031,.92),X,96*S,Width,34*S);
+        DrawText(CampText,FLinearColor(.96,.51,.28),X+14*S,104*S,nullptr,1.f*S);
     }
 }
 

@@ -4,6 +4,7 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "GameFramework/Actor.h"
 #include "Inventory/ItemTypes.h"
+#include "Gameplay/Interactable.h"
 #include "RaidLoot.generated.h"
 
 class UInventoryComponent;
@@ -88,7 +89,7 @@ public:
     FRandomStream Stream(const FString& Key)const{return FRandomStream(HashCombine(Seed,GetTypeHash(Key)));}
 };
 UCLASS(meta=(DisplayName="地面掉落点"))
-class WANGYI_API ARaidGroundLoot:public AActor
+class WANGYI_API ARaidGroundLoot:public AActor, public IInteractable
 {
     GENERATED_BODY()
 public:
@@ -101,6 +102,13 @@ public:
     void Sync();
     virtual void BeginPlay() override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+    // ==== IInteractable ====
+    virtual bool CanInteract_Implementation(AActor* Interactor) override;
+    virtual FString GetInteractionText_Implementation(AActor* Interactor) override;
+    virtual void Interact_Implementation(AActor* Interactor) override;
+    virtual float GetInteractionRadius_Implementation() override;
+    virtual FVector GetInteractionLocation_Implementation() override;
 private:
     UFUNCTION() void OnRep_GroundItems();
     UPROPERTY(ReplicatedUsing=OnRep_GroundItems) TArray<FInventoryItem> GroundItems;

@@ -2,6 +2,7 @@
 #include "Net/UnrealNetwork.h"
 #include "Inventory/InventoryComponent.h"
 #include "Quests/RuinsQuests.h"
+#include "Characters/RuinsMapCharacter.h"
 #include "Engine/GameInstance.h"
 #include "Components/StaticMeshComponent.h"
 #include "Kismet/GameplayStatics.h"
@@ -108,6 +109,32 @@ bool ARaidGroundLoot::Reachable(const AActor* Player)const
     if(GetDistanceTo(Player)>Settings->SearchRadius || FMath::Abs(GetActorLocation().Z-Player->GetActorLocation().Z)>Settings->SearchHeight)return false;
     FHitResult Hit;FCollisionQueryParams Params(SCENE_QUERY_STAT(GroundLootReach),false,Player);
     return !GetWorld()->LineTraceSingleByChannel(Hit,Player->GetActorLocation(),GetActorLocation(),ECC_Visibility,Params) || Hit.GetActor()==this;
+}
+
+bool ARaidGroundLoot::CanInteract_Implementation(AActor* Interactor)
+{
+    return Interactor && Items && !Items->GetGridItems().IsEmpty() && Reachable(Interactor);
+}
+
+FString ARaidGroundLoot::GetInteractionText_Implementation(AActor* Interactor)
+{
+    return TEXT("E  拾取");
+}
+
+void ARaidGroundLoot::Interact_Implementation(AActor* Interactor)
+{
+    // 拾取本身在 PickupGround 内再次检查权威端、距离和背包空间。
+    if (auto* Player = Cast<ARuinsMapCharacter>(Interactor)) Player->PickupGround(this);
+}
+
+float ARaidGroundLoot::GetInteractionRadius_Implementation()
+{
+    return FMath::Max(1.f, GetDefault<URaidLootSettings>()->SearchRadius);
+}
+
+FVector ARaidGroundLoot::GetInteractionLocation_Implementation()
+{
+    return GetActorLocation();
 }
 
 

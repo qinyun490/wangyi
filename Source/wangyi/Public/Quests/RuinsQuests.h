@@ -6,6 +6,7 @@
 #include "Game/QuestHubMode.h"
 #include "Inventory/ItemTypes.h"
 #include "Quests/CampCommerce.h"
+#include "Quests/CampNetworkTypes.h"
 #include "RuinsQuests.generated.h"
 
 UENUM(BlueprintType, meta=(DisplayName="任务目标类型"))
@@ -94,6 +95,19 @@ public:
  bool UsesRemoteCamp() const;
  bool RequestRemoteCamp(const FString& Command, FSimpleDelegate Complete = {});
  FSimpleMulticastDelegate OnRemoteCampChanged;
+
+ // ==== 营地网络层（已连接营地后走 UE RPC，HTTP 只保留注册） ====
+ /** 绑定当前 Pawn 的营地网络组件；换 Pawn 或回到营地时重新绑定。 */
+ void BindCampNetwork(class UCampNetworkComponent* Network);
+ void UnbindCampNetwork(class UCampNetworkComponent* Network);
+ /** 组件收到并合并完分页后调用：先应用快照，再执行完成回调。返回数据是否可用于打开界面。 */
+ bool HandleCampNetworkResponse(const FCampCommandResponse& Response);
+ /** 把服务器快照（完整或增量）应用到本地缓存；基线不一致时返回 false，由调用方刷新。 */
+ bool ApplyCampSnapshot(const FCampCommandResponse& Response);
+ /** 地图切换或断线时清空等待中的请求，避免过期回调操作已销毁的界面。 */
+ void CancelCampNetworkRequests(const FString& Reason);
+ /** 切换档案或新的营地会话开始时重置版本缓存。 */
+ void ResetCampNetworkState();
  bool SelectLocalCampProfile(const FString& Name);
  bool RememberRaidAccount(const FGuid& Credential, bool bAllowSwitch = false);
  bool RememberRaidClaim(const FString& Claim, const FString& Reconnect = FString());
@@ -132,7 +146,16 @@ private:
  bool Commit(URuinsQuestSave* Next);
  bool bRemotePending = false;
  int32 RemoteCampRevision = INDEX_NONE;
+ struct FPendingCampRequest
+ {
+     FSimpleDelegate Complete;
+ };
+ TMap<int32, FPendingCampRequest> CampRequests;
+ TWeakObjectPtr<class UCampNetworkComponent> CampNetwork;
+ mutable bool bLegacyCampWarningLogged = false;
  bool bRun=false;
  bool bSurveyed=false;
  bool bWritable=true;
 };
+
+

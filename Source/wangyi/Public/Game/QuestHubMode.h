@@ -4,6 +4,7 @@
 #include "Game/RuinsMapGameMode.h"
 #include "HAL/PlatformProcess.h"
 #include "Quests/CampCommerce.h"
+#include "Quests/CampNetworkTypes.h"
 #include "QuestHubMode.generated.h"
 
 
@@ -33,6 +34,17 @@ public:
     bool AuthorizeCampStation(APlayerController* Controller, const class ACampStation* Station);
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
+    // ==== 营地 RPC 网关 ====
+    // 已连接营地后的业务请求从这里进入权威业务层。账号身份只取 RPC 所属连接上的
+    // ConnectedCampPlayers 记录，客户端提交的参数都要再次校验。
+    FCampCommandResponse HandleCampCommand(APlayerController* Controller, const FCampCommandRequest& Request);
+    FCampCommandResponse HandleRaidClaim(APlayerController* Controller, const FString& Claim, int32 RequestId);
+    /** 设施交互打开：校验设施授权并一次性返回初始数据，避免额外一次往返。 */
+    bool OpenCampFacility(class ACampResident* Resident, const class ACampStation* Station,
+        FCampCommandResponse& OutResponse);
+    /** 关闭设施界面：清理服务器侧交互授权，之后的业务请求必须重新靠近设施。 */
+    void CloseCampFacility(APlayerController* Controller);
+
 private:
     struct FPendingRaid
     {
@@ -54,6 +66,9 @@ private:
         uint8 Station = MAX_uint8;
         TWeakObjectPtr<const AActor> StationActor;
         TWeakObjectPtr<const APawn> Pawn;
+        // 最近处理过的请求号，用于拒绝重复提交（同号请求不会二次扣物/发奖）。
+        TSet<int32> RecentRequests;
+        TArray<int32> RecentRequestOrder;
         bool IsNearStation() const;
     };
     TMap<TWeakObjectPtr<APlayerController>, FConnectedCampPlayer> ConnectedCampPlayers;
@@ -61,6 +76,8 @@ private:
     URaidAccountSave* LoadCampAccount(const FGuid& Credential) const;
     void SetCampMatchResponse(const FGuid& Id, const FString& Response);
     const FConnectedCampPlayer* FindCampPlayer(const FGuid& Credential) const;
+    bool RememberCampRequest(FConnectedCampPlayer& Player, int32 RequestId);
+    bool IsCampOperationAllowed(uint8 Station, const FCampCommandRequest& Request, FString& OutError) const;
     struct FCampRequest
     {
         double ExpiresAt = 0.;

@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Gameplay/Interactable.h"
 #include "ExtractionActors.generated.h"
 class UBoxComponent;
 class ACombatCharacter;
@@ -16,7 +17,7 @@ public:
 };
 
 UCLASS(meta=(DisplayName="搜刮容器"))
-class WANGYI_API AExtractionChest : public AActor
+class WANGYI_API AExtractionChest : public AActor, public IInteractable
 {
  GENERATED_BODY()
 public:
@@ -40,16 +41,29 @@ public:
  UFUNCTION(BlueprintCallable, Category="容器", meta=(DisplayName="开启容器")) bool Open(UPARAM(DisplayName="玩家") ACombatCharacter* Player);
  UFUNCTION(BlueprintImplementableEvent, Category="容器", meta=(DisplayName="容器开启时")) void OnOpened();
  UFUNCTION(BlueprintImplementableEvent, Category="容器", meta=(DisplayName="容器解锁时")) void OnUnlocked();
+
+ // ==== IInteractable ====
+ virtual bool CanInteract_Implementation(AActor* Interactor) override;
+ virtual FString GetInteractionText_Implementation(AActor* Interactor) override;
+ virtual void Interact_Implementation(AActor* Interactor) override;
+ virtual float GetInteractionRadius_Implementation() override;
+ virtual FVector GetInteractionLocation_Implementation() override;
 };
 
 UCLASS(meta=(DisplayName="可拾取金币"))
-class WANGYI_API AExtractionGold : public AActor
+class WANGYI_API AExtractionGold : public AActor, public IInteractable
 {
  GENERATED_BODY()
 public:
  AExtractionGold();
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="搜刮", meta=(DisplayName="数量")) int32 Amount=10;
  UFUNCTION(BlueprintCallable, Category="搜刮", meta=(DisplayName="拾取")) bool Collect(UPARAM(DisplayName="玩家") ACombatCharacter* Player);
+
+ virtual bool CanInteract_Implementation(AActor* Interactor) override;
+ virtual FString GetInteractionText_Implementation(AActor* Interactor) override;
+ virtual void Interact_Implementation(AActor* Interactor) override;
+ virtual float GetInteractionRadius_Implementation() override;
+ virtual FVector GetInteractionLocation_Implementation() override;
 private:
  bool bCollected=false;
 };
