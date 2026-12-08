@@ -223,11 +223,12 @@ void AMatchedRaidGameMode::SpawnReadySeats()
         // 未生成 Pawn 时没有位置可供专服流送查询，直接请求指定的出生格。
         Grid->SetShouldBeLoaded(true);
         Grid->SetShouldBeVisible(true);
-        if (!Surface->IsLevelVisible() || !Grid->IsLevelVisible() || !Grid->GetLoadedLevel()) { ReportStage(TEXT("WaitingForServerGrid")); continue; }
+        if (!Surface->IsLevelVisible() || !Surface->GetLoadedLevel() || !Grid->IsLevelVisible() || !Grid->GetLoadedLevel()) { ReportStage(TEXT("WaitingForServerGrid")); continue; }
 
         // 使用 UE 的关卡可见性回报，确认此连接已经把出生格加入客户端世界。
         const UNetConnection* Connection = Controller->GetNetConnection();
-        if (Connection && !Connection->ClientHasInitializedLevel(Grid->GetLoadedLevel())) { ReportStage(TEXT("WaitingForClientGrid")); continue; }
+        if (Connection && (!Connection->ClientHasInitializedLevel(Surface->GetLoadedLevel()) ||
+            !Connection->ClientHasInitializedLevel(Grid->GetLoadedLevel()))) { ReportStage(TEXT("WaitingForClientGrid")); continue; }
 
         FName SpawnStage(TEXT("MissingPlayerStart"));
         const FName Tag(*FString::Printf(TEXT("RaidSpawn%d"), *Seat + 1));
@@ -242,7 +243,7 @@ void AMatchedRaidGameMode::SpawnReadySeats()
             FHitResult Ground;
             FCollisionQueryParams Params(SCENE_QUERY_STAT(RaidSpawnGround), true);
             if (!GetWorld()->LineTraceSingleByChannel(Ground, Position,
-                Position - FVector(0, 0, HalfHeight + 80.f), ECC_Visibility, Params)
+                Position - FVector(0, 0, HalfHeight + 80.f), ECC_Pawn, Params)
                 || Ground.ImpactNormal.Z < .7f) { SpawnStage = TEXT("WaitingForGround"); break; }
 
             RestartPlayerAtPlayerStart(Controller, *Start);

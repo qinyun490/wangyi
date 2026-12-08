@@ -78,6 +78,10 @@ class WANGYI_API ARuinsMapGameMode : public ASurvivalGameMode
     GENERATED_BODY()
 public:
     ARuinsMapGameMode();
+    virtual void RestartPlayer(AController* NewPlayer) override;
+private:
+    TWeakObjectPtr<AController> PendingLocalSpawn;
+    void SpawnLocalPlayerWhenReady();
 private:
     UPROPERTY(EditDefaultsOnly, Category="巡逻", meta=(DisplayName="地表巡逻怪物类")) TSubclassOf<ARuinsPatrolGuard> SurfaceGuard;
     UPROPERTY(EditDefaultsOnly, Category="巡逻", meta=(DisplayName="地下巡逻怪物类")) TSubclassOf<ARuinsPatrolGuard> UndergroundGuard;

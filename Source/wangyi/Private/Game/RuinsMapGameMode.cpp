@@ -16,6 +16,7 @@
 #include "Weapons/Weapon_Base.h"
 #include "UI/RuinsMapHUD.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerStart.h"
 #include "InputCoreTypes.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Engine/LevelStreaming.h"
@@ -206,8 +207,48 @@ bool ARuinsMapGameMode::PlayerCanRestart_Implementation(APlayerController* Playe
     return Result == EExtractionResult::Waiting && AGameModeBase::PlayerCanRestart_Implementation(Player);
 }
 
+void ARuinsMapGameMode::RestartPlayer(AController* NewPlayer)
+{
+    if (GetNetMode() != NM_Standalone || !GetWorld()->GetMapName().EndsWith(TEXT("L_遗迹总图")))
+    {
+        Super::RestartPlayer(NewPlayer);
+        return;
+    }
+    if (IsValid(NewPlayer) && !NewPlayer->GetPawn()) PendingLocalSpawn = NewPlayer;
+}
+
+void ARuinsMapGameMode::SpawnLocalPlayerWhenReady()
+{
+    AController* Controller = PendingLocalSpawn.Get();
+    if (!Controller || Controller->GetPawn()) return;
+
+    ULevelStreaming* Surface = UGameplayStatics::GetStreamingLevel(this, FName(TEXT("L_地表")));
+    ULevelStreaming* SpawnGrid = UGameplayStatics::GetStreamingLevel(this, FName(TEXT("L_地表_A01")));
+    if (!Surface || !SpawnGrid) return;
+    Surface->SetShouldBeLoaded(true);
+    Surface->SetShouldBeVisible(true);
+    SpawnGrid->SetShouldBeLoaded(true);
+    SpawnGrid->SetShouldBeVisible(true);
+    if (!Surface->IsLevelVisible() || !SpawnGrid->IsLevelVisible()) return;
+
+    for (TActorIterator<APlayerStart> Start(GetWorld()); Start; ++Start)
+    {
+        if (Start->PlayerStartTag != FName(TEXT("RaidSpawn1"))) continue;
+        const FVector Position = Start->GetActorLocation();
+        FHitResult Floor;
+        if (!GetWorld()->LineTraceSingleByChannel(Floor, Position,
+            Position - FVector(0, 0, 175.f), ECC_Pawn,
+            FCollisionQueryParams(SCENE_QUERY_STAT(LocalRaidSpawnFloor), true)) ||
+            Floor.ImpactNormal.Z < .7f) return;
+        RestartPlayerAtPlayerStart(Controller, *Start);
+        if (Controller->GetPawn()) PendingLocalSpawn.Reset();
+        return;
+    }
+}
+
 void ARuinsMapGameMode::Tick(float DeltaSeconds)
 {
+    SpawnLocalPlayerWhenReady();
     Super::Tick(DeltaSeconds);
     PatrolLevelCheck -= DeltaSeconds;
     if (IsRunning() && PatrolLevelCheck <= 0.f)
