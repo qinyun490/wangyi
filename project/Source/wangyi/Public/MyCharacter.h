@@ -9,6 +9,7 @@
 class USpringArmComponent;
 class UCameraComponent;
 class UInventoryComponent;
+class URuinsEncumbranceComponent;
 class UMJGameConfigData;
 class UInputAction;
 class UInputMappingContext;
@@ -32,6 +33,21 @@ public:
 	// ==== 背包 ====
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="背包", meta=(DisplayName="背包组件"))
 	UInventoryComponent* InventoryComponent;
+
+	// 负重与 GAS 效果管理（自 main 并入）：把背包总重同步到 GAS 属性，再由倍率影响移速/体力。
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="负重", meta=(DisplayName="负重组件"))
+	URuinsEncumbranceComponent* Encumbrance;
+
+	// 冲刺状态（自 main 并入）：按住冲刺时置位，Tick 里据此在 WalkSpeed/SprintSpeed 之间取。
+	// 本工程是单机流程，不做复制，只保留状态本身。
+	UPROPERTY(BlueprintReadOnly, Category="移动", meta=(DisplayName="正在冲刺"))
+	bool bWantsToSprint = false;
+
+	UFUNCTION(BlueprintPure, Category="移动", meta=(DisplayName="是否正在冲刺"))
+	bool IsSprinting() const { return bWantsToSprint; }
+
+	// 统一切换冲刺状态（自 main 并入）：按布尔值走 Start/StopSprint，避免调用方各自散写。
+	void SetSprinting(bool bSprint);
 
 	UPROPERTY(BlueprintReadOnly, Category="背包", meta=(DisplayName="背包已打开"))
 	bool bInventoryOpen = false;

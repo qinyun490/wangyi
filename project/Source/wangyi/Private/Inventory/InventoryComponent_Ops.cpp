@@ -286,6 +286,32 @@ int32 UInventoryComponent::GetRelicValue() const
 	return static_cast<int32>(FMath::Min<int64>(Value, MAX_int32));
 }
 
+float UInventoryComponent::GetCarriedWeight() const
+{
+	float Total = 0.f;
+	auto Accumulate = [&](const FInventoryItem& Item)
+	{
+		if (Item.IsEmpty() || Item.StackCount <= 0)
+		{
+			return;
+		}
+		const FItemDefinition* Definition = GetDefinition(Item.ItemID);
+		if (Definition)
+		{
+			Total += FMath::Max(0.f, Definition->Weight) * Item.StackCount;
+		}
+	};
+	for (const FInventoryItem& Item : GridItems)
+	{
+		Accumulate(Item);
+	}
+	for (const FInventorySlot& Entry : Slots)
+	{
+		Accumulate(Entry.Item);
+	}
+	return Total;
+}
+
 void UInventoryComponent::ClearInventory()
 {
 	GridItems.Empty();

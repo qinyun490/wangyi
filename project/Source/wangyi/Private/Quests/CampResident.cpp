@@ -3,6 +3,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Quests/CampStation.h"
 #include "Quests/RuinsQuests.h"
+#include "GameFramework/GameModeBase.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/InputComponent.h"
@@ -90,6 +91,17 @@ void ACampHouseHUD::DrawHUD()
         DrawText(TEXT("E"),FLinearColor(1,.72,.31),X+15*S,Y+10*S,nullptr,1.1f*S);
         const FString Action = Station->StationType == ECampStationType::Departure ? FString(TEXT("出发前往遗迹")) : FString::Printf(TEXT("打开%s"),*Station->DisplayName());
         DrawText(Action,FLinearColor(.97,.86,.66),X+49*S,Y+10*S,nullptr,1.1f*S);
+    }
+}
+
+void ACampHouseHUD::ReturnToHouse()
+{
+    if (UWorld* World = GetWorld())
+    {
+        if (AQuestHubMode* Hub = World->GetAuthGameMode<AQuestHubMode>())
+        {
+            Hub->ReturnToHouse();
+        }
     }
 }
 

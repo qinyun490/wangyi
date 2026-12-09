@@ -3,9 +3,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Characters/CombatCharacter.h"
+#include "Characters/RuinsMapCharacter.h"
 #include "UObject/WeakObjectPtr.h"
-#include "Components/WidgetComponent.h"
 #include "Perception/AIPerceptionTypes.h"
 #include "EnemyCharacter.generated.h"
 
@@ -15,6 +14,7 @@ class UAIPerceptionComponent;
 class UEnemyHealthWidget;
 class AMJPatrolRoute;
 class UAnimSequence;
+class UWidgetComponent;
 
 UCLASS()
 class WANGYI_API AEnemyCharacter : public ACombatCharacter
@@ -136,7 +136,6 @@ public:
 	AEnemyCharacter();
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaTime) override;
-	virtual void RefreshHUD() override;
 	virtual void Died() override;
 	UFUNCTION()
 	void OnPerceptionUpdated(AActor* Actor, FAIStimulus Stimulus);

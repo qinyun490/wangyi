@@ -25,5 +25,8 @@ UCLASS(meta=(DisplayName="营地交互提示"))
 class WANGYI_API ACampHouseHUD : public AHUD
 {
     GENERATED_BODY()
+public:
     virtual void DrawHUD() override;
+    /** 关闭当前设施界面、回到营地房间（营地面板由 AQuestHubMode 持有）。 */
+    void ReturnToHouse();
 };

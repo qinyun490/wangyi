@@ -83,6 +83,8 @@ public:
  virtual void Initialize(FSubsystemCollectionBase& Collection) override;
  UPROPERTY() TObjectPtr<URuinsQuestList> List;
  UPROPERTY(BlueprintReadOnly,Category="任务", meta=(DisplayName="存档状态")) TObjectPtr<URuinsQuestSave> State;
+ // 营地远端数据变化（自 main 并入）：界面订阅后刷新。本工程暂无远端营地服务，委托常空。
+ FSimpleMulticastDelegate OnRemoteCampChanged;
  const FRuinsQuest* Active() const;
  bool Hub() const;
  UFUNCTION(BlueprintCallable,Category="任务", meta=(DisplayName="接取任务")) bool Accept(UPARAM(DisplayName="任务标识") FName ID);

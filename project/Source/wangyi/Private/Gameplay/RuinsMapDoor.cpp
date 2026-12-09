@@ -1,6 +1,6 @@
 #include "Gameplay/RuinsMapDoor.h"
 #include "Characters/RuinsMapCharacter.h"
-#include "Game/SurvivalGameMode.h"
+#include "Game/RuinsMapGameMode.h"
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -107,7 +107,7 @@ void ARuinsMapDoor::Tick(float DeltaSeconds)
     }
 }
 
-FVector ARuinsMapDoor::GetInteractionLocation() const
+FVector ARuinsMapDoor::GetDoorInteractionPoint() const
 {
     if (bInitialized && IsValid(LeftLeaf) && IsValid(RightLeaf))
         return (LeftHingeWorld + RightHingeWorld) * .5f + FVector(0.f, 0.f, 90.f);
@@ -117,7 +117,7 @@ FVector ARuinsMapDoor::GetInteractionLocation() const
 float ARuinsMapDoor::InteractionDistance(const AActor* Player) const
 {
     if (!IsValid(Player)) return TNumericLimits<float>::Max();
-    return FVector::Dist(GetInteractionLocation(), Player->GetActorLocation());
+    return FVector::Dist(GetDoorInteractionPoint(), Player->GetActorLocation());
 }
 
 bool ARuinsMapDoor::SetOpen(bool bNewOpen)
@@ -129,16 +129,52 @@ bool ARuinsMapDoor::SetOpen(bool bNewOpen)
 
 void ARuinsMapDoor::Unlock() { if (HasAuthority()) bLocked = false; }
 
-bool ARuinsMapDoor::Interact(ARuinsMapCharacter* Player)
+bool ARuinsMapDoor::CanInteract_Implementation(AActor* Interactor)
+{
+    const auto* Player = Cast<ARuinsMapCharacter>(Interactor);
+    const auto* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ASurvivalGameMode>() : nullptr;
+    return Player && Player->Health > 0.f && InteractionDistance(Player) <= InteractionRadius &&
+        (!Mode || Mode->IsRunning());
+}
+
+FString ARuinsMapDoor::GetInteractionText_Implementation(AActor* Interactor)
+{
+    const auto* Player = Cast<ARuinsMapCharacter>(Interactor);
+    if (bLocked)
+        return Player && Player->HasKey(KeyId)
+            ? FString(TEXT("E  解锁并开门"))
+            : FString(TEXT("已上锁 · 需要钥匙 ")) + KeyId.ToString();
+    return bOpen ? FString(TEXT("E  关门")) : FString(TEXT("E  开门"));
+}
+
+void ARuinsMapDoor::Interact_Implementation(AActor* Interactor)
+{
+    auto* Player = Cast<ARuinsMapCharacter>(Interactor);
+    if (!Player) return;
+    // 开门/关门、钥匙校验和距离校验都在原有函数内，接口只负责分发。
+    if (!ToggleOpenForPlayer(Player)) Player->NotifyRaidInteraction(TEXT("当前无法开门，请检查钥匙"));
+}
+
+float ARuinsMapDoor::GetInteractionRadius_Implementation()
+{
+    return InteractionRadius;
+}
+
+FVector ARuinsMapDoor::GetInteractionLocation_Implementation()
+{
+    return GetDoorInteractionPoint();
+}
+
+bool ARuinsMapDoor::ToggleOpenForPlayer(ARuinsMapCharacter* Player)
 {
     if (!HasAuthority() || !IsValid(Player) || Player->Health <= 0.f || InteractionDistance(Player) > InteractionRadius) return false;
     const ASurvivalGameMode* Mode = GetWorld()->GetAuthGameMode<ASurvivalGameMode>();
     if (Mode && !Mode->IsRunning()) return false;
     if (bLocked)
     {
-        if (!Player->HasKey(KeyId)) { Player->ShowNotice(TEXT("已上锁 · 需要钥匙 ") + KeyId.ToString()); return false; }
+        if (!Player->HasKey(KeyId)) { Player->NotifyRaidInteraction(TEXT("已上锁 · 需要钥匙 ") + KeyId.ToString()); return false; }
         Unlock();
-        Player->ShowNotice(TEXT("门锁已开启"));
+        Player->NotifyRaidInteraction(TEXT("门锁已开启"));
     }
     return SetOpen(!bOpen);
 }

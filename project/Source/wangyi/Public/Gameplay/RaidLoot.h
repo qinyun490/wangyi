@@ -6,6 +6,7 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "GameFramework/Actor.h"
 #include "Inventory/ItemTypes.h"
+#include "Gameplay/Interactable.h"
 #include "RaidLoot.generated.h"
 
 class UInventoryComponent;
@@ -90,7 +91,7 @@ public:
     FRandomStream Stream(const FString& Key)const{return FRandomStream(HashCombine(Seed,GetTypeHash(Key)));}
 };
 UCLASS(meta=(DisplayName="地面掉落点"))
-class WANGYI_API ARaidGroundLoot:public AActor
+class WANGYI_API ARaidGroundLoot:public AActor, public IInteractable
 {
     GENERATED_BODY()
 public:
@@ -99,9 +100,24 @@ public:
     UPROPERTY(EditAnywhere,Category="搜刮", meta=(DisplayName="地面物品池标识")) FName Pool=TEXT("SurfaceGround");
     UPROPERTY(EditAnywhere,Category="搜刮",meta=(DisplayName="出现概率", ClampMin="0",ClampMax="1")) float AppearanceChance=.55f;
     UPROPERTY(EditAnywhere,Category="搜刮", meta=(DisplayName="刷新点标识")) FString PointID;
+    /** 地面容器内容版本，供统一转移请求校验。 */
+    UPROPERTY(Replicated, BlueprintReadOnly, Category="地面掉落点", meta=(DisplayName="容器版本")) int32 LootVersion=0;
+    /** 客户端最近一次收到完整地面内容的版本。 */
+    int32 SnapshotVersion=0;
     bool Reachable(const AActor* Player)const;
     void Sync();
     virtual void BeginPlay() override;
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+    // ==== IInteractable ====
+    virtual bool CanInteract_Implementation(AActor* Interactor) override;
+    virtual FString GetInteractionText_Implementation(AActor* Interactor) override;
+    virtual void Interact_Implementation(AActor* Interactor) override;
+    virtual float GetInteractionRadius_Implementation() override;
+    virtual FVector GetInteractionLocation_Implementation() override;
 private:
+    UFUNCTION() void OnRep_GroundItems();
+    UPROPERTY(ReplicatedUsing=OnRep_GroundItems) TArray<FInventoryItem> GroundItems;
+    void UpdateVisual(const TArray<FInventoryItem>& Contents);
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Visual;
 };

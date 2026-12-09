@@ -9,7 +9,7 @@
 class ACombatCharacter;
 class AEnemyCharacter;
 UENUM(BlueprintType, meta=(DisplayName="撤离结果"))
-enum class EExtractionResult : uint8 { Waiting UMETA(DisplayName="等待开始"), Playing UMETA(DisplayName="探索中"), Extracted UMETA(DisplayName="已撤离"), Dead UMETA(DisplayName="已死亡"), TimedOut UMETA(DisplayName="已超时") };
+enum class EExtractionResult : uint8 { Waiting UMETA(DisplayName="等待开始"), Playing UMETA(DisplayName="探索中"), Extracted UMETA(DisplayName="已撤离"), Dead UMETA(DisplayName="已死亡"), TimedOut UMETA(DisplayName="已超时"), Settling UMETA(DisplayName="正在保存结果") };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FExtractionUpdated);
 
@@ -61,6 +61,12 @@ public:
  UFUNCTION(BlueprintPure, Category="Extraction") bool IsRunning() const { return Result==EExtractionResult::Playing; }
  UFUNCTION(BlueprintPure, Category="Extraction") ACombatCharacter* GetRunPlayer() const { return RunPlayer.Get(); }
  UFUNCTION(BlueprintCallable, Category="Config") UMJGameConfigData* GetConfigData() const;
+
+ // ==== 本次目标（自 main 并入的判定钩子）====
+ // main 的守卫/交互代码用这两个接口问"这个玩家还算不算本局有效目标"，
+ // 单人模式下等价于"是不是当前跑图玩家"；联机时子类可放开为任意存活参战者。
+ UFUNCTION(BlueprintPure, Category="Extraction") virtual bool IsActiveRaidPlayer(const ACombatCharacter* Player) const { return Player && Player == GetRunPlayer(); }
+ virtual ACombatCharacter* FindRaidTarget(FVector Origin) const { return GetRunPlayer(); }
 
  // ==== 演示 / 自测：一条控制台命令把 5 种怪连武器一起刷到玩家面前 ====
  // 用法：PIE 里按 ~ 打开控制台，输入 MJDemoShowcase

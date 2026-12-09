@@ -1,15 +1,24 @@
 #include "Gameplay/ExtractionActors.h"
 #include "Gameplay/RaidLoot.h"
+#include "Gameplay/RuinsMapDoor.h"
 #include "Components/BoxComponent.h"
 #include "Characters/RuinsMapCharacter.h"
 #include "Components/SceneComponent.h"
-#include "Characters/CombatCharacter.h"
-#include "Game/SurvivalGameMode.h"
+#include "Components/StaticMeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+#include "Engine/StaticMesh.h"
+#include "UObject/ConstructorHelpers.h"
+#include "CollisionQueryParams.h"
+#include "Engine/OverlapResult.h"
+#include "Engine/StaticMeshActor.h"
+#include "Game/RuinsMapGameMode.h"
 #include "Inventory/InventoryComponent.h"
 #include "Interaction/IInteractableInterface.h"
 #include "Kismet/GameplayStatics.h"
 #include "EngineUtils.h"
 #include "Systems/MJGameConfigData.h"
+#include "Net/UnrealNetwork.h"
 
 AExtractionZone::AExtractionZone()
 {
@@ -26,6 +35,7 @@ AExtractionChest::AExtractionChest()
 {
  RootComponent=CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
  Loot=CreateDefaultSubobject<UInventoryComponent>(TEXT("Loot"));Loot->Slots.Reset();
+ PrimaryActorTick.bCanEverTick=true;
 }
 // 交互三件套保留 develop 这版：头文件里 IInteractableInterface 的三个 override 声明着，
 // 没有定义会链接期炸；main 侧改成了 CanSearch + 储物面板，但那三个 override 仍然要有人实现。
@@ -54,8 +64,42 @@ void AExtractionChest::Interact_Implementation(AActor* Interactor)
 void AExtractionChest::BeginPlay()
 {
  Super::BeginPlay();
+ // 容器本身没有模型；把附近的展示模型映射到本容器，射线命中模型时通过 Owner
+ // 解析到真正的容器，沿用的是美术模型原本的大小和位置，不额外加碰撞盒。
+ if (UWorld* World = GetWorld())
+ {
+  TArray<FOverlapResult> Overlaps;
+  FCollisionObjectQueryParams Objects;
+  Objects.AddObjectTypesToQuery(ECC_WorldStatic);
+  Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
+  FCollisionQueryParams Params(SCENE_QUERY_STAT(ChestVisualMap), false, this);
+  if (World->OverlapMultiByObjectType(Overlaps, GetActorLocation(), FQuat::Identity, Objects,
+      FCollisionShape::MakeSphere(160.f), Params))
+  {
+   for (const FOverlapResult& Overlap : Overlaps)
+   {
+    AActor* Visual = Overlap.GetActor();
+    if (!Visual || Visual == this || !Visual->ActorHasTag(TEXT("RuinsLootVisual")) ||
+        Visual->GetOwner()) continue;
+    Visual->SetOwner(this);
+    // 若外观模型本身没有可见性碰撞，就在原模型上启用查询碰撞，尺寸和位置保持不变。
+    if (auto* MeshActor = Cast<AStaticMeshActor>(Visual))
+    {
+     if (auto* Mesh = MeshActor->GetStaticMeshComponent();
+         Mesh && Mesh->GetCollisionEnabled() == ECollisionEnabled::NoCollision)
+     {
+      Mesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+      Mesh->SetCollisionObjectType(ECC_WorldDynamic);
+      Mesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+      Mesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+     }
+    }
+    break;
+   }
+  }
+ }
  if(PointID.IsEmpty())PointID=GetPathName();
- const bool Underground=GetLevel()->GetOutermost()->GetName().EndsWith(TEXT("L_地下")) || GetActorLocation().Z < -2500;
+ const bool Underground=GetLevel()->GetOutermost()->GetName().EndsWith(TEXT("L_地下")) || GetActorLocation().Z < -500;
  if(LootPool.IsNone())LootPool=Underground?TEXT("Altar"):((FCrc::StrCrc32(*GetName())%3)==0?TEXT("Armory"):TEXT("Crate"));
  auto* State=GetWorld()->GetSubsystem<URaidLootState>();
  if(!ChainGroup.IsNone() && State->UnlockedChains.Contains(ChainGroup))bLocked=false;
@@ -86,6 +130,67 @@ void AExtractionChest::SyncLoot()
 {
  auto& Record=GetWorld()->GetSubsystem<URaidLootState>()->Records.FindOrAdd(PointID);
  Record.Items=Loot->GetGridItems();Record.Searched=bOpened;
+ ++LootVersion;
+ ForceNetUpdate();
+}
+void AExtractionChest::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+ Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+ DOREPLIFETIME(AExtractionChest, LootVersion);
+}
+bool AExtractionChest::AddObserver(ARuinsMapCharacter* Player)
+{
+ if(!HasAuthority()||!IsValid(Player)||!Player->CanPerformAuthorityAction()||!CanSearch(Player))return false;
+ Observers.Add(Player);
+ return true;
+}
+void AExtractionChest::RemoveObserver(ARuinsMapCharacter* Player)
+{
+ if(Player)Observers.Remove(Player);
+}
+bool AExtractionChest::IsObserver(const ARuinsMapCharacter* Player) const
+{
+ return Player && Observers.Contains(const_cast<ARuinsMapCharacter*>(Player));
+}
+void AExtractionChest::NotifyObservers()
+{
+ if(!HasAuthority())return;
+ TArray<TWeakObjectPtr<ARuinsMapCharacter>> Snapshot=Observers.Array();
+ for(const auto& Weak:Snapshot)
+ {
+  auto* Player=Weak.Get();
+  if(!Player)continue;
+  if(Player->IsLocallyControlled())
+   Player->ApplyRaidContainerSnapshot(this,Loot->GetGridItems(),Loot->GridWidth,Loot->GridHeight,LootVersion);
+  else
+   Player->ClientOpenRaidContainer(this,Loot->GetGridItems(),Loot->GridWidth,Loot->GridHeight,LootVersion);
+ }
+}
+void AExtractionChest::Tick(float DeltaSeconds)
+{
+ Super::Tick(DeltaSeconds);
+ if(!HasAuthority()||Observers.IsEmpty())return;
+ TArray<TWeakObjectPtr<ARuinsMapCharacter>> Snapshot=Observers.Array();
+ for(const auto& Weak:Snapshot)
+ {
+  auto* Player=Weak.Get();
+  if(!Player){Observers.Remove(Weak);continue;}
+  if(!Player->CanPerformAuthorityAction()||!CanSearch(Player)||Player->SearchedChest.Get()!=this)
+  {
+   Player->CloseRaidContainerAuthority(this);
+  }
+ }
+}
+void AExtractionChest::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+ if(HasAuthority())
+ {
+  TArray<TWeakObjectPtr<ARuinsMapCharacter>> Snapshot=Observers.Array();
+  for(const auto& Weak:Snapshot)
+   if(auto* Player=Weak.Get())Player->CloseRaidContainerAuthority(this);
+  Observers.Reset();
+ }
+ Super::EndPlay(EndPlayReason);
 }
 bool AExtractionChest::CanSearch(const AActor* Player)const
 {
@@ -97,21 +202,33 @@ bool AExtractionChest::CanSearch(const AActor* Player)const
 bool AExtractionChest::Open(ACombatCharacter* Player)
 {
  auto* Mode=GetWorld()->GetAuthGameMode<ASurvivalGameMode>();
- if(!HasAuthority() || !Mode || !Mode->IsRunning() || !Player || Player!=Mode->GetRunPlayer() || Player->Health<=0 || !CanSearch(Player))return false;
- auto Show=[&](){if(auto* Explorer=Cast<ARuinsMapCharacter>(Player)){Explorer->CloseStorage();Explorer->SearchedChest=this;Explorer->ToggleStorage();}};
- if(bOpened){Show();return true;}
- auto P=GetDefault<URaidLootSettings>()->Find(LootPool);
- if(!P)return false;
- if(auto* Bag=Player->FindComponentByClass<UInventoryComponent>())Loot->ItemTable=Bag->ItemTable;
- auto Random=GetWorld()->GetSubsystem<URaidLootState>()->Stream(PointID);
- Loot->GridWidth=FMath::Clamp(P->Width,1,8);Loot->GridHeight=FMath::Clamp(P->Height,1,9);
- if(ChainGroup=="Market_Key")Loot->ReceiveLoot("TaxSilver",1);
- if(ChainGroup=="Astral_Key")Loot->ReceiveLoot("StarRubbing",1);
- if(!RelicID.IsNone())Loot->ReceiveLoot(RelicID,1);
- P->Roll(Loot,Random);
- bOpened=true;SyncLoot();Mode->AddGold(GoldReward);
- UnlockLinkedChests();
- OnOpened();Show();return true;
+ auto* Explorer=Cast<ARuinsMapCharacter>(Player);
+ if(!HasAuthority() || !Mode || !Mode->IsRunning() || !Mode->IsActiveRaidPlayer(Player)
+  || !Explorer || Player->Health<=0 || !CanSearch(Player))return false;
+
+ // 打开新容器前先撤销旧容器的观察资格，服务器只保留一个授权容器。
+ if(auto* Old=Explorer->SearchedChest.Get(); Old && Old!=this) Explorer->CloseRaidContainerAuthority(Old);
+
+ if(!bOpened)
+ {
+  auto P=GetDefault<URaidLootSettings>()->Find(LootPool);
+  if(!P)return false;
+  if(auto* Bag=Player->FindComponentByClass<UInventoryComponent>())Loot->ItemTable=Bag->ItemTable;
+  auto Random=GetWorld()->GetSubsystem<URaidLootState>()->Stream(PointID);
+  Loot->GridWidth=FMath::Clamp(P->Width,1,8);Loot->GridHeight=FMath::Clamp(P->Height,1,9);
+  if(ChainGroup=="Market_Key")Loot->ReceiveLoot("TaxSilver",1);
+  if(ChainGroup=="Astral_Key")Loot->ReceiveLoot("StarRubbing",1);
+  if(!RelicID.IsNone())Loot->ReceiveLoot(RelicID,1);
+  P->Roll(Loot,Random);
+  bOpened=true;SyncLoot();Mode->AddGold(GoldReward);
+  UnlockLinkedChests();
+  OnOpened();
+ }
+ if(!AddObserver(Explorer))return false;
+ Explorer->SearchedChest=this;
+ Explorer->SetRaidInventoryOpenAuthority(true);
+ NotifyObservers();
+ return true;
 }
 bool AExtractionChest::UnlockLinkedChests()
 {
@@ -153,7 +270,65 @@ bool AExtractionGold::Collect(ACombatCharacter* Player)
  if (!HasAuthority() || bCollected || !Mode || Player!=Mode->GetRunPlayer() || !IsValid(Player) || GetDistanceTo(Player)>200.f || !Mode->AddGold(Amount)) return false;
  bCollected=true; Destroy(); return true;
 }
-AExtractionFogZone::AExtractionFogZone() { PrimaryActorTick.bCanEverTick=true; }
+
+AExtractionFogZone::AExtractionFogZone()
+{
+ PrimaryActorTick.bCanEverTick=true;
+ // 视觉体积盒：默认用引擎自带半透明无光照材质，颜色由 Color 参数的 A 通道控制透明度
+ static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMesh(TEXT("/Engine/BasicShapes/Cube.Cube"));
+ static ConstructorHelpers::FObjectFinder<UMaterialInterface> FogMat(TEXT("/Engine/EngineDebugMaterials/M_SimpleUnlitTranslucent.M_SimpleUnlitTranslucent"));
+ FogVolume=CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FogVolume"));
+ FogVolume->SetupAttachment(Bounds);
+ if (CubeMesh.Succeeded()) FogVolume->SetStaticMesh(CubeMesh.Object);
+ if (FogMat.Succeeded()) FogVolume->SetMaterial(0, FogMat.Object);
+ FogVolume->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+ FogVolume->SetGenerateOverlapEvents(false);
+ FogVolume->SetCastShadow(false);
+ FogVolume->SetCanEverAffectNavigation(false);
+ FogVolume->bReceivesDecals=false;
+ FogVolume->SetVisibility(false);
+ FogVolume->SetRelativeLocation(FVector::ZeroVector);
+}
+void AExtractionFogZone::EnsureFogMID()
+{
+ if (!FogMID && FogVolume)
+ {
+  FogMID=FogVolume->CreateDynamicMaterialInstance(0);
+ }
+}
+void AExtractionFogZone::BeginPlay()
+{
+ Super::BeginPlay();
+ EnsureFogMID();
+ UpdateFogVisual();
+}
+void AExtractionFogZone::OnConstruction(const FTransform& Transform)
+{
+ Super::OnConstruction(Transform);
+ // 编辑器里也要能看见体积盒，方便摆放和检查覆盖范围
+ EnsureFogMID();
+ UpdateFogVisual();
+}
+void AExtractionFogZone::UpdateFogVisual()
+{
+ if (!FogVolume) return;
+ // 区域范围存的是半尺寸；引擎 Cube 资产是 100x100x100，所以缩放 = 半尺寸/50
+ const FVector Ext = Bounds ? Bounds->GetUnscaledBoxExtent() : FVector(200.f,200.f,150.f);
+ FogVolume->SetRelativeScale3D(FVector(
+  FMath::Max(1.f,Ext.X)/50.f, FMath::Max(1.f,Ext.Y)/50.f, FMath::Max(1.f,Ext.Z)/50.f));
+
+ // 编辑器中始终显示（淡蓝预览）；运行时仅预警/激活时显示
+ const bool bGame = GetWorld() && GetWorld()->IsGameWorld();
+ FogVolume->SetVisibility(bGame ? (bActive || bWarning) : true);
+ if (FogMID)
+ {
+  FLinearColor C;
+  if (!bGame)      C = EditorPreviewColor;
+  else if (bActive) C = ActiveColor;
+  else              C = WarningColor;
+  FogMID->SetVectorParameterValue(TEXT("Color"), C);
+ }
+}
 void AExtractionFogZone::Tick(float DeltaSeconds)
 {
  Super::Tick(DeltaSeconds);
@@ -161,7 +336,7 @@ void AExtractionFogZone::Tick(float DeltaSeconds)
  if (!HasAuthority() || !Mode || !Mode->IsRunning()) return;
  const bool Active=Mode->Elapsed>=ActivateAt;
  const bool Warning=!Active && Mode->Elapsed>=ActivateAt-FMath::Max(0.f,WarningSeconds);
- if (Active!=bActive || Warning!=bWarning) { bActive=Active; bWarning=Warning; OnFogChanged(); }
+ if (Active!=bActive || Warning!=bWarning) { bActive=Active; bWarning=Warning; OnFogChanged(); UpdateFogVisual(); }
  ACombatCharacter* Player=Mode->GetRunPlayer();
  // Keep extraction areas safe even if a fog volume overlaps them.
  bool bSafe=false;
@@ -175,4 +350,7 @@ void AExtractionFogZone::Tick(float DeltaSeconds)
   }
  }
 }
+
+
+
 

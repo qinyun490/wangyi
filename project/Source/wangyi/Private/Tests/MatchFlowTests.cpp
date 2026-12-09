@@ -8,12 +8,13 @@
 #include "Game/TeamMatchGameState.h"
 #include "Player/MatchPlayerState.h"
 #include "Characters/CombatCharacter.h"
+#include "Characters/RuinsMapCharacter.h"
 #include "Engine/DamageEvents.h"
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMatchStateTest, "Wangyi.Match.StateAndDamage",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatDamageTest, "Wangyi.Combat.AuthoritativeDamage",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FMatchStateTest::RunTest(const FString& Parameters)
+bool FCombatDamageTest::RunTest(const FString& Parameters)
 {
     const UWorld::InitializationValues Init = UWorld::InitializationValues().AllowAudioPlayback(false).CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).SetTransactional(false);
     UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Init);

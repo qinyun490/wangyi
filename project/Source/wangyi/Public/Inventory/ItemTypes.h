@@ -42,6 +42,23 @@ struct FItemDefinition : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="物品", meta=(DisplayName="显示名称"))
 	FText DisplayName;
 
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="物品说明", meta=(DisplayName="展示类别"))
+    FText DisplayCategory;
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="物品说明", meta=(DisplayName="用途说明", MultiLine=true))
+    FText UsageDescription;
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="物品说明", meta=(DisplayName="背景短文", MultiLine=true))
+    FText FlavorText;
+
+    FString Describe() const
+    {
+        TArray<FString> Lines;
+        for (const FText* Field : {&DisplayCategory, &UsageDescription, &FlavorText})
+            if (!Field->IsEmpty()) Lines.Add(Field->ToString());
+        return FString::Join(Lines, TEXT("\n"));
+    }
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="物品", meta=(DisplayName="物品图标"))
 	UTexture2D* Icon = nullptr;
 
@@ -80,6 +97,10 @@ struct FItemDefinition : public FTableRowBase
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="物品", meta = (DisplayName="撤离价值", ClampMin = "0"))
 	int32 ExtractionValue = 0;
+
+	/** 单件重量（kg）；背包总负重按该值乘以堆叠数量计算。 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="物品", meta=(DisplayName="单件重量（kg）", ClampMin="0"))
+	float Weight = 1.f;
 };
 
 // 背包里的一个具体物品实例：记录"它在哪、有几个"

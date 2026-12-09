@@ -1,6 +1,8 @@
 #include "Gameplay/RaidLoot.h"
+#include "Net/UnrealNetwork.h"
 #include "Inventory/InventoryComponent.h"
 #include "Quests/RuinsQuests.h"
+#include "Characters/RuinsMapCharacter.h"
 #include "Engine/GameInstance.h"
 #include "Components/StaticMeshComponent.h"
 #include "Kismet/GameplayStatics.h"
@@ -44,16 +46,22 @@ void FRaidLootPool::Roll(UInventoryComponent* Grid,FRandomStream& Random,bool Si
 }
 ARaidGroundLoot::ARaidGroundLoot()
 {
+    bReplicates = true;
     Visual=CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PickupMesh"));RootComponent=Visual;
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Mesh(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
     if(Mesh.Succeeded())Visual->SetStaticMesh(Mesh.Object);
-    Visual->SetCollisionEnabled(ECollisionEnabled::NoCollision);Visual->SetCanEverAffectNavigation(false);
+    Visual->SetCollisionEnabled(ECollisionEnabled::QueryOnly);Visual->SetCanEverAffectNavigation(false);
+    // 用现有展示模型的碰撞做视线命中，不新增碰撞体；大小和位置即模型本身。
+    Visual->SetCollisionObjectType(ECC_WorldDynamic);
+    Visual->SetCollisionResponseToAllChannels(ECR_Ignore);
+    Visual->SetCollisionResponseToChannel(ECC_Visibility,ECR_Block);
     Items=CreateDefaultSubobject<UInventoryComponent>(TEXT("GroundStack"));Items->Slots.Reset();
 }
 void ARaidGroundLoot::BeginPlay()
 {
     Super::BeginPlay();
     if(auto* GI=GetGameInstance())if(auto* Q=GI->GetSubsystem<URuinsQuests>();Q && Q->Warehouse)Items->ItemTable=Q->Warehouse->ItemTable;
+    if (!HasAuthority()) return;
     if(PointID.IsEmpty())PointID=GetPathName();
     auto* State=GetWorld()->GetSubsystem<URaidLootState>();
     auto& Record=State->Records.FindOrAdd(PointID);
@@ -67,9 +75,36 @@ void ARaidGroundLoot::BeginPlay()
 }
 void ARaidGroundLoot::Sync()
 {
-    const auto Contents=Items->GetGridItems();
-    GetWorld()->GetSubsystem<URaidLootState>()->Records.FindOrAdd(PointID).Items=Contents;
-    if(Contents.IsEmpty()){Destroy();return;}
+    if (!HasAuthority()) return;
+    GroundItems = Items->GetGridItems();
+    GetWorld()->GetSubsystem<URaidLootState>()->Records.FindOrAdd(PointID).Items=GroundItems;
+    ++LootVersion;
+    SnapshotVersion=LootVersion;
+    if(GroundItems.IsEmpty()){Destroy();return;}
+    UpdateVisual(GroundItems);
+    ForceNetUpdate();
+}
+
+void ARaidGroundLoot::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(ARaidGroundLoot, GroundItems);
+    DOREPLIFETIME(ARaidGroundLoot, LootVersion);
+}
+
+void ARaidGroundLoot::OnRep_GroundItems()
+{
+    if (!Items->ItemTable)
+        Items->ItemTable = GetDefault<URaidLootSettings>()->ItemDefinitions.LoadSynchronous();
+    Items->LoadContents(GroundItems);
+    SnapshotVersion=LootVersion;
+    UpdateVisual(GroundItems);
+}
+
+void ARaidGroundLoot::UpdateVisual(const TArray<FInventoryItem>& Contents)
+{
+    Visual->SetVisibility(!Contents.IsEmpty());
+    if (Contents.IsEmpty()) return;
     const FName ID=Contents[0].ItemID;
     if(auto D=Items->GetDefinition(ID);D && !D->GroundMesh.IsNull())
         if(auto Mesh=D->GroundMesh.LoadSynchronous()){Visual->SetStaticMesh(Mesh);Visual->SetWorldScale3D(FVector::OneVector);return;}
@@ -82,6 +117,32 @@ bool ARaidGroundLoot::Reachable(const AActor* Player)const
     if(GetDistanceTo(Player)>Settings->SearchRadius || FMath::Abs(GetActorLocation().Z-Player->GetActorLocation().Z)>Settings->SearchHeight)return false;
     FHitResult Hit;FCollisionQueryParams Params(SCENE_QUERY_STAT(GroundLootReach),false,Player);
     return !GetWorld()->LineTraceSingleByChannel(Hit,Player->GetActorLocation(),GetActorLocation(),ECC_Visibility,Params) || Hit.GetActor()==this;
+}
+
+bool ARaidGroundLoot::CanInteract_Implementation(AActor* Interactor)
+{
+    return Interactor && Items && !Items->GetGridItems().IsEmpty() && Reachable(Interactor);
+}
+
+FString ARaidGroundLoot::GetInteractionText_Implementation(AActor* Interactor)
+{
+    return TEXT("E  拾取");
+}
+
+void ARaidGroundLoot::Interact_Implementation(AActor* Interactor)
+{
+    // 拾取本身在 PickupGround 内再次检查权威端、距离和背包空间。
+    if (auto* Player = Cast<ARuinsMapCharacter>(Interactor)) Player->PickupGround(this);
+}
+
+float ARaidGroundLoot::GetInteractionRadius_Implementation()
+{
+    return FMath::Max(1.f, GetDefault<URaidLootSettings>()->SearchRadius);
+}
+
+FVector ARaidGroundLoot::GetInteractionLocation_Implementation()
+{
+    return GetActorLocation();
 }
 
 

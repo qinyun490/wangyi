@@ -12,7 +12,7 @@ public class wangyi : ModuleRules
 		// AssetRegistry 是我们自己的（运行时查资产），DeveloperSettings 是 RaidLoot/CampCommerce 的设置类需要。
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "UMG", "AIModule", "GameplayAbilities", "GameplayTags", "GameplayTasks", "NavigationSystem", "AssetRegistry", "DeveloperSettings" });
 
-		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore", "HTTP", "HTTPServer", "Json", "JsonUtilities" });
 		if (Target.bBuildEditor)
 		{
 			PrivateDependencyModuleNames.AddRange(new string[] { "UnrealEd", "UMGEditor" });

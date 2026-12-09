@@ -2,7 +2,8 @@
 #include "Net/UnrealNetwork.h"
 
 URuinsAttributes::URuinsAttributes()
-    : Health(100.f), MaxHealth(100.f), Stamina(100.f), DamageScale(1.f), StaminaRegen(10.f) {}
+    : Health(100.f), MaxHealth(100.f), Stamina(100.f), DamageScale(1.f), StaminaRegen(10.f),
+      CarriedWeight(0.f), MoveSpeedMultiplier(1.f), StaminaDrainMultiplier(1.f) {}
 
 void URuinsAttributes::Clamp(const FGameplayAttribute& A, float& Value) const
 {
@@ -11,6 +12,9 @@ void URuinsAttributes::Clamp(const FGameplayAttribute& A, float& Value) const
     else if (A == GetDamageScaleAttribute()) Value = FMath::Clamp(Value, 0.f, 1.f);
     else if (A == GetMaxHealthAttribute()) Value = FMath::Max(1.f, Value);
     else if (A == GetStaminaRegenAttribute()) Value = FMath::Max(0.f, Value);
+    else if (A == GetCarriedWeightAttribute()) Value = FMath::Max(0.f, Value);
+    else if (A == GetMoveSpeedMultiplierAttribute()) Value = FMath::Clamp(Value, 0.f, 2.f);
+    else if (A == GetStaminaDrainMultiplierAttribute()) Value = FMath::Clamp(Value, 0.f, 5.f);
 }
 void URuinsAttributes::PreAttributeBaseChange(const FGameplayAttribute& A, float& Value) const
 {
@@ -30,6 +34,9 @@ void URuinsAttributes::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
     DOREPLIFETIME_CONDITION_NOTIFY(URuinsAttributes, Stamina, COND_None, REPNOTIFY_Always);
     DOREPLIFETIME_CONDITION_NOTIFY(URuinsAttributes, DamageScale, COND_None, REPNOTIFY_Always);
     DOREPLIFETIME_CONDITION_NOTIFY(URuinsAttributes, StaminaRegen, COND_None, REPNOTIFY_Always);
+    DOREPLIFETIME_CONDITION_NOTIFY(URuinsAttributes, CarriedWeight, COND_None, REPNOTIFY_Always);
+    DOREPLIFETIME_CONDITION_NOTIFY(URuinsAttributes, MoveSpeedMultiplier, COND_None, REPNOTIFY_Always);
+    DOREPLIFETIME_CONDITION_NOTIFY(URuinsAttributes, StaminaDrainMultiplier, COND_None, REPNOTIFY_Always);
 }
 
 void URuinsAttributes::OnRep_Health(const FGameplayAttributeData& Old)
@@ -55,4 +62,19 @@ void URuinsAttributes::OnRep_DamageScale(const FGameplayAttributeData& Old)
 void URuinsAttributes::OnRep_StaminaRegen(const FGameplayAttributeData& Old)
 {
     GAMEPLAYATTRIBUTE_REPNOTIFY(URuinsAttributes, StaminaRegen, Old);
+}
+
+void URuinsAttributes::OnRep_CarriedWeight(const FGameplayAttributeData& Old)
+{
+    GAMEPLAYATTRIBUTE_REPNOTIFY(URuinsAttributes, CarriedWeight, Old);
+}
+
+void URuinsAttributes::OnRep_MoveSpeedMultiplier(const FGameplayAttributeData& Old)
+{
+    GAMEPLAYATTRIBUTE_REPNOTIFY(URuinsAttributes, MoveSpeedMultiplier, Old);
+}
+
+void URuinsAttributes::OnRep_StaminaDrainMultiplier(const FGameplayAttributeData& Old)
+{
+    GAMEPLAYATTRIBUTE_REPNOTIFY(URuinsAttributes, StaminaDrainMultiplier, Old);
 }

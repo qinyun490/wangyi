@@ -1,10 +1,25 @@
 // 系统：游戏 / 职责：见头文件 / 信号：无 / 方法：见头文件 / 依赖：见头文件
 // 挂载场景：见头文件
 #include "Game/RuinsMapGameMode.h"
+#include "Game/RuinsGridMap.h"
+#include "Player/MatchPlayerController.h"
+#include "Quests/RuinsQuests.h"
 #include "Characters/RuinsMapCharacter.h"
+#include "Engine/GameInstance.h"
+#include "AI/EnemyCharacter.h"
+#include "AI/RuinsPatrolGuard.h"
+#include "AIController.h"
+#include "BrainComponent.h"
+#include "Gameplay/ExtractionActors.h"
+#include "Inventory/InventoryComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Engine/TargetPoint.h"
+#include "EngineUtils.h"
+#include "Weapons/Weapon_Base.h"
 #include "UI/RuinsMapHUD.h"
 #include "GameFramework/PlayerController.h"
-#include "Kismet/GameplayStatics.h"
+#include "GameFramework/PlayerStart.h"
 #include "InputCoreTypes.h"
 #include "UObject/ConstructorHelpers.h"
 #include "AI/RuinsPatrolGuard.h"
@@ -69,8 +84,79 @@ bool ARuinsMapGameMode::PlayerCanRestart_Implementation(APlayerController* Playe
     return Result == EExtractionResult::Waiting && AGameModeBase::PlayerCanRestart_Implementation(Player);
 }
 
+void ARuinsMapGameMode::RestartPlayer(AController* NewPlayer)
+{
+    if (GetNetMode() != NM_Standalone || !GetWorld()->GetMapName().EndsWith(TEXT("L_遗迹总图")))
+    {
+        Super::RestartPlayer(NewPlayer);
+        return;
+    }
+    if (IsValid(NewPlayer) && !NewPlayer->GetPawn()) PendingLocalSpawn = NewPlayer;
+}
+
+void ARuinsMapGameMode::SpawnLocalPlayerWhenReady()
+{
+    AController* Controller = PendingLocalSpawn.Get();
+    if (!Controller || Controller->GetPawn()) return;
+
+    // 与联机共用同一套网格查询：出生中心 + 相邻网格（默认 3×3）。
+    TArray<ULevelStreaming*> Required;
+    bool bPreloadComplete = true;
+    if (ULevelStreaming* Surface = UGameplayStatics::GetStreamingLevel(this, FName(TEXT("L_地表"))))
+        Required.Add(Surface);
+    else
+        bPreloadComplete = false;
+    for (const FName& Cell : RuinsGridMap::AreaCells(FName(TEXT("L_地表_A01")), SpawnPreloadRadius))
+    {
+        if (ULevelStreaming* Stream = UGameplayStatics::GetStreamingLevel(this, Cell))
+            Required.Add(Stream);
+        else
+            bPreloadComplete = false;
+    }
+
+    // 网格不全（精简地图 / 测试关卡）时不能干等：退回原逻辑立刻出生，
+    // 否则玩家会永远停在"等待流送"里，永远拿不到 pawn。
+    if (!bPreloadComplete)
+    {
+        UE_LOG(LogTemp, Verbose, TEXT("单机出生：流送网格不完整，改用默认出生点"));
+        PendingLocalSpawn.Reset();
+        Super::RestartPlayer(Controller);
+        return;
+    }
+
+    for (ULevelStreaming* Stream : Required)
+    {
+        Stream->SetShouldBeLoaded(true);
+        Stream->SetShouldBeVisible(true);
+    }
+    for (const ULevelStreaming* Stream : Required)
+        if (!Stream->IsLevelVisible() || !Stream->GetLoadedLevel()) return;
+
+    for (TActorIterator<APlayerStart> Start(GetWorld()); Start; ++Start)
+    {
+        if (Start->PlayerStartTag != FName(TEXT("RaidSpawn1"))) continue;
+        const FVector Position = Start->GetActorLocation();
+        FHitResult Floor;
+        if (GetWorld()->LineTraceSingleByChannel(Floor, Position,
+            Position - FVector(0, 0, 175.f), ECC_Pawn,
+            FCollisionQueryParams(SCENE_QUERY_STAT(LocalRaidSpawnFloor), true)) &&
+            Floor.ImpactNormal.Z >= .7f)
+        {
+            RestartPlayerAtPlayerStart(Controller, *Start);
+            if (Controller->GetPawn()) PendingLocalSpawn.Reset();
+            return;
+        }
+        break;   // 该起点不可用，别再干等，走下面的兜底
+    }
+
+    // 没有可用的 RaidSpawn1 起点（或地面探测失败）：退回默认出生点。
+    PendingLocalSpawn.Reset();
+    Super::RestartPlayer(Controller);
+}
+
 void ARuinsMapGameMode::Tick(float DeltaSeconds)
 {
+    SpawnLocalPlayerWhenReady();
     Super::Tick(DeltaSeconds);
 
     // 每 1 秒看一眼：地表/地下子关卡一加载出来，就按巡逻路点把守卫刷进去。
@@ -197,3 +283,4 @@ void ARuinsMapGameMode::UpdateBossRoom(ULevel* Level,bool Dungeon)
     if(!Dungeon && bSpawnSentinel)Spawn(SentinelClass,TEXT("Boss/Sentinel"),1);
     if(!Dungeon && bSunLit && bVaultLit)Spawn(KingClass,TEXT("Boss/King"),Points.Num()/2);
 }
+

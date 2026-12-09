@@ -1,6 +1,7 @@
 #include "MyCharacter.h"
 
 #include "GameFramework/SpringArmComponent.h"
+#include "Abilities/RuinsEncumbrance.h"
 #include "Camera/CameraComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Controller.h"
@@ -49,6 +50,9 @@ AMyCharacter::AMyCharacter()
 	FollowCamera->bUsePawnControlRotation = false;
 
 	InventoryComponent = CreateDefaultSubobject<UInventoryComponent>(TEXT("InventoryComponent"));
+
+	// 负重组件（自 main 并入）：把背包总重写进 GAS 的 CarriedWeight，再由倍率影响移速/体力消耗。
+	Encumbrance = CreateDefaultSubobject<URuinsEncumbranceComponent>(TEXT("Encumbrance"));
 }
 
 void AMyCharacter::BeginPlay()
@@ -265,13 +269,21 @@ void AMyCharacter::StartSprint()
 {
 	if (!bInventoryOpen)
 	{
+		bWantsToSprint = true;
 		GetCharacterMovement()->MaxWalkSpeed = SprintSpeed;
 	}
 }
 
 void AMyCharacter::StopSprint()
 {
+	bWantsToSprint = false;
 	GetCharacterMovement()->MaxWalkSpeed = WalkSpeed;
+}
+
+void AMyCharacter::SetSprinting(bool bSprint)
+{
+	if (bSprint) { StartSprint(); }
+	else { StopSprint(); }
 }
 
 void AMyCharacter::FirePressed()

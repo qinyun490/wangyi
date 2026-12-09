@@ -1,4 +1,5 @@
 #include "UI/QuestBoardScreen.h"
+#include "Quests/CampResident.h"
 #include "Quests/RuinsQuests.h"
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
@@ -26,7 +27,13 @@ void UQuestBoardScreen::NativeOnInitialized()
 }
 void UQuestBoardScreen::Open(URuinsQuests* InProfile,AQuestHubMode* InHub,const FString& Message)
 {
-    Profile=InProfile;Hub=InHub;Selected=Profile->State->Active;Notice=Message;Refresh();
+    Profile=InProfile;
+    Profile->OnRemoteCampChanged.AddWeakLambda(this, [this]
+    {
+        if (!IsInViewport()) return;
+        Notice = Profile->Error;
+        Refresh();
+    });Hub=InHub;Selected=Profile->State->Active;Notice=Message;Refresh();
 }
 FString UQuestBoardScreen::Status(const FRuinsQuest& D)const
 {
@@ -77,7 +84,7 @@ void UQuestBoardScreen::ShowDetail()
     bool Done=Profile->State->Completed.Contains(D->ID),Active=Profile->State->Active==D->ID;
     Detail->QuestTitle->SetText(FText::FromString(D->Chapter.ToString()+TEXT(" · ")+D->Title.ToString()));
     Detail->Instruction->SetText(D->Instruction);
-    Detail->Progress->SetText(FText::FromString(Active || D->Goal==EQuestGoal::Deliver?
+    Detail->Progress->SetText(FText::FromString(Active?
         FString::Printf(TEXT("当前进度  %d / %d"),Profile->Score(*D),D->Count):FString::Printf(TEXT("目标数量  %d"),D->Count)));
     Detail->Reward->SetText(FText::FromString(FString::Printf(TEXT("%d 委托币"),D->Reward)));
     TArray<FString> Groups;
@@ -121,17 +128,25 @@ void UQuestBoardScreen::Abandon()
     ConfirmAbandon=false;Notice.Reset();Profile->Abandon();Refresh();
 }
 void UQuestBoardScreen::Keep(){ConfirmAbandon=false;ShowDetail();}
+void UQuestBoardScreen::OpenForHUD(URuinsQuests* InProfile,ACampHouseHUD* InHUD,const FString& Message)
+{
+    CampHUD = InHUD;
+    StorageButton->SetVisibility(ESlateVisibility::Collapsed);
+    CraftButton->SetVisibility(ESlateVisibility::Collapsed);
+    ShopButton->SetVisibility(ESlateVisibility::Collapsed);
+    Open(InProfile, nullptr, Message);
+}
 void UQuestBoardScreen::Storage(){if(Hub.IsValid())Hub->OpenStorage();}
 void UQuestBoardScreen::Craft(){if(Hub.IsValid())Hub->OpenCommerce(ECampAction::Craft);}
 void UQuestBoardScreen::Shop(){if(Hub.IsValid())Hub->OpenCommerce(ECampAction::Buy);}
-void UQuestBoardScreen::ReturnToCamp(){if(Hub.IsValid())Hub->ReturnToHouse();}
+void UQuestBoardScreen::ReturnToCamp(){if(CampHUD.IsValid())CampHUD->ReturnToHouse();else if(Hub.IsValid())Hub->ReturnToHouse();}
 
 
 
 FReply UQuestBoardScreen::NativeOnPreviewKeyDown(const FGeometry& Geometry,const FKeyEvent& Key)
 {
-    if((Key.GetKey()==EKeys::Escape || Key.GetKey()==EKeys::Tab) && Hub.IsValid()){
-        if(!Key.IsRepeat())Hub->ReturnToHouse();
+    if((Key.GetKey()==EKeys::Escape || Key.GetKey()==EKeys::Tab) && (Hub.IsValid() || CampHUD.IsValid())){
+        if(!Key.IsRepeat())ReturnToCamp();
         return FReply::Handled();
     }
     return Super::NativeOnPreviewKeyDown(Geometry,Key);

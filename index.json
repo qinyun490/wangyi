@@ -101,7 +101,7 @@
                                "doc":  "docs/Agent/05_角色操作定义.md §3",
                                "designPoint":  "第三人称相机：鼠标上滑视角上抬（不得反转）",
                                "checkType":  "symbol",
-                               "checkTarget":  "project/Source/wangyi/Private/Characters/RuinsMapCharacter.cpp",
+                               "checkTarget":  "project/Source/wangyi/Private/Characters/RuinsMapCharacter_Combat.cpp",
                                "symbol":  "AddControllerPitchInput(Value * MouseSensitivity)",
                                "status":  "ok"
                            },
@@ -606,7 +606,7 @@
                                "designPoint":  "守卫的枪必须有 WeaponData（为空则弹药恒 0、永远卡在换弹，不开火）",
                                "checkType":  "symbol",
                                "checkTarget":  "project/Source/wangyi/Private/AI/RuinsPatrolGuard.cpp",
-                               "symbol":  "Gun->WeaponData = LoadObject<UWeapon_DataAsset>",
+                               "symbol":  "Gun-\u003eWeaponData = LoadObject\u003cUWeapon_DataAsset\u003e",
                                "status":  "ok"
                            },
                            {
@@ -904,6 +904,7 @@
                          "pattern":  "GlobalTimeDilation|SetGlobalTimeDilation",
                          "severity":  "FAIL",
                          "whitelist":  [
+
                                        ]
                      },
                      {
@@ -916,6 +917,7 @@
                                        "project/Source/wangyi/*/Interaction/*"
                                    ],
                          "whitelist":  [
+
                                        ]
                      }
                  ],
@@ -942,10 +944,16 @@
                           "priority":  "中"
                       },
                       {
-                          "path":  "project/Source/wangyi/Private/Characters/RuinsMapCharacter.cpp",
+                          "path":  "project/Source/wangyi/Private/Characters/RuinsMapCharacter_Combat.cpp",
                           "rule":  "§3.2 单文件不超过 400 行",
                           "reason":  "自 main 并入战术地图底图与射击相关逻辑后升至 409 行（我方已拆出 _Camp.cpp 与 _Aim.cpp）；再拆需谨慎评估输入绑定（当前 409 行）",
                           "priority":  "中"
+                      },
+                      {
+                          "rule":  "§3.2 单文件不超过 400 行",
+                          "path":  "project/Source/wangyi/Private/UI/RuinsMapHUD.cpp",
+                          "priority":  "中",
+                          "reason":  "自 main 并入新版面（石板面板/指南针/委托条/撤离/结算）后升至 412 行；这一版 HUD 刚合进来，此时拆分容易引入观感回归，留待有真编辑器复验后按 DrawCompass/DrawVitals/DrawQuest 三个自由函数拆出"
                       }
                   ],
     "allowFiles":  [

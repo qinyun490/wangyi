@@ -3,9 +3,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GameFramework/GameModeBase.h"
 #include "Game/SurvivalGameMode.h"
 #include "RuinsMapGameMode.generated.h"
 
+class ACombatCharacter;
+class AEnemyCharacter;
 class ARuinsPatrolGuard;
 
 UCLASS(Config=Game, meta=(DisplayName="遗迹探索模式"))
@@ -16,7 +19,17 @@ public:
     ARuinsMapGameMode();
     virtual void Tick(float DeltaSeconds) override;
     virtual bool PlayerCanRestart_Implementation(APlayerController* Player) override;
+
+    // ==== 出生预加载（自 main 并入）====
+    // 先等地面流送就绪，再生成角色，避免出生瞬间踩空到未加载的地形里。
+    virtual void RestartPlayer(AController* NewPlayer) override;
+    /** 出生区域预加载半径；1 表示包含对角线邻居的 3×3，联机与单机共用。 */
+    UPROPERTY(Config, EditDefaultsOnly, Category="出生", meta=(DisplayName="出生预加载半径", ClampMin="0", ClampMax="3"))
+    int32 SpawnPreloadRadius = 1;
 private:
+    // 等待中的本地出生请求：流送就绪那一帧再补上
+    TWeakObjectPtr<AController> PendingLocalSpawn;
+    void SpawnLocalPlayerWhenReady();
     // 已经刷过守卫的子关卡，避免同一层反复 Populate
     TSet<TWeakObjectPtr<ULevel>> PopulatedPatrolLevels;
     UPROPERTY(EditDefaultsOnly, Category="巡逻", meta=(DisplayName="地表巡逻怪物类")) TSubclassOf<ARuinsPatrolGuard> SurfaceGuard;

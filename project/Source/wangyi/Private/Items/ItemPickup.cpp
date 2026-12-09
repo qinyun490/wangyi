@@ -4,8 +4,8 @@
 #include "Components/SphereComponent.h"
 #include "GameFramework/Character.h"
 #include "Inventory/InventoryComponent.h"
-#include "Game/SurvivalGameMode.h"
-#include "Characters/CombatCharacter.h"
+#include "Game/RuinsMapGameMode.h"
+#include "Characters/RuinsMapCharacter.h"
 
 AItemPickup::AItemPickup()
 {

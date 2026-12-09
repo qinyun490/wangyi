@@ -22,6 +22,18 @@ class WANGYI_API URuinsEncounterState : public UWorldSubsystem
 {
     GENERATED_BODY()
 public:
+    virtual void OnWorldBeginPlay(UWorld& World) override;
+    FTimerHandle GridTimer;
+    TSet<TWeakObjectPtr<AActor>> GridInvokers;
+    TSet<TWeakObjectPtr<class UCharacterMovementComponent>> GridHolds;
+
+    void UpdateGrid();
+    TMap<FName,double> LastNear;
+    /** 客户端出生区域预加载的网格列表与真实可见进度，供加载界面读取。 */
+    TArray<FName> SpawnPreloadGrids;
+    int32 SpawnPreloadLoaded = 0;
+    int32 SpawnPreloadTotal = 0;
+    bool bSpawnPreloadActive = false;
     // Dead route slots stay dead across level streaming. Living slots may reload.
     TSet<FString> DefeatedSlots;
 };
@@ -41,6 +53,9 @@ public:
     ARuinsPatrolGuard();
 
     // ==== 刷怪（main 的带预算/上限/伏击路线版本；调用方见 RoleBEncounterTests）====
+    // 网格休眠（main 并入）：附近没有玩家时挂起行为树，省下大编队的 Tick 开销。
+    bool bGridPaused = false;
+    double GridLastActive = 0;
     static int32 Populate(ULevel* Level, TSubclassOf<ARuinsPatrolGuard> GuardClass,
         ASurvivalGameMode* Mode, int32 SpawnBudget = 2, int32 LevelLimit = 16,
         const TArray<FName>& AmbushRoutes = {});
@@ -183,3 +198,7 @@ private:
     int32 ConsecutiveRecoveries = 0;
     void SetEncounterState(ERuinsGuardState NewState);
 };
+
+
+
+

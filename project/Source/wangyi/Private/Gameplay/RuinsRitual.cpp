@@ -123,12 +123,19 @@ ARuinsCoreAltar::ARuinsCoreAltar()
     OfferingStone=CreateDefaultSubobject<UStaticMeshComponent>(TEXT("OfferingStone"));
     SetRootComponent(OfferingStone);
     OfferingStone->SetStaticMesh(PedestalMeshes[0]);
-    OfferingStone->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    // 沿用祭坛模型本身的碰撞做视线命中，不额外加碰撞盒。
+    OfferingStone->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+    OfferingStone->SetCollisionObjectType(ECC_WorldDynamic);
+    OfferingStone->SetCollisionResponseToAllChannels(ECR_Ignore);
+    OfferingStone->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
     OfferingStone->SetCanEverAffectNavigation(false);
     Crystal=CreateDefaultSubobject<UStaticMeshComponent>(TEXT("OfferingCrystal"));
     Crystal->SetupAttachment(OfferingStone);
     Crystal->SetStaticMesh(CoreMeshes[0]);
-    Crystal->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Crystal->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+    Crystal->SetCollisionObjectType(ECC_WorldDynamic);
+    Crystal->SetCollisionResponseToAllChannels(ECR_Ignore);
+    Crystal->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
     Crystal->SetCanEverAffectNavigation(false);
     Crystal->SetRelativeLocation(FVector(0,0,24));
     Crystal->SetRelativeScale3D(FVector(1.45));
@@ -180,23 +187,52 @@ FString ARuinsCoreAltar::Prompt()const
     if(bLit)return TEXT("祭坛已点亮");
     return bDungeon?TEXT("E  献上典狱长核心"):TEXT("E  献上日轮圣卫核心");
 }
+
+bool ARuinsCoreAltar::CanInteract_Implementation(AActor* Interactor)
+{
+    const auto* Player = Cast<ARuinsMapCharacter>(Interactor);
+    const auto* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ASurvivalGameMode>() : nullptr;
+    return Player && Player->Health > 0.f && GetDistanceTo(Player) <= 220.f && (!Mode || Mode->IsRunning());
+}
+
+FString ARuinsCoreAltar::GetInteractionText_Implementation(AActor* Interactor)
+{
+    return Prompt();
+}
+
+void ARuinsCoreAltar::Interact_Implementation(AActor* Interactor)
+{
+    if (auto* Player = Cast<ARuinsMapCharacter>(Interactor)) Offer(Player);
+}
+
+float ARuinsCoreAltar::GetInteractionRadius_Implementation()
+{
+    return 220.f;
+}
+
+FVector ARuinsCoreAltar::GetInteractionLocation_Implementation()
+{
+    return GetActorLocation() + FVector(0.f, 0.f, 35.f);
+}
 void ARuinsCoreAltar::Offer(ARuinsMapCharacter* Player)
 {
     auto* Mode=GetWorld()->GetAuthGameMode<ARuinsMapGameMode>();
-    if(!Player || !Mode || !Mode->IsRunning() || Player!=Mode->GetRunPlayer() || Player->Health<=0 ||
+    if(!Player || !Mode || !Mode->IsRunning() || !Mode->IsActiveRaidPlayer(Player) || Player->Health<=0 ||
        GetDistanceTo(Player)>220 || Mode->IsAltarLit(bDungeon))return;
     const FName Core=bDungeon?TEXT("B02VaultCore"):TEXT("B01SolarCore");
     auto* Bag=Player->FindComponentByClass<UInventoryComponent>();
-    if(!Bag || !Bag->ConsumeOne(Core)){Player->ShowNotice(TEXT("背包中缺少祭坛对应的核心"));return;}
+    if(!Bag || !Bag->ConsumeOne(Core)){Player->NotifyRaidInteraction(TEXT("背包中缺少祭坛对应的核心"));return;}
     Activate(Player);
 }
 bool ARuinsCoreAltar::OfferDropped(ARuinsMapCharacter* Player,ARaidGroundLoot* Ground)
 {
     auto* Mode=GetWorld()->GetAuthGameMode<ARuinsMapGameMode>();
-    if(!Player || !Ground || !Mode || !Mode->IsRunning() || Player!=Mode->GetRunPlayer()
+    if(!Player || !Ground || !Mode || !Mode->IsRunning() || !Mode->IsActiveRaidPlayer(Player)
         || Player->Health<=0 || Mode->IsAltarLit(bDungeon) || GetDistanceTo(Ground)>180 || GetDistanceTo(Player)>220)return false;
     FCollisionQueryParams Query(SCENE_QUERY_STAT(CoreOffering),false,Player);
     Query.AddIgnoredActor(Ground);
+    // 祭坛自身参与视线查询，检测献祭路线时必须忽略自己的碰撞。
+    Query.AddIgnoredActor(this);
     if(GetWorld()->LineTraceTestByChannel(Player->GetActorLocation(),GetActorLocation()+FVector(0,0,35),ECC_Visibility,Query))return false;
     if(!Ground->Items->ConsumeOne(bDungeon?TEXT("B02VaultCore"):TEXT("B01SolarCore")))return false;
     Ground->Sync();

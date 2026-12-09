@@ -4,7 +4,7 @@
 #include "Tests/AutomationEditorCommon.h"
 #include "Editor.h"
 #include "Engine/DamageEvents.h"
-#include "Game/SurvivalGameMode.h"
+#include "Game/RuinsMapGameMode.h"
 #include "Characters/RuinsMapCharacter.h"
 #include "Abilities/RuinsAttributes.h"
 #include "Abilities/RuinsItemEffects.h"

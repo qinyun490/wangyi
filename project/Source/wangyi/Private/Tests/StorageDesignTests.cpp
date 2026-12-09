@@ -59,7 +59,16 @@ bool FArrangeInventoryDesign::Update()
     auto* ScrollHost=Cast<UNativeWidgetHost>(Screen->GetWidgetFromName(TEXT("WarehouseScrollBar")));
     Test->TestTrue(TEXT("Warehouse scrollbar mounted"),ScrollHost && ScrollHost->GetContent().IsValid());
     auto* Slot=CastChecked<UCanvasPanelSlot>(Screen->PackRegion->Slot);
+    Slot->SetAnchors(FAnchors(0.f, 0.f));
+    Slot->SetAlignment(FVector2D::ZeroVector);
     Slot->SetPosition({60,80});Slot->SetSize({144,144});
+    if (auto* SafeSlot = Cast<UCanvasPanelSlot>(Screen->SafeRegion->Slot))
+    {
+        SafeSlot->SetAnchors(FAnchors(0.f, 0.f));
+        SafeSlot->SetAlignment(FVector2D::ZeroVector);
+        SafeSlot->SetPosition({230,80});
+        SafeSlot->SetSize({90,90});
+    }
     return true;
 }
 DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FDragInInventoryDesign,FAutomationTestBase*,Test,FFixtureRef,Fixture);
@@ -67,11 +76,20 @@ bool FDragInInventoryDesign::Update()
 {
     if(auto* Screen=Fixture->Screen.Get()){
         const auto& Geometry=Fixture->Grid->GetCachedGeometry();
-        const FVector2D Pick=Screen->SafeRegion->GetCachedGeometry().LocalToAbsolute(FVector2D(12,12));
-        // A 144px wide 6-column region has 24px cells. Drop in (2,1).
-        const FVector2D Drop=Screen->PackRegion->GetCachedGeometry().LocalToAbsolute(FVector2D(60,36));
+        const auto Center = [](const UWidget* Region, const UInventoryComponent* Bag, double X, double Y)
+        {
+            const FGeometry& Bounds = Region->GetCachedGeometry();
+            const FVector2D Size = Bounds.GetLocalSize();
+            const double Cell = FMath::Min(Size.X / Bag->GridWidth, Size.Y / Bag->GridHeight);
+            return Bounds.LocalToAbsolute(FVector2D((X + .5) * Cell, (Y + .5) * Cell));
+        };
+        const FVector2D Pick = Center(Screen->SafeRegion, Fixture->Profile->Safe, 0, 0);
+        const FVector2D Drop = Center(Screen->PackRegion, Fixture->Pack.Get(), 2, 1);
         auto Mouse=[](FVector2D P){return FPointerEvent(0,P,P,{EKeys::LeftMouseButton},EKeys::LeftMouseButton,0,FModifierKeysState());};
-        Fixture->Grid->OnMouseButtonDown(Geometry,Mouse(Pick));
+        const FReply PickReply = Fixture->Grid->OnMouseButtonDown(Geometry, Mouse(Pick));
+        Test->TestTrue(FString::Printf(TEXT("Pick captures drag: safe geometry %s, pack geometry %s"),
+            *Screen->SafeRegion->GetCachedGeometry().GetLocalSize().ToString(),
+            *Screen->PackRegion->GetCachedGeometry().GetLocalSize().ToString()), PickReply.GetMouseCaptor().IsValid());
         Fixture->Grid->OnMouseMove(Geometry,Mouse(Drop));
         Fixture->Grid->OnMouseButtonUp(Geometry,Mouse(Drop));
         const auto Items=Fixture->Pack->GetGridItems();

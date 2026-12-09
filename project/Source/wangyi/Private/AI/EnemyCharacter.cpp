@@ -2,8 +2,9 @@
 
 
 #include "AI/EnemyCharacter.h"
-#include "Gameplay/RaidLoot.h"
+#include "Components/WidgetComponent.h"
 #include "UI/EnemyHealthWidget.h"
+#include "Gameplay/RaidLoot.h"
 #include "Perception/AIPerceptionComponent.h"
 #include "Perception/AISenseConfig_Sight.h"
 #include "AI/AIDataAsset.h"
@@ -25,6 +26,7 @@
 
 AEnemyCharacter::AEnemyCharacter()
 {
+    GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 	PrimaryActorTick.bCanEverTick = true;
 
 	// ==== AI 控制器（2026-11-16 修：此前漏了这两行，敌人根本没有 AI）====
@@ -54,11 +56,6 @@ AEnemyCharacter::AEnemyCharacter()
 	AIPerceptionComponent->ConfigureSense(*SightConfig);
 	AIPerceptionComponent->SetDominantSense(UAISenseConfig_Sight::StaticClass());
 
-	WidgetComponent = CreateDefaultSubobject<UWidgetComponent>(FName("WidgetComponent"));
-	WidgetComponent->SetupAttachment(GetCapsuleComponent());
-	WidgetComponent->SetWidgetSpace(EWidgetSpace::Screen);             // 世界空间,SetDrawSize 才生效
-	WidgetComponent->SetDrawSize(FVector2D(100.f, 15.f));             // 世界单位,100 宽约 1 米
-	WidgetComponent->SetRelativeLocation(FVector(0.f, 0.f, 90.f));    // 抬到头顶
 }
 
 void AEnemyCharacter::BeginPlay()
@@ -113,17 +110,6 @@ void AEnemyCharacter::Tick(float DeltaTime)
 	}
 }
 
-void AEnemyCharacter::RefreshHUD()
-{
-	if (!WidgetComponent) return;
-
-	UEnemyHealthWidget* Bar = Cast<UEnemyHealthWidget>(WidgetComponent->GetUserWidgetObject());
-	if (Bar)
-	{
-		Bar->UpdateHealth(Health, MaxHealth);
-	}
-}
-
 void AEnemyCharacter::Died()
 {
 	if (!HasAuthority() || DeathStart >= 0.0) return;
@@ -152,7 +138,6 @@ void AEnemyCharacter::OnRep_DeathStart()
     GetCharacterMovement()->StopMovementImmediately();
     GetCharacterMovement()->DisableMovement();
     SetActorEnableCollision(false);
-    WidgetComponent->SetVisibility(false);
     if (!DeathAnimation) return;
     auto* BodyMesh = GetMesh();
     BodyMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;

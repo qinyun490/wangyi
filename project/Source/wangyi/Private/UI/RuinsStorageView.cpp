@@ -1,4 +1,5 @@
 #include "UI/RuinsStorageView.h"
+#include "RuinsItemTooltip.h"
 #include "UI/RuinsMenuFrame.h"
 #include "UI/StorageScreen.h"
 #include "Components/TextBlock.h"
@@ -56,12 +57,15 @@ FString UsageInfo(const FItemDefinition& Def)
     return FString::Join(Parts,TEXT(" · "));
 }
 
+} // namespace
+
 TSharedRef<SToolTip> ItemToolTip(const FString& Name, const FItemDefinition* Def, int32 Count, FIntPoint Size)
 {
     const auto Ink=InkFor(Def?Def->Type:EItemType::Other);
     FString Details=FString::Printf(TEXT("%s    %d × %d 格"),Ink.Category,Size.X,Size.Y);
     if(Def && Def->MaxStackSize>1) Details+=FString::Printf(TEXT("    堆叠 %d / %d"),Count,Def->MaxStackSize);
     if (Def && !UsageInfo(*Def).IsEmpty()) Details += TEXT("\n") + UsageInfo(*Def);
+    if (Def && !Def->Describe().IsEmpty()) Details += TEXT("\n\n") + Def->Describe();
     const FSlateBrush* Fill=FCoreStyle::Get().GetBrush("WhiteBrush");
     return SNew(SToolTip).BorderImage(Fill).TextMargin(0)
     [
@@ -75,12 +79,13 @@ TSharedRef<SToolTip> ItemToolTip(const FString& Name, const FItemDefinition* Def
                 [SNew(STextBlock).Text(FText::FromString(Name)).Font(FCoreStyle::GetDefaultFontStyle("Bold",13))
                     .ColorAndOpacity(FLinearColor(.98f,.91f,.75f))]
                 +SVerticalBox::Slot().AutoHeight().Padding(0,4,0,0)
-                [SNew(STextBlock).Text(FText::FromString(Details)).Font(FCoreStyle::GetDefaultFontStyle("Regular",10))
+                [SNew(STextBlock).Text(FText::FromString(Details)).WrapTextAt(300.f).Font(FCoreStyle::GetDefaultFontStyle("Regular",10))
                     .ColorAndOpacity(Ink.Color)]
             ]
         ]
     ];
 }
+namespace {
 struct FGridArea
 {
     UInventoryComponent* Bag;
@@ -382,15 +387,37 @@ public:
         Move(G.AbsoluteToLocal(E.GetScreenSpacePosition()));
         TOptional<bool> DropResult;
         if(Player.IsValid() && DropHit(Pointer)){
-            DropResult=Player->DropAtFeet(Source.Get(),Item.UID);
-            if(!DropResult.GetValue())Message=TEXT("无法丢弃此物品");
+            if(Player->HasNetworkRaidStatus()){
+                const FRaidContainerRef From=Player->MakeRaidContainerRef(Source.Get());
+                if(From.Kind==ERaidContainerKind::Self)
+                    Player->RequestRaidDrop(From,Item.UID);
+                else
+                    Message=TEXT("不能丢弃容器内物品");
+            }else{
+                DropResult=Player->DropAtFeet(Source.Get(),Item.UID);
+                if(!DropResult.GetValue())Message=TEXT("无法丢弃此物品");
+            }
         }else if(Last.Bag){
             const FIntPoint Cell=Last.Slot==INDEX_NONE?Last.Cell-Grip:FIntPoint::ZeroValue;
             const bool SamePlace=Source.Get()==Last.Bag && Item.SlotIndex==Last.Slot &&
                 (Last.Slot!=INDEX_NONE || (Cell==FIntPoint(Item.GridX,Item.GridY) && Rotated==Item.bRotated));
             if(!SamePlace){
-                DropResult=Valid && Profile->TransferItem(Source.Get(),Item.UID,Last.Bag,Rotated,Cell,Last.Slot);
-                if(Valid && !DropResult.GetValue())Message=Profile->Error;
+                if (Player.IsValid() && Player->HasNetworkRaidStatus())
+                {
+                    const FRaidContainerRef From=Player->MakeRaidContainerRef(Source.Get());
+                    const FRaidContainerRef To=Player->MakeRaidContainerRef(Last.Bag);
+                    if(!From.IsValid() || !To.IsValid())
+                        Message=TEXT("容器已关闭或不在可操作范围");
+                    else if(To.Kind==ERaidContainerKind::Ground)
+                        Message=TEXT("不能把物品直接放进地面");
+                    else
+                        Player->RequestRaidTransfer(From,To,Item.UID,Rotated,Cell,Last.Slot);
+                }
+                else
+                {
+                    DropResult=Valid && Profile->TransferItem(Source.Get(),Item.UID,Last.Bag,Rotated,Cell,Last.Slot);
+                    if(Valid && !DropResult.GetValue())Message=Profile->Error;
+                }
             }
         }
         if(Design.IsValid() && DropResult.IsSet())
