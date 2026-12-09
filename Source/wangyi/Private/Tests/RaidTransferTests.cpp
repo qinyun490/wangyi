@@ -3,6 +3,10 @@
 #include "Misc/AutomationTest.h"
 
 #include "Gameplay/RaidLoot.h"
+#include "Gameplay/RaidInventoryTypes.h"
+#include "Game/RuinsMapGameMode.h"
+#include "Characters/RuinsMapCharacter.h"
+#include "Engine/World.h"
 #include "Inventory/InventoryComponent.h"
 
 namespace
@@ -98,6 +102,64 @@ bool FRaidTransferAlgorithmsTest::RunTest(const FString&)
     FInventoryItem Moved;
     TestTrue(TEXT("物品仍可找到"), Own->FindItem(UID, Moved));
     TestEqual(TEXT("物品移动到新格"), Moved.GridX, 1);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRaidRequestCacheTest,
+    "Wangyi.Inventory.RaidRequestCache",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRaidRequestCacheTest::RunTest(const FString&)
+{
+    FRaidRequestCache Cache;
+    auto MakeTransfer = [](int32 Id, bool bSuccess)
+    {
+        FRaidItemTransferResult Result;
+        Result.RequestId = Id;
+        Result.bSuccess = bSuccess;
+        Result.SelfVersion = Id + 100;
+        return Result;
+    };
+
+    Cache.StoreTransfer(MakeTransfer(101, true));
+    TestTrue(TEXT("成功请求 101 可查询"), Cache.TransferResults.Contains(101));
+    // 同编号失败结果不得覆盖已经完成的成功响应，也不得重复追加顺序记录。
+    Cache.StoreTransfer(MakeTransfer(101, false));
+    FRaidItemTransferResult Cached;
+    TestTrue(TEXT("101 仍可查询"), Cache.FindTransfer(101, Cached));
+    TestTrue(TEXT("101 仍是成功结果"), Cached.bSuccess);
+    TestEqual(TEXT("重复编号不重复追加顺序"), Cache.TransferOrder.Num(), 1);
+
+    Cache.StoreTransfer(MakeTransfer(102, false));
+    TestTrue(TEXT("失败请求 102 被独立保存"), Cache.FindTransfer(102, Cached) && !Cached.bSuccess);
+    TestTrue(TEXT("101 成功缓存未被 102 污染"), Cache.FindTransfer(101, Cached) && Cached.bSuccess);
+
+    for (int32 Id = 103; Id <= 140; ++Id) Cache.StoreTransfer(MakeTransfer(Id, true));
+    TestEqual(TEXT("缓存容量受限"), Cache.TransferOrder.Num(), 32);
+    TestEqual(TEXT("最大已处理编号保留"), Cache.LastTransferId, 140);
+    TestFalse(TEXT("最旧请求已淘汰"), Cache.FindTransfer(101, Cached));
+    TestTrue(TEXT("最新请求可用"), Cache.FindTransfer(140, Cached));
+
+    Cache.Reset();
+    TestEqual(TEXT("重置后最大编号为零"), Cache.LastTransferId, 0);
+    TestFalse(TEXT("重置后无缓存"), Cache.FindTransfer(140, Cached));
+
+    const auto Init = UWorld::InitializationValues().AllowAudioPlayback(false)
+        .CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).SetTransactional(false);
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true,
+        ERHIFeatureLevel::Num, &Init);
+    if (!TestNotNull(TEXT("请求会话测试世界"), World)) return false;
+    auto* Character = World->SpawnActor<ARuinsMapCharacter>(ARuinsMapCharacter::StaticClass(),
+        FVector::ZeroVector, FRotator::ZeroRotator);
+    if (TestNotNull(TEXT("请求会话角色"), Character))
+    {
+        Character->BeginRaidRequestSession(7);
+        TestEqual(TEXT("会话初始化"), Character->GetRaidRequestSessionId(), 7);
+        for (int32 I = 0; I < 5; ++I)
+            Character->SetNetworkRaidStatus(100.f - I, 0.f, false, uint8(EExtractionResult::Playing));
+        TestEqual(TEXT("SetNetworkRaidStatus 不重置会话"), Character->GetRaidRequestSessionId(), 7);
+    }
+    World->DestroyWorld(false);
     return true;
 }
 

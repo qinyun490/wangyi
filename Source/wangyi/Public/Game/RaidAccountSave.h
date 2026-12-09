@@ -46,6 +46,8 @@ public:
     UPROPERTY() FString LockedTicket;
     UPROPERTY() FDateTime LockedAtUtc;
     UPROPERTY() TArray<FInventoryItem> LockedPack;
+    UPROPERTY() TArray<FInventoryItem> LockedSafe;
+    UPROPERTY() bool bHasLockedSafe = false;
 
     bool LockPack(const FGuid& Credential, UGameInstance* Instance, const FGuid& Raid, int32 Seat,
         const FString& Ticket, FRaidCampSnapshot& Snapshot);

@@ -187,9 +187,16 @@ void ARuinsPatrolGuard::PossessedBy(AController* NewController)
 void ARuinsPatrolGuard::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
-    // 客户端不跑 AI 的移动动画速率逻辑，攻击/死亡动画完全由复制状态驱动。
-    if (HasAuthority() && Health>0 && !bReplicatedAttacking)
-        GetMesh()->SetPlayRate(FMath::Clamp(GetVelocity().Size2D()/145.f,0.f,1.5f));
+    if (!HasAuthority()) return;
+    const float Speed = GetVelocity().Size2D();
+    if (FMath::Abs(Speed - ReplicatedMoveSpeed) > 5.f)
+    {
+        ReplicatedMoveSpeed = Speed;
+        ForceNetUpdate();
+    }
+    // 攻击/死亡动画优先；客户端通过 RepNotify 读取同一速度状态。
+    if (Health > 0 && !AttackPlayback.bAttacking)
+        GetMesh()->SetPlayRate(Speed > 5.f ? FMath::Clamp(Speed / 145.f, 0.f, 1.5f) : 0.f);
 }
 
 void ARuinsPatrolGuard::ConfigureEncounter(bool bInAmbush, bool bInElite)
@@ -341,6 +348,11 @@ bool ARuinsPatrolGuard::TickStrike(ACombatCharacter* Player, float DeltaSeconds)
     AttackTime += DeltaSeconds;
     while (NextImpact < ImpactTimes.Num() && AttackTime >= ImpactTimes[NextImpact] && Mode->IsRunning() && Player->Health > 0)
     {
+        if (bCasting && NextImpact == 0 && AttackPlayback.CastPhase < 2)
+        {
+            AttackPlayback.CastPhase = 2;
+            ForceNetUpdate();
+        }
         ResolveStrike(Player);
         ++NextImpact;
     }
@@ -362,67 +374,88 @@ void ARuinsPatrolGuard::StartReplicatedAttack()
 {
     if (!HasAuthority()) return;
     const AGameStateBase* State = GetWorld()->GetGameState();
-    ReplicatedAttackNumber = AttackNumber;
-    bReplicatedAttacking = true;
-    bReplicatedSpecial = bSpecial;
-    bReplicatedCasting = bCasting;
-    ReplicatedAttackStart = State ? State->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
-    ReplicatedAttackRate = 1.f;
+    AttackPlayback.Sequence = AttackNumber;
+    AttackPlayback.bAttacking = true;
+    AttackPlayback.bSpecial = bSpecial;
+    AttackPlayback.bCasting = bCasting;
+    AttackPlayback.CastPhase = bCasting ? 1 : 0;
+    AttackPlayback.StartTime = State ? State->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+    AttackPlayback.Rate = 1.f;
     ForceNetUpdate();
 }
 
 void ARuinsPatrolGuard::StopReplicatedAttack()
 {
     if (!HasAuthority()) return;
-    bReplicatedAttacking = false;
-    bReplicatedCasting = false;
-    ReplicatedAttackStart = -1.0;
-    ReplicatedAttackRate = 1.f;
+    AttackPlayback.bAttacking = false;
+    AttackPlayback.bCasting = false;
+    AttackPlayback.CastPhase = 0;
+    AttackPlayback.StartTime = -1.0;
+    AttackPlayback.Rate = 1.f;
     ForceNetUpdate();
 }
 
 void ARuinsPatrolGuard::OnRep_AttackPlayback()
 {
     if (Health <= 0.f || !GetMesh()) return;
-    if (!bReplicatedAttacking)
+    if (!AttackPlayback.bAttacking)
     {
         if (CastLight) CastLight->SetIntensity(0);
-        if (WalkAnimation) GetMesh()->PlayAnimation(WalkAnimation, true);
+        if (WalkAnimation)
+        {
+            GetMesh()->PlayAnimation(WalkAnimation, true);
+            GetMesh()->SetPlayRate(ReplicatedMoveSpeed > 5.f
+                ? FMath::Clamp(ReplicatedMoveSpeed / 145.f, 0.f, 1.5f) : 0.f);
+        }
         return;
     }
-    UAnimSequence* Anim = bReplicatedSpecial ? SpecialAnimation.Get() : AttackAnimation.Get();
+    UAnimSequence* Anim = AttackPlayback.bSpecial ? SpecialAnimation.Get() : AttackAnimation.Get();
     if (!Anim)
     {
-        if (WalkAnimation) GetMesh()->PlayAnimation(WalkAnimation, true);
+        if (WalkAnimation)
+        {
+            GetMesh()->PlayAnimation(WalkAnimation, true);
+            GetMesh()->SetPlayRate(ReplicatedMoveSpeed > 5.f
+                ? FMath::Clamp(ReplicatedMoveSpeed / 145.f, 0.f, 1.5f) : 0.f);
+        }
         return;
     }
     GetMesh()->PlayAnimation(Anim, false);
-    GetMesh()->SetPlayRate(1.f);
+    GetMesh()->SetPlayRate(FMath::Max(.01f, AttackPlayback.Rate));
     const AGameStateBase* State = GetWorld()->GetGameState();
     const double Now = State ? State->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
-    const float Elapsed = ReplicatedAttackStart > 0.0 ? FMath::Max(0.f, float(Now - ReplicatedAttackStart)) : 0.f;
-    GetMesh()->SetPosition(FMath::Clamp(Elapsed * FMath::Max(.01f, Anim->RateScale), 0.f, Anim->GetPlayLength()), false);
+    const float Elapsed = AttackPlayback.StartTime > 0.0
+        ? FMath::Max(0.f, float(Now - AttackPlayback.StartTime)) : 0.f;
+    GetMesh()->SetPosition(FMath::Clamp(Elapsed * FMath::Max(.01f, AttackPlayback.Rate),
+        0.f, Anim->GetPlayLength()), false);
     if (CastLight)
     {
-        if (bReplicatedCasting)
+        if (AttackPlayback.bCasting)
         {
             CastLight->SetLightColor(CombatStyle==ERuinsCombatStyle::Caster?FLinearColor(.05,.65,1):
                 CombatStyle==ERuinsCombatStyle::King?FLinearColor(.65,.12,1):FLinearColor(1,.6,.05));
-            CastLight->SetIntensity(4500);
+            const float Intensity = AttackPlayback.CastPhase == 1 ? 2200.f :
+                AttackPlayback.CastPhase == 2 ? 6000.f : 900.f;
+            CastLight->SetIntensity(Intensity);
         }
         else CastLight->SetIntensity(0);
     }
 }
 
+void ARuinsPatrolGuard::OnRep_Locomotion()
+{
+    if (Health <= 0.f || AttackPlayback.bAttacking || !GetMesh()) return;
+    if (!WalkAnimation) return;
+    GetMesh()->PlayAnimation(WalkAnimation, true);
+    GetMesh()->SetPlayRate(ReplicatedMoveSpeed > 5.f
+        ? FMath::Clamp(ReplicatedMoveSpeed / 145.f, 0.f, 1.5f) : 0.f);
+}
+
 void ARuinsPatrolGuard::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
-    DOREPLIFETIME(ARuinsPatrolGuard, ReplicatedAttackNumber);
-    DOREPLIFETIME(ARuinsPatrolGuard, bReplicatedAttacking);
-    DOREPLIFETIME(ARuinsPatrolGuard, bReplicatedSpecial);
-    DOREPLIFETIME(ARuinsPatrolGuard, bReplicatedCasting);
-    DOREPLIFETIME(ARuinsPatrolGuard, ReplicatedAttackStart);
-    DOREPLIFETIME(ARuinsPatrolGuard, ReplicatedAttackRate);
+    DOREPLIFETIME(ARuinsPatrolGuard, AttackPlayback);
+    DOREPLIFETIME(ARuinsPatrolGuard, ReplicatedMoveSpeed);
 }
 
 void ARuinsPatrolGuard::BeginStrike(ACombatCharacter* Player)

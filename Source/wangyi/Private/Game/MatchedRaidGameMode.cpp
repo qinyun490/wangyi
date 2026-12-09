@@ -76,6 +76,8 @@ void AMatchedRaidGameMode::HandleStartingNewPlayer_Implementation(APlayerControl
             if (NewPlayer->GetPawn() == Entry.Pawn.Get())
             {
                 Entry.ReconnectDeadline = 0.;
+                // 重连使用新的请求会话，旧会话的迟到/重放请求不能在新会话执行。
+                Entry.Pawn->BeginRaidRequestSession(++NextRequestSessionId);
                 Entry.Pawn->SetNetworkRaidStatus(Remaining, 0.f, bExitOpen, uint8(Entry.Outcome));
                 Entry.Pawn->ForceNetUpdate();
             }
@@ -203,6 +205,29 @@ void AMatchedRaidGameMode::ReportSpawnStage(APlayerController* Controller, int32
     if (!RaidController || RaidController->LastSpawnStage == Stage) return;
     RaidController->LastSpawnStage = Stage;
     UE_LOG(LogTemp, Display, TEXT("RaidSpawn 席位=%d 阶段=%s"), Seat + 1, *Stage.ToString());
+    if (Stage == TEXT("MissingPlayerStart")) LogSpawnDiagnostics(Seat + 1);
+}
+
+void AMatchedRaidGameMode::LogSpawnDiagnostics(int32 SeatNumber)
+{
+    ULevelStreaming* Surface = UGameplayStatics::GetStreamingLevel(this, TEXT("L_地表"));
+    UE_LOG(LogTemp, Error, TEXT("RaidSpawn 席位=%d 缺少 PlayerStart；L_地表 loaded=%d visible=%d"),
+        SeatNumber, Surface && Surface->IsLevelLoaded(), Surface && Surface->IsLevelVisible());
+    for (TActorIterator<APlayerStart> It(GetWorld()); It; ++It)
+    {
+        const FVector Location = It->GetActorLocation();
+        const FString LevelName = It->GetLevel() && It->GetLevel()->GetOuter()
+            ? It->GetLevel()->GetOuter()->GetName() : TEXT("Unknown");
+        FCollisionQueryParams Params(SCENE_QUERY_STAT(RaidSpawnDiag), true);
+        FHitResult Hit;
+        const bool bGround = GetWorld()->LineTraceSingleByChannel(Hit, Location,
+            Location - FVector(0, 0, 500.f), ECC_Pawn, Params) && Hit.ImpactNormal.Z >= .7f;
+        UE_LOG(LogTemp, Error,
+            TEXT("  PlayerStart=%s Tag=%s Level=%s Visible=%d Location=(%.1f,%.1f,%.1f) Ground=%d"),
+            *It->GetName(), *It->PlayerStartTag.ToString(), *LevelName,
+            It->GetLevel() && It->GetLevel()->bIsVisible ? 1 : 0,
+            Location.X, Location.Y, Location.Z, bGround ? 1 : 0);
+    }
 }
 
 bool AMatchedRaidGameMode::IsSeatReadyToSpawn(APlayerController* Controller, int32 Seat,
@@ -432,8 +457,9 @@ void AMatchedRaidGameMode::Tick(float DeltaSeconds)
             return;
         }
 
-        // 先完成三名玩家的权威装备初始化，再正式进入 Playing。
+        // 三名玩家统一进入 Playing；请求会话只在这里初始化一次。
         Remaining = FMath::Max(1.f, RoundDuration);
+        MatchRequestSessionId = NextRequestSessionId++;
         bool bInitialized = true;
         for (int32 Seat = 0; Seat < Players.Num(); ++Seat)
         {
@@ -459,6 +485,12 @@ void AMatchedRaidGameMode::Tick(float DeltaSeconds)
                 Bag->AddItemToSlot(Participant.Seat == 0 ? TEXT("ScoutBow") : TEXT("SurveyBlade"), 0);
                 if (Participant.Seat == 0) Bag->AddItemToGrid(TEXT("StoneBolt"), 0, 0, 12);
             }
+            Pawn->BeginRaidRequestSession(MatchRequestSessionId);
+            Pawn->InitializeRaidSafe(Loadouts[Participant.Seat].Safe, Definitions);
+            if (InitialPackUIDs.Num() < Players.Num()) InitialPackUIDs.SetNum(Players.Num());
+            InitialPackUIDs[Participant.Seat].Reset();
+            for (const FInventoryItem& Item : Loadouts[Participant.Seat].Pack)
+                InitialPackUIDs[Participant.Seat].Add(Item.UID);
         }
         if (!bInitialized)
         {
@@ -589,11 +621,19 @@ void AMatchedRaidGameMode::FinishParticipant(FParticipant& Participant, EExtract
                 Participant.Receipt->ClaimTicket = TicketsBySeat[Participant.Seat];
             if (auto* Pawn = Participant.Pawn.Get())
             {
+                const TArray<FInventoryItem> FinalPack = Pawn->InventoryComponent->Contents();
+                Participant.Receipt->FinalPack = FinalPack;
+                if (auto* Safe = Pawn->GetRaidSafe()) Participant.Receipt->FinalSafe = Safe->Contents();
+                Participant.Receipt->bHasFinalSnapshot = true;
                 if (Outcome == EExtractionResult::Extracted)
-                    for (const auto& Item : Pawn->InventoryComponent->Contents())
-                        // 测试配装可被丢弃并再次拾取，实例编号无法作为归属凭据。
-                        if (Participant.Receipt->AccountId.IsValid() || (Item.ItemID != TEXT("SurveyBlade") &&
-                            Item.ItemID != TEXT("ScoutBow") && Item.ItemID != TEXT("StoneBolt"))) Participant.Receipt->ExtractedItems.Add(Item);
+                {
+                    const TSet<int32>* Initial = InitialPackUIDs.IsValidIndex(Participant.Seat)
+                        ? &InitialPackUIDs[Participant.Seat] : nullptr;
+                    for (const auto& Item : FinalPack)
+                        // 只把真正新获得的战利品计入任务材料；带入物品不再重复统计。
+                        if (!Initial || !Initial->Contains(Item.UID))
+                            Participant.Receipt->ExtractedItems.Add(Item);
+                }
                 Pawn->SetNetworkRaidStatus(Remaining, 1.f, bExitOpen, uint8(EExtractionResult::Settling));
                 Pawn->GetCharacterMovement()->StopMovementImmediately();
                 Pawn->GetCharacterMovement()->DisableMovement();

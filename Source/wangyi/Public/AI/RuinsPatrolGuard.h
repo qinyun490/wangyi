@@ -37,6 +37,22 @@ enum class ERuinsGuardState : uint8 { Patrol UMETA(DisplayName="巡逻"), Dorman
 UENUM(BlueprintType, meta=(DisplayName="怪物战斗风格"))
 enum class ERuinsCombatStyle : uint8 { Stone UMETA(DisplayName="苔石守卫"), Caster UMETA(DisplayName="幽蓝墓卫"), Sentinel UMETA(DisplayName="日轮圣卫"), Warden UMETA(DisplayName="深庭典狱长"), King UMETA(DisplayName="无冕之王") };
 
+/** 怪物攻击表现的单一权威状态；一次复制同时提供序号/阶段/时间，避免多属性组合不一致。 */
+USTRUCT()
+struct FRuinsAttackPlaybackState
+{
+    GENERATED_BODY()
+
+    UPROPERTY() int32 Sequence = 0;
+    UPROPERTY() bool bAttacking = false;
+    UPROPERTY() bool bSpecial = false;
+    UPROPERTY() bool bCasting = false;
+    /** 0 无，1 前摇，2 攻击生效，3 恢复。 */
+    UPROPERTY() uint8 CastPhase = 0;
+    UPROPERTY() double StartTime = -1.0;
+    UPROPERTY() float Rate = 1.f;
+};
+
 UCLASS(Blueprintable, meta=(DisplayName="遗迹巡逻怪物"))
 class WANGYI_API ARuinsPatrolGuard : public AEnemyCharacter
 {
@@ -93,13 +109,11 @@ public:
     UPROPERTY(BlueprintReadOnly, Category="遭遇", meta=(DisplayName="已唤醒")) bool bAwakened = false;
     UPROPERTY(BlueprintReadOnly, Category="遭遇", meta=(DisplayName="刷新位置标识")) FString SpawnSlot;
     /** 权威攻击表现状态；客户端用 RepNotify 播放，不参与伤害。 */
-    UPROPERTY(ReplicatedUsing=OnRep_AttackPlayback) int32 ReplicatedAttackNumber = 0;
-    UPROPERTY(ReplicatedUsing=OnRep_AttackPlayback) bool bReplicatedAttacking = false;
-    UPROPERTY(ReplicatedUsing=OnRep_AttackPlayback) bool bReplicatedSpecial = false;
-    UPROPERTY(ReplicatedUsing=OnRep_AttackPlayback) bool bReplicatedCasting = false;
-    UPROPERTY(ReplicatedUsing=OnRep_AttackPlayback) double ReplicatedAttackStart = -1.0;
-    UPROPERTY(ReplicatedUsing=OnRep_AttackPlayback) float ReplicatedAttackRate = 1.f;
+    UPROPERTY(ReplicatedUsing=OnRep_AttackPlayback) FRuinsAttackPlaybackState AttackPlayback;
+    /** 服务端复制移动速度，客户端据此播放/暂停行走动画。 */
+    UPROPERTY(ReplicatedUsing=OnRep_Locomotion) float ReplicatedMoveSpeed = 0.f;
     UFUNCTION() void OnRep_AttackPlayback();
+    UFUNCTION() void OnRep_Locomotion();
     UFUNCTION(BlueprintImplementableEvent, Category="遭遇", meta=(DisplayName="攻击开始时")) void OnAttackStarted();
     UFUNCTION(BlueprintImplementableEvent, Category="遭遇", meta=(DisplayName="唤醒时")) void OnAwakened();
 

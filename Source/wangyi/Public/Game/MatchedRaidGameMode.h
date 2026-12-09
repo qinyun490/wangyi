@@ -75,6 +75,10 @@ private:
     double SpawnPrepDeadline = 0.0;
     double EmptyDeadline = 0.0;
     bool bAdmittedGroup = false;
+    int32 NextRequestSessionId = 1;
+    int32 MatchRequestSessionId = 0;
+    /** 入场时各席位原有物品 UID，用于区分新战利品，避免任务材料重复统计。 */
+    TArray<TSet<int32>> InitialPackUIDs;
 
 private:
     TArray<FName> SpawnCenters;
@@ -87,4 +91,5 @@ private:
     bool IsSeatReadyToSpawn(APlayerController* Controller, int32 Seat,
         class APlayerStart*& OutStart, FName& OutStage);
     void ReportSpawnStage(APlayerController* Controller, int32 Seat, FName Stage);
+    void LogSpawnDiagnostics(int32 Seat);
 };

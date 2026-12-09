@@ -6,11 +6,25 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
+#include "Net/UnrealNetwork.h"
 
 ARuinsMapDoor::ARuinsMapDoor()
 {
     PrimaryActorTick.bCanEverTick = true;
+    bReplicates = true;
     SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("DoorRoot")));
+}
+
+void ARuinsMapDoor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(ARuinsMapDoor, bOpen);
+    DOREPLIFETIME(ARuinsMapDoor, bLocked);
+}
+
+void ARuinsMapDoor::OnRep_DoorState()
+{
+    // 客户端由 Tick 插值到复制目标；这里不直接瞬移门扇，避免跳变。
 }
 
 void ARuinsMapDoor::BeginPlay()
@@ -90,7 +104,18 @@ bool ARuinsMapDoor::IsBlockedByPawn(float Fraction) const
 void ARuinsMapDoor::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
-    if (!HasAuthority() || !bInitialized) return;
+    if (!bInitialized) return;
+    if (!HasAuthority())
+    {
+        const float Target = bOpen ? 1.f : 0.f;
+        const float Next = FMath::FInterpConstantTo(OpenFraction, Target, DeltaSeconds, 1.f / FMath::Max(.1f, OpenSeconds));
+        if (!FMath::IsNearlyEqual(Next, OpenFraction))
+        {
+            OpenFraction = Next;
+            ApplyFraction(OpenFraction);
+        }
+        return;
+    }
     const float Target = bOpen ? 1.f : 0.f;
     const float Next = FMath::FInterpConstantTo(OpenFraction, Target, DeltaSeconds, 1.f / FMath::Max(.1f, OpenSeconds));
     if (FMath::IsNearlyEqual(Next, OpenFraction)) return;

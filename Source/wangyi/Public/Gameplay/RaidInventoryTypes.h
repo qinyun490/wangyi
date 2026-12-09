@@ -14,7 +14,8 @@ enum class ERaidContainerKind : uint8
     None UMETA(DisplayName="无"),
     Self UMETA(DisplayName="自身背包"),
     Chest UMETA(DisplayName="授权宝箱"),
-    Ground UMETA(DisplayName="可拾取地面物")
+    Ground UMETA(DisplayName="可拾取地面物"),
+    Safe UMETA(DisplayName="服务端保险箱")
 };
 
 USTRUCT(BlueprintType)
@@ -36,6 +37,8 @@ struct FRaidItemTransferRequest
     GENERATED_BODY()
 
     UPROPERTY() int32 RequestId = 0;
+    /** 服务端分配的请求会话；重连/新对局会变化，旧会话请求不得执行。 */
+    UPROPERTY() int32 SessionId = 0;
     UPROPERTY() FRaidContainerRef From;
     UPROPERTY() FRaidContainerRef To;
     UPROPERTY() int32 UID = 0;
@@ -62,6 +65,8 @@ struct FRaidItemTransferResult
     UPROPERTY() TArray<FInventoryItem> ToItems;
     UPROPERTY() TArray<FInventoryItem> SelfItems;
     UPROPERTY() int32 SelfVersion = 0;
+    UPROPERTY() TArray<FInventoryItem> SafeItems;
+    UPROPERTY() int32 SafeVersion = 0;
     UPROPERTY() TObjectPtr<AExtractionChest> Chest = nullptr;
     UPROPERTY() TObjectPtr<ARaidGroundLoot> Ground = nullptr;
 };
@@ -72,6 +77,7 @@ struct FRaidDropRequest
     GENERATED_BODY()
 
     UPROPERTY() int32 RequestId = 0;
+    UPROPERTY() int32 SessionId = 0;
     UPROPERTY() FRaidContainerRef From;
     UPROPERTY() int32 UID = 0;
     UPROPERTY() int32 FromVersion = 0;
@@ -97,4 +103,74 @@ struct FRaidInventorySnapshot
 
     UPROPERTY() int32 Version = 0;
     UPROPERTY() TArray<FInventoryItem> Items;
+};
+
+/** 请求结果缓存；按 RequestId 保存成功和失败，重复请求不会再次执行业务。 */
+USTRUCT()
+struct FRaidRequestCache
+{
+    GENERATED_BODY()
+
+    UPROPERTY() TMap<int32, FRaidItemTransferResult> TransferResults;
+    UPROPERTY() TArray<int32> TransferOrder;
+    UPROPERTY() int32 LastTransferId = 0;
+    UPROPERTY() TMap<int32, FRaidDropResult> DropResults;
+    UPROPERTY() TArray<int32> DropOrder;
+    UPROPERTY() int32 LastDropId = 0;
+
+    void Reset()
+    {
+        TransferResults.Reset();
+        TransferOrder.Reset();
+        LastTransferId = 0;
+        DropResults.Reset();
+        DropOrder.Reset();
+        LastDropId = 0;
+    }
+
+    bool FindTransfer(int32 RequestId, FRaidItemTransferResult& Out) const
+    {
+        if (const FRaidItemTransferResult* Found = TransferResults.Find(RequestId))
+        {
+            Out = *Found;
+            return true;
+        }
+        return false;
+    }
+
+    void StoreTransfer(const FRaidItemTransferResult& Result)
+    {
+        if (Result.RequestId <= 0 || TransferResults.Contains(Result.RequestId)) return;
+        TransferResults.Add(Result.RequestId, Result);
+        TransferOrder.Add(Result.RequestId);
+        LastTransferId = FMath::Max(LastTransferId, Result.RequestId);
+        while (TransferOrder.Num() > 32)
+        {
+            TransferResults.Remove(TransferOrder[0]);
+            TransferOrder.RemoveAt(0);
+        }
+    }
+
+    bool FindDrop(int32 RequestId, FRaidDropResult& Out) const
+    {
+        if (const FRaidDropResult* Found = DropResults.Find(RequestId))
+        {
+            Out = *Found;
+            return true;
+        }
+        return false;
+    }
+
+    void StoreDrop(const FRaidDropResult& Result)
+    {
+        if (Result.RequestId <= 0 || DropResults.Contains(Result.RequestId)) return;
+        DropResults.Add(Result.RequestId, Result);
+        DropOrder.Add(Result.RequestId);
+        LastDropId = FMath::Max(LastDropId, Result.RequestId);
+        while (DropOrder.Num() > 32)
+        {
+            DropResults.Remove(DropOrder[0]);
+            DropOrder.RemoveAt(0);
+        }
+    }
 };

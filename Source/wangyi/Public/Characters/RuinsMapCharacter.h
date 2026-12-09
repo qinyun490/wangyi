@@ -241,7 +241,6 @@ public:
     float GetStaminaFraction() const;
     bool ShowsRangedReticle() const;
     void SetNetworkRaidStatus(float Seconds, float Extraction, bool bExitAvailable, uint8 Outcome);
-    UFUNCTION(Server, Reliable) void ServerMoveRaidItem(int32 UID, bool bRotated, FIntPoint Cell, int32 Slot);
     UFUNCTION(Server, Reliable) void ServerTransferItem(FRaidItemTransferRequest Request);
     UFUNCTION(Server, Reliable) void ServerDropRaidItem(FRaidDropRequest Request);
     UFUNCTION(Server, Reliable) void ServerCloseRaidContainer(AExtractionChest* Chest);
@@ -387,18 +386,35 @@ private:
     UPROPERTY() int32 RaidInventoryVersion = 0;
     UPROPERTY(ReplicatedUsing=OnRep_RaidSnapshot) FRaidInventorySnapshot RaidSnapshot;
     UFUNCTION() void OnRep_RaidSnapshot();
+    /** 遗迹内服务端权威保险箱（3×3）。 */
+    UPROPERTY() TObjectPtr<UInventoryComponent> RaidSafe;
+    UPROPERTY(ReplicatedUsing=OnRep_RaidSafeSnapshot) FRaidInventorySnapshot RaidSafeSnapshot;
+    UFUNCTION() void OnRep_RaidSafeSnapshot();
+    int32 RaidSafeVersion = 0;
+public:
+    void InitializeRaidSafe(const TArray<FInventoryItem>& Items, UDataTable* Table);
+    void RefreshRaidSafeSnapshot();
+    UInventoryComponent* GetRaidSafe() const { return RaidSafe; }
+private:
     bool bServerRaidInventoryOpen = false;
     int32 NextTransferRequestId = 1;
     int32 NextDropRequestId = 1;
     int32 ClientRaidInventoryVersion = 0;
-    int32 LastTransferRequestId = 0;
-    UPROPERTY() TMap<int32, FRaidItemTransferResult> RecentTransferResults;
-    TArray<int32> TransferResultOrder;
-    int32 LastDropRequestId = 0;
-    UPROPERTY() TMap<int32, FRaidDropResult> RecentDropResults;
-    TArray<int32> DropResultOrder;
     int32 LastAppliedTransferRequestId = 0;
     int32 LastAppliedDropRequestId = 0;
+    UPROPERTY() FRaidRequestCache RequestCache;
+    /** 服务端分配的请求会话；SetNetworkRaidStatus 不再清空缓存。 */
+    UPROPERTY(ReplicatedUsing=OnRep_RequestSession) int32 RaidRequestSessionId = 0;
+    UFUNCTION() void OnRep_RequestSession();
+public:
+    void BeginRaidRequestSession(int32 SessionId);
+    int32 GetRaidRequestSessionId() const { return RaidRequestSessionId; }
+    bool HasCachedTransferResult(int32 RequestId) const
+    {
+        FRaidItemTransferResult Ignored;
+        return RequestCache.FindTransfer(RequestId, Ignored);
+    }
+private:
     UPROPERTY() TArray<FInventoryItem> RaidItems;
     UPROPERTY(ReplicatedUsing=OnRep_VisibleWeapon) FName VisibleWeapon;
     UPROPERTY(Replicated) uint8 NetworkRaidOutcome = 0;

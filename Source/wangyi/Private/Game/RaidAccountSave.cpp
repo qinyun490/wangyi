@@ -49,8 +49,29 @@ bool URaidAccountSave::ApplyResult(const FGuid& Credential, const URaidExtractio
     if (AppliedResults.Contains(Key)) return true;
 
     auto* Next = DuplicateObject(this, GetTransientPackage());
-    if (Receipt.Outcome == uint8(EExtractionResult::Extracted))
+    if (Receipt.bHasFinalSnapshot)
     {
+        for (const FInventoryItem& Item : Receipt.FinalPack)
+            if (Item.ItemID.IsNone() || Item.StackCount <= 0) return false;
+        for (const FInventoryItem& Item : Receipt.FinalSafe)
+            if (Item.ItemID.IsNone() || Item.StackCount <= 0) return false;
+        auto* Camp = Cast<URuinsQuestSave>(UGameplayStatics::LoadGameFromMemory(Next->CampData));
+        if (!Camp) return false;
+        Camp->PackItems = Receipt.Outcome == uint8(EExtractionResult::Extracted)
+            ? Receipt.FinalPack : TArray<FInventoryItem>();
+        Camp->SafeItems = Receipt.FinalSafe;
+        if (!UGameplayStatics::SaveGameToMemory(Camp, Next->CampData)) return false;
+        for (const FInventoryItem& Item : Receipt.ExtractedItems)
+        {
+            if (Item.ItemID.IsNone() || Item.StackCount <= 0) return false;
+            int32& Count = Next->RaidMaterials.FindOrAdd(Item.ItemID);
+            if (Count > MAX_int32 - Item.StackCount) return false;
+            Count += Item.StackCount;
+        }
+    }
+    else if (Receipt.Outcome == uint8(EExtractionResult::Extracted))
+    {
+        // 旧凭据兼容：仍按旧版 PendingWarehouseLoot 路径处理，不直接丢弃。
         for (const FInventoryItem& Item : Receipt.ExtractedItems)
         {
             if (Item.ItemID.IsNone() || Item.StackCount <= 0) return false;
@@ -72,6 +93,7 @@ bool URaidAccountSave::ApplyResult(const FGuid& Credential, const URaidExtractio
     RaidMaterials = MoveTemp(Next->RaidMaterials);
     PendingWarehouseLoot = MoveTemp(Next->PendingWarehouseLoot);
     AppliedResults = MoveTemp(Next->AppliedResults);
+    CampData = MoveTemp(Next->CampData);
     CampRevision = Next->CampRevision;
     if (!Next->LockedRaid.IsValid()) ClearPackLock();
     return true;
@@ -84,6 +106,8 @@ void URaidAccountSave::ClearPackLock()
     LockedTicket.Reset();
     LockedAtUtc = FDateTime();
     LockedPack.Reset();
+    LockedSafe.Reset();
+    bHasLockedSafe = false;
 }
 
 bool URaidAccountSave::RecoverPack(const FGuid& Credential, bool bRoomManaged, bool bRoomExited)
@@ -131,6 +155,13 @@ bool URaidAccountSave::RecoverPack(const FGuid& Credential, bool bRoomManaged, b
     Receipt->ClaimTicket = LockedTicket;
     const bool bStarted = FPaths::FileExists(Ready + TEXT(".started"));
     Receipt->Outcome = uint8(bStarted ? EExtractionResult::TimedOut : EExtractionResult::Waiting);
+    if (bStarted)
+    {
+        // 子服崩溃后最新保险箱可能未落盘；只能用开局锁定的安全快照恢复，
+        // 无法恢复已丢失的增量。普通携带按异常退出规则不返还。
+        Receipt->bHasFinalSnapshot = bHasLockedSafe;
+        Receipt->FinalSafe = LockedSafe;
+    }
     return Receipt->SaveOnce() && ApplyResult(Credential, *Receipt);
 }
 
@@ -149,8 +180,11 @@ bool URaidAccountSave::LockPack(const FGuid& Credential, UGameInstance* Instance
     Next->LockedTicket = Ticket;
     Next->LockedAtUtc = FDateTime::UtcNow();
     Next->LockedPack = Snapshot.Pack;
+    Next->LockedSafe = Snapshot.Safe;
+    Next->bHasLockedSafe = true;
     ++Next->CampRevision;
     Profile->PackItems.Reset();
+    Profile->SafeItems.Reset();
     if (!UGameplayStatics::SaveGameToMemory(Profile, Next->CampData) || !Next->Save(Credential, true)) return false;
     CampData = MoveTemp(Next->CampData);
     CampRevision = Next->CampRevision;
@@ -159,6 +193,8 @@ bool URaidAccountSave::LockPack(const FGuid& Credential, UGameInstance* Instance
     LockedTicket = Ticket;
     LockedAtUtc = Next->LockedAtUtc;
     LockedPack = Snapshot.Pack;
+    LockedSafe = Snapshot.Safe;
+    bHasLockedSafe = true;
     return true;
 }
 
@@ -170,6 +206,7 @@ bool URaidAccountSave::RefundPack(const FGuid& Credential, const FGuid& Raid)
 
     auto* Next = DuplicateObject(this, GetTransientPackage());
     Profile->PackItems = LockedPack;
+    if (bHasLockedSafe) Profile->SafeItems = LockedSafe;
     Next->ClearPackLock();
     ++Next->CampRevision;
     if (!UGameplayStatics::SaveGameToMemory(Profile, Next->CampData) || !Next->Save(Credential, true)) return false;
@@ -486,6 +523,71 @@ bool FCampInventoryDeltaTest::RunTest(const FString&)
     TestTrue(TEXT("Changed row retains grid and rotation"),
         After.ContainsByPredicate([](const FInventoryItem& Item){ return Item.UID == 2 && Item.GridX == 2 && Item.bRotated; }));
     TestTrue(TEXT("The delete is sent by UID"), RemovedUIDs.Num() == 1 && RemovedUIDs[0] == 3);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRaidFinalSnapshotSettlementTest,
+    "Wangyi.Inventory.RaidFinalSnapshotSettlement",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRaidFinalSnapshotSettlementTest::RunTest(const FString&)
+{
+    FGuid Credential = FGuid::NewGuid();
+    auto* Account = NewObject<URaidAccountSave>();
+    Account->AccountId = FGuid::NewGuid();
+    auto* Camp = NewObject<URuinsQuestSave>();
+    FInventoryItem Brought;
+    Brought.UID = 10; Brought.ItemID = TEXT("SurveyBlade"); Brought.StackCount = 1;
+    Brought.GridX = 2; Brought.GridY = 1; Brought.bRotated = true; Brought.SlotIndex = INDEX_NONE;
+    Camp->PackItems = {Brought};
+    FInventoryItem OldSafe;
+    OldSafe.UID = 20; OldSafe.ItemID = TEXT("StoneVest"); OldSafe.StackCount = 1;
+    OldSafe.GridX = 0; OldSafe.GridY = 0; OldSafe.SlotIndex = INDEX_NONE;
+    Camp->SafeItems = {OldSafe};
+    if (!TestTrue(TEXT("Camp 存档可序列化"), UGameplayStatics::SaveGameToMemory(Camp, Account->CampData))) return false;
+    const FGuid Raid = FGuid::NewGuid();
+    Account->LockedRaid = Raid;
+    Account->LockedSeat = 0;
+    Account->LockedTicket = TEXT("ticket");
+    Account->LockedPack = Camp->PackItems;
+    Account->LockedSafe = Camp->SafeItems;
+
+    auto* Receipt = NewObject<URaidExtractionReceipt>();
+    Receipt->RaidId = Raid; Receipt->AccountId = Account->AccountId; Receipt->Seat = 0;
+    Receipt->Outcome = uint8(EExtractionResult::Extracted); Receipt->ClaimTicket = TEXT("ticket");
+    Receipt->bHasFinalSnapshot = true;
+    FInventoryItem FinalBrought = Brought;
+    FinalBrought.GridX = 1; FinalBrought.GridY = 2; FinalBrought.bRotated = false;
+    FInventoryItem NewLoot;
+    NewLoot.UID = 30; NewLoot.ItemID = TEXT("MistPearl"); NewLoot.StackCount = 2;
+    NewLoot.GridX = 3; NewLoot.GridY = 1; NewLoot.SlotIndex = INDEX_NONE;
+    Receipt->FinalPack = {FinalBrought, NewLoot};
+    FInventoryItem FinalSafe;
+    FinalSafe.UID = 40; FinalSafe.ItemID = TEXT("StoneVest"); FinalSafe.StackCount = 1;
+    FinalSafe.GridX = 1; FinalSafe.GridY = 1; FinalSafe.SlotIndex = INDEX_NONE;
+    Receipt->FinalSafe = {FinalSafe};
+    Receipt->ExtractedItems = {NewLoot};
+
+    TestTrue(TEXT("完整快照结算成功"), Account->ApplyResult(Credential, *Receipt));
+    auto* Saved = Cast<URuinsQuestSave>(UGameplayStatics::LoadGameFromMemory(Account->CampData));
+    if (!TestNotNull(TEXT("结算后可读取营地存档"), Saved)) return false;
+    TestEqual(TEXT("背包仍保留带入物品"), Saved->PackItems.Num(), 2);
+    TestTrue(TEXT("背包保留 UID/坐标/旋转"), Saved->PackItems.ContainsByPredicate([](const FInventoryItem& Item)
+    {
+        return Item.UID == 10 && Item.GridX == 1 && Item.GridY == 2 && !Item.bRotated;
+    }));
+    TestTrue(TEXT("新战利品留在背包"), Saved->PackItems.ContainsByPredicate([](const FInventoryItem& Item)
+    {
+        return Item.UID == 30 && Item.GridX == 3;
+    }));
+    TestEqual(TEXT("保险箱保留最终布局"), Saved->SafeItems.Num(), 1);
+    TestTrue(TEXT("保险箱坐标正确"), Saved->SafeItems[0].UID == 40 && Saved->SafeItems[0].GridX == 1);
+    TestEqual(TEXT("不再自动进入待入库"), Account->PendingWarehouseLoot.Num(), 0);
+    TestEqual(TEXT("只统计新战利品材料"), Account->RaidMaterials.FindRef(TEXT("MistPearl")), 2);
+    TestEqual(TEXT("带入装备不重复统计"), Account->RaidMaterials.FindRef(TEXT("SurveyBlade")), 0);
+    TestFalse(TEXT("结算后清除配装锁"), Account->LockedRaid.IsValid());
+    TestTrue(TEXT("重复结算幂等"), Account->ApplyResult(Credential, *Receipt));
+    IFileManager::Get().Delete(*AccountPath(Credential), false, true);
     return true;
 }
 
