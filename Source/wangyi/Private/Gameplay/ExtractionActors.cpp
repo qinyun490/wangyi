@@ -4,6 +4,11 @@
 #include "Components/BoxComponent.h"
 #include "Characters/RuinsMapCharacter.h"
 #include "Components/SceneComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+#include "Engine/StaticMesh.h"
+#include "UObject/ConstructorHelpers.h"
 #include "CollisionQueryParams.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/StaticMeshActor.h"
@@ -299,7 +304,64 @@ FVector AExtractionGold::GetInteractionLocation_Implementation()
     return GetActorLocation() + FVector(0.f, 0.f, 35.f);
 }
 
-AExtractionFogZone::AExtractionFogZone() { PrimaryActorTick.bCanEverTick=true; }
+AExtractionFogZone::AExtractionFogZone()
+{
+ PrimaryActorTick.bCanEverTick=true;
+ // 视觉体积盒：默认用引擎自带半透明无光照材质，颜色由 Color 参数的 A 通道控制透明度
+ static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMesh(TEXT("/Engine/BasicShapes/Cube.Cube"));
+ static ConstructorHelpers::FObjectFinder<UMaterialInterface> FogMat(TEXT("/Engine/EngineDebugMaterials/M_SimpleUnlitTranslucent.M_SimpleUnlitTranslucent"));
+ FogVolume=CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FogVolume"));
+ FogVolume->SetupAttachment(Bounds);
+ if (CubeMesh.Succeeded()) FogVolume->SetStaticMesh(CubeMesh.Object);
+ if (FogMat.Succeeded()) FogVolume->SetMaterial(0, FogMat.Object);
+ FogVolume->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+ FogVolume->SetGenerateOverlapEvents(false);
+ FogVolume->SetCastShadow(false);
+ FogVolume->SetCanEverAffectNavigation(false);
+ FogVolume->bReceivesDecals=false;
+ FogVolume->SetVisibility(false);
+ FogVolume->SetRelativeLocation(FVector::ZeroVector);
+}
+void AExtractionFogZone::EnsureFogMID()
+{
+ if (!FogMID && FogVolume)
+ {
+  FogMID=FogVolume->CreateDynamicMaterialInstance(0);
+ }
+}
+void AExtractionFogZone::BeginPlay()
+{
+ Super::BeginPlay();
+ EnsureFogMID();
+ UpdateFogVisual();
+}
+void AExtractionFogZone::OnConstruction(const FTransform& Transform)
+{
+ Super::OnConstruction(Transform);
+ // 编辑器里也要能看见体积盒，方便摆放和检查覆盖范围
+ EnsureFogMID();
+ UpdateFogVisual();
+}
+void AExtractionFogZone::UpdateFogVisual()
+{
+ if (!FogVolume) return;
+ // 区域范围存的是半尺寸；引擎 Cube 资产是 100x100x100，所以缩放 = 半尺寸/50
+ const FVector Ext = Bounds ? Bounds->GetUnscaledBoxExtent() : FVector(200.f,200.f,150.f);
+ FogVolume->SetRelativeScale3D(FVector(
+  FMath::Max(1.f,Ext.X)/50.f, FMath::Max(1.f,Ext.Y)/50.f, FMath::Max(1.f,Ext.Z)/50.f));
+
+ // 编辑器中始终显示（淡蓝预览）；运行时仅预警/激活时显示
+ const bool bGame = GetWorld() && GetWorld()->IsGameWorld();
+ FogVolume->SetVisibility(bGame ? (bActive || bWarning) : true);
+ if (FogMID)
+ {
+  FLinearColor C;
+  if (!bGame)      C = EditorPreviewColor;
+  else if (bActive) C = ActiveColor;
+  else              C = WarningColor;
+  FogMID->SetVectorParameterValue(TEXT("Color"), C);
+ }
+}
 void AExtractionFogZone::Tick(float DeltaSeconds)
 {
  Super::Tick(DeltaSeconds);
@@ -307,7 +369,7 @@ void AExtractionFogZone::Tick(float DeltaSeconds)
  if (!HasAuthority() || !Mode || !Mode->IsRunning()) return;
  const bool Active=Mode->Elapsed>=ActivateAt;
  const bool Warning=!Active && Mode->Elapsed>=ActivateAt-FMath::Max(0.f,WarningSeconds);
- if (Active!=bActive || Warning!=bWarning) { bActive=Active; bWarning=Warning; OnFogChanged(); }
+ if (Active!=bActive || Warning!=bWarning) { bActive=Active; bWarning=Warning; OnFogChanged(); UpdateFogVisual(); }
  ACombatCharacter* Player=Mode->GetRunPlayer();
  // Keep extraction areas safe even if a fog volume overlaps them.
  bool bSafe=false;

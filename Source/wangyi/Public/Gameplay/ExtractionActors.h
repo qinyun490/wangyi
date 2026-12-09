@@ -6,6 +6,8 @@
 class UBoxComponent;
 class ACombatCharacter;
 class ARuinsMapCharacter;
+class UStaticMeshComponent;
+class UMaterialInstanceDynamic;
 
 UCLASS(meta=(DisplayName="撤离区域"))
 class WANGYI_API AExtractionZone : public AActor
@@ -97,8 +99,19 @@ public:
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="毒雾", meta=(DisplayName="宝物出现时间")) float TreasureAt=240.f;
  UPROPERTY(BlueprintReadOnly, Category="毒雾", meta=(DisplayName="已激活")) bool bActive=false;
  UPROPERTY(BlueprintReadOnly, Category="毒雾", meta=(DisplayName="正在预警")) bool bWarning=false;
+ // 视觉：自动跟随区域范围尺寸的半透明体积盒（无碰撞、不投影、不影响导航）
+ UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="毒雾|视觉", meta=(DisplayName="雾体积")) UStaticMeshComponent* FogVolume;
+ UPROPERTY(BlueprintReadOnly, Category="毒雾|视觉", meta=(DisplayName="雾材质实例")) UMaterialInstanceDynamic* FogMID;
+ UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="毒雾|视觉", meta=(DisplayName="预警颜色")) FLinearColor WarningColor = FLinearColor(1.0f, 0.55f, 0.05f, 0.35f);
+ UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="毒雾|视觉", meta=(DisplayName="激活颜色")) FLinearColor ActiveColor = FLinearColor(0.35f, 0.0f, 0.50f, 0.55f);
+ UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="毒雾|视觉", meta=(DisplayName="编辑器预览颜色")) FLinearColor EditorPreviewColor = FLinearColor(0.20f, 0.55f, 1.0f, 0.25f);
  UFUNCTION(BlueprintImplementableEvent, Category="毒雾", meta=(DisplayName="毒雾状态变化时")) void OnFogChanged();
+ UFUNCTION(BlueprintCallable, Category="毒雾|视觉", meta=(DisplayName="刷新雾体积表现")) void UpdateFogVisual();
+protected:
+ virtual void BeginPlay() override;
+ virtual void OnConstruction(const FTransform& Transform) override;
 private:
+ void EnsureFogMID();
  bool bTreasureSpawned=false;
 };
 
