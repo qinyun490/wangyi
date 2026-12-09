@@ -291,6 +291,8 @@ public:
  bool Fits()const
  {
     if(Last.Bag && Last.Slot==INDEX_NONE && Source.IsValid() && Last.Bag->StackRoom(Source.Get(),Item.UID,Last.Cell-Grip)>0)return true;
+    if(Last.Bag && Last.Slot!=INDEX_NONE && Source.IsValid() &&
+        Last.Bag->CanTransferWithSlotSwap(Source.Get(),Item.UID,Rotated,Last.Slot))return true;
     return Last.Bag && Last.Bag->CanTransfer(Source.Get(),Item.UID,Rotated,Last.Slot==-1?Last.Cell-Grip:FIntPoint::ZeroValue,Last.Slot);
  }
  void Preview(bool Auto)

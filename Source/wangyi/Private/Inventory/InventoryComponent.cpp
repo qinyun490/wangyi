@@ -771,6 +771,19 @@ bool UInventoryComponent::PlaceItemAt(const FInventoryItem& Item,int32 X,int32 Y
     return true;
 }
 
+bool UInventoryComponent::CanTransferWithSlotSwap(const UInventoryComponent* Source,int32 UID,bool Rotated,int32 Slot) const
+{
+    if (!Source || !Slots.IsValidIndex(Slot)) return false;
+    FInventoryItem Src;
+    if (!Source->FindItem(UID,Src) || !DoesFitSlot(Src.ItemID,Rotated,Slot)) return false;
+    if (Slots[Slot].Item.IsEmpty()) return true;
+    const FInventoryItem Old=Slots[Slot].Item;
+    if (Source==this) return true;
+    if (Src.Container==EContainerType::Slot) return Source->DoesFitSlot(Old.ItemID,Old.bRotated,Src.SlotIndex);
+    int32 X=0,Y=0;
+    return Source->FindFirstFit(Old,X,Y);
+}
+
 bool UInventoryComponent::TransferWithSlotSwap(UInventoryComponent* Source,int32 UID,bool Rotated,int32 Slot)
 {
     if (!Source || Source==this || !Slots.IsValidIndex(Slot)) return false;
