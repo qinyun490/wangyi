@@ -995,23 +995,16 @@ void ARuinsMapCharacter::ServerTransferItem_Implementation(FRaidItemTransferRequ
         Fail(Error.IsEmpty() ? TEXT("容器不可用") : Error);
         return;
     }
+    // 不再强制至少一端为背包：合法访问的宝箱/附近物品/保险箱之间均可直接转移。
     if (Request.To.Kind == ERaidContainerKind::Ground)
     {
         Fail(TEXT("不能直接把物品放进地面"));
         return;
     }
-    const bool bSafeInternal = Request.From.Kind == ERaidContainerKind::Safe &&
-        Request.To.Kind == ERaidContainerKind::Safe;
-    if (!bSafeInternal && Request.From.Kind != ERaidContainerKind::Self &&
-        Request.To.Kind != ERaidContainerKind::Self)
+    if (Request.From.Kind == Request.To.Kind && Request.From.Id == Request.To.Id &&
+        Request.From.Kind == ERaidContainerKind::None)
     {
-        Fail(TEXT("必须有一端是自身背包或保险箱"));
-        return;
-    }
-    if (Request.From.Kind == Request.To.Kind && Request.From.Id == Request.To.Id && !bSafeInternal &&
-        !Request.From.IsSelf())
-    {
-        Fail(TEXT("不能在同一容器内转移"));
+        Fail(TEXT("非法容器"));
         return;
     }
     if (Request.FromVersion != SourceVersion || Request.ToVersion != TargetVersion)
@@ -1036,8 +1029,17 @@ void ARuinsMapCharacter::ServerTransferItem_Implementation(FRaidItemTransferRequ
     bool bMoved = false;
     if (Source == Target)
     {
-        bMoved = Source->MoveDraggedItem(Source, Request.UID,
-            Request.bRotated, Request.Cell, Request.Slot);
+        if (Request.Slot != INDEX_NONE && Target->Slots.IsValidIndex(Request.Slot) &&
+            !Target->Slots[Request.Slot].Item.IsEmpty())
+            bMoved = Target->PlaceItemInSlot(Request.UID, Request.Slot);
+        else
+            bMoved = Source->MoveDraggedItem(Source, Request.UID,
+                Request.bRotated, Request.Cell, Request.Slot);
+    }
+    else if (Target == InventoryComponent && Request.Slot != INDEX_NONE &&
+        Target->Slots.IsValidIndex(Request.Slot) && !Target->Slots[Request.Slot].Item.IsEmpty())
+    {
+        bMoved = Target->TransferWithSlotSwap(Source, Request.UID, Request.bRotated, Request.Slot);
     }
     else if (Target->CanTransfer(Source, Request.UID, Request.bRotated, Request.Cell, Request.Slot))
     {

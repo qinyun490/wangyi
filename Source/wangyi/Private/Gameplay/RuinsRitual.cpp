@@ -35,6 +35,8 @@ FLinearColor RitualColor(bool Dungeon)
 ARuinsSpellBolt::ARuinsSpellBolt()
 {
     PrimaryActorTick.bCanEverTick=true;
+    bReplicates = true;
+    SetReplicateMovement(true);
     Orb=CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Bolt"));
     SetRootComponent(Orb);
     Shape(Orb,TEXT("/Engine/BasicShapes/Sphere.Sphere"),FVector(.55,.16,.16));
@@ -51,14 +53,27 @@ void ARuinsSpellBolt::Launch(AActor* Caster,ACombatCharacter* Victim,FVector Dir
     Velocity=Direction.GetSafeNormal()*1250;
     SetActorRotation(Direction.Rotation());
     Color=Tint;
+    ReplicatedColor=Tint;
     Paint(Orb,Tint);
     Glow->SetLightColor(Tint);
     Damage=InDamage;
     SetLifeSpan(2.f);
 }
+void ARuinsSpellBolt::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(ARuinsSpellBolt, ReplicatedColor);
+}
+void ARuinsSpellBolt::OnRep_BoltColor()
+{
+    Paint(Orb, ReplicatedColor);
+    if (Glow) Glow->SetLightColor(ReplicatedColor);
+}
 void ARuinsSpellBolt::Tick(float Dt)
 {
     Super::Tick(Dt);
+    // 客户端只显示复制后的飞行轨迹，绝不执行权威伤害/销毁判定。
+    if (!HasAuthority()) return;
     auto* Mode=GetWorld()->GetAuthGameMode<ASurvivalGameMode>();
     if(!Mode || !Mode->IsRunning() || !Target.IsValid()){Destroy();return;}
     const FVector Start=GetActorLocation(), End=Start+Velocity*Dt;
@@ -79,6 +94,7 @@ void ARuinsSpellBolt::Tick(float Dt)
 ARuinsMagicFlash::ARuinsMagicFlash()
 {
     PrimaryActorTick.bCanEverTick=true;
+    bReplicates = true;
     Ring=CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Pulse"));
     SetRootComponent(Ring);
     Shape(Ring,TEXT("/Engine/BasicShapes/Sphere.Sphere"),FVector(.1));
@@ -89,10 +105,32 @@ ARuinsMagicFlash::ARuinsMagicFlash()
 void ARuinsMagicFlash::Ignite(FLinearColor Tint,float Size)
 {
     Radius=Size;
+    ReplicatedColor=Tint;
+    ReplicatedSize=Size;
+    bReplicatedIgnited=true;
     Paint(Ring,Tint);
     Glow->SetLightColor(Tint);
     Glow->SetAttenuationRadius(Size*2.5f);
-    SetLifeSpan(.3f);
+    // 给短生命周期 Actor 留出复制到客户端的窗口；视觉仍在前 0.3 秒衰减。
+    SetLifeSpan(.6f);
+}
+void ARuinsMagicFlash::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(ARuinsMagicFlash, ReplicatedColor);
+    DOREPLIFETIME(ARuinsMagicFlash, ReplicatedSize);
+    DOREPLIFETIME(ARuinsMagicFlash, bReplicatedIgnited);
+}
+void ARuinsMagicFlash::OnRep_Flash()
+{
+    if (!bReplicatedIgnited) return;
+    Radius=ReplicatedSize;
+    Paint(Ring,ReplicatedColor);
+    if (Glow)
+    {
+        Glow->SetLightColor(ReplicatedColor);
+        Glow->SetAttenuationRadius(ReplicatedSize*2.5f);
+    }
 }
 void ARuinsMagicFlash::Tick(float Dt)
 {

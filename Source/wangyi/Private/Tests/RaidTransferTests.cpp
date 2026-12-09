@@ -163,6 +163,67 @@ bool FRaidRequestCacheTest::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRaidContainerMatrixTest,
+    "Wangyi.Inventory.RaidContainerMatrix",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRaidContainerMatrixTest::RunTest(const FString&)
+{
+    UDataTable* Definitions = GetDefault<URaidLootSettings>()->ItemDefinitions.LoadSynchronous();    if (!TestNotNull(TEXT("物品定义表"), Definitions)) return false;
+    FName WeaponID = NAME_None;
+    FName SmallWeaponID = NAME_None;
+    for (const FName& Row : Definitions->GetRowNames())
+    {
+        const FItemDefinition* Def = Definitions->FindRow<FItemDefinition>(Row, TEXT("RaidMatrix"));
+        if (!Def || Def->Type != EItemType::Weapon) continue;
+        if (WeaponID.IsNone() && Def->SizeX >= 3 && Def->SizeY >= 3) WeaponID = Def->ItemID;
+        if (SmallWeaponID.IsNone() && Def->SizeX <= 2 && Def->SizeY <= 3) SmallWeaponID = Def->ItemID;
+    }
+    if (!TestTrue(TEXT("存在可装备武器"), !WeaponID.IsNone())) return false;
+    if (SmallWeaponID.IsNone()) SmallWeaponID = WeaponID;
+
+    auto MakeBag = [Definitions](int32 W, int32 H, bool bSlots)
+    {
+        UInventoryComponent* Bag = NewObject<UInventoryComponent>();
+        Bag->ItemTable = Definitions;
+        Bag->GridWidth = W; Bag->GridHeight = H;
+        if (!bSlots) Bag->Slots.Reset();
+        return Bag;
+    };
+
+    // 外部容器（宝箱/附近/保险箱共用 Inventory 事务）直接放入空装备槽。
+    UInventoryComponent* Chest = MakeBag(4, 4, false);
+    UInventoryComponent* Pack = MakeBag(4, 4, true);
+    const int32 UID = Chest->AddItemToGrid(WeaponID, 0, 0, 1);
+    TestTrue(TEXT("外部物品直接装备"), Pack->Transfer(Chest, UID, false, FIntPoint::ZeroValue, 0));
+    TestEqual(TEXT("来源已移除"), CountOf(Chest, WeaponID), 0);
+    TestEqual(TEXT("装备槽已占用"), Pack->GetSlots()[0].Item.ItemID, WeaponID);
+
+    // 占用槽交换：新武器进入装备槽，旧武器回到来源原格。
+    const int32 SwapUID = Chest->AddItemToGrid(WeaponID, 0, 0, 1);
+    TestTrue(TEXT("占用槽交换"), Pack->TransferWithSlotSwap(Chest, SwapUID, false, 0));
+    TestEqual(TEXT("新武器在槽内"), Pack->GetSlots()[0].Item.UID, SwapUID);
+    TestEqual(TEXT("旧武器回到来源"), CountOf(Chest, WeaponID), 1);
+    TestEqual(TEXT("交换数量守恒"), CountOf(Chest, WeaponID) + CountOf(Pack, WeaponID), 2);
+
+    // 来源没有合法位置安置旧装备时整体拒绝，不覆盖槽位、不丢物品。
+    UInventoryComponent* Tiny = MakeBag(2, 3, false);
+    const int32 TinyUID = Tiny->AddItemToGrid(SmallWeaponID, 0, 0, 1);
+    TestTrue(TEXT("小武器可放入来源"), TinyUID != INDEX_NONE);
+    TestFalse(TEXT("旧装备无处安置时拒绝交换"), Pack->TransferWithSlotSwap(Tiny, TinyUID, false, 0));
+    TestEqual(TEXT("失败后槽位仍是原装备"), Pack->GetSlots()[0].Item.UID, SwapUID);
+    TestEqual(TEXT("失败后来源物品仍在"), CountOf(Tiny, SmallWeaponID), 1);
+
+    // 宝箱/外部容器之间直接网格转移。
+    UInventoryComponent* Nearby = MakeBag(3, 3, false);
+    UInventoryComponent* Safe = MakeBag(3, 3, false);
+    const int32 NearbyUID = Nearby->AddItemToGrid(WeaponID, 0, 0, 1);
+    TestTrue(TEXT("附近物品直接进保险箱"), Safe->Transfer(Nearby, NearbyUID, false, FIntPoint::ZeroValue, INDEX_NONE));
+    TestEqual(TEXT("附近来源清空"), CountOf(Nearby, WeaponID), 0);
+    TestEqual(TEXT("保险箱收到物品"), CountOf(Safe, WeaponID), 1);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRaidLootDeltaTest,
     "Wangyi.Inventory.RaidLootDelta",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

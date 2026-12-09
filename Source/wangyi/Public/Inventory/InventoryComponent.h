@@ -126,6 +126,10 @@ public:
     void ReserveItemUIDsBelow(int32 FirstFree) { NextUID=FMath::Max(NextUID,FirstFree); }
     bool CanTransfer(const UInventoryComponent* Source,int32 UID,bool Rotated,FIntPoint Cell,int32 Slot) const;
     bool Transfer(UInventoryComponent* Source,int32 UID,bool Rotated,FIntPoint Cell,int32 Slot);
+    /** 跨容器装备槽交换：旧装备必须能在来源原位或来源空位合法安置，否则整体回滚。 */
+    bool TransferWithSlotSwap(UInventoryComponent* Source,int32 UID,bool Rotated,int32 Slot);
+    /** 在指定网格位置恢复一个已有 UID 的物品，用于交换事务。 */
+    bool PlaceItemAt(const FInventoryItem& Item,int32 X,int32 Y);
     bool AutoTransfer(UInventoryComponent* Source,int32 UID);
     TArray<FInventoryItem> Contents() const;
     void LoadContents(const TArray<FInventoryItem>& Items);

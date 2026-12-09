@@ -94,6 +94,8 @@ void ARaidGroundLoot::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 
 void ARaidGroundLoot::OnRep_GroundItems()
 {
+    // RPC 结果可能已经应用了更高版本；迟到的旧数组不能覆盖新快照。
+    if (LootVersion < SnapshotVersion) return;
     if (!Items->ItemTable)
         Items->ItemTable = GetDefault<URaidLootSettings>()->ItemDefinitions.LoadSynchronous();
     Items->LoadContents(GroundItems);
