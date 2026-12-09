@@ -44,6 +44,10 @@ AQuestHubMode::AQuestHubMode()
 void AQuestHubMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
 {
     Super::InitGame(MapName, Options, ErrorMessage);
+    int32 Requested = 3;
+    FParse::Value(FCommandLine::Get(), TEXT("RaidPlayerCount="), Requested);
+    RaidPlayerCount = FMath::Clamp(Requested, 1, 3);
+    UE_LOG(LogTemp, Display, TEXT("营地匹配人数：%d"), RaidPlayerCount);
     if (HostsNetworkCamp())
     {
         auto* Settings = GetWorldSettings();
@@ -610,9 +614,14 @@ bool AQuestHubMode::LaunchRaid(FPendingRaid& Raid)
     FParse::Value(FCommandLine::Get(), TEXT("RaidServerProject="), EditorProject);
     const FString Prefix = EditorProject.IsEmpty() ? FString() :
         FString::Printf(TEXT("\"%s\" "), *FPaths::ConvertRelativePathToFull(EditorProject));
+    const int32 PlayerCount = FMath::Clamp(Raid.PlayerCount, 1, 3);
+    FString TicketArgs;
+    static const TCHAR* TicketNames[] = { TEXT("A"), TEXT("B"), TEXT("C") };
+    for (int32 Seat = 0; Seat < PlayerCount && Raid.Tickets.IsValidIndex(Seat); ++Seat)
+        TicketArgs += FString::Printf(TEXT(" -RaidTicket%s=%s"), TicketNames[Seat], *Raid.Tickets[Seat]);
     FString Arguments = Prefix + FString::Printf(
-        TEXT("\"/Game/地图/遗迹/L_遗迹总图?game=/Script/wangyi.MatchedRaidGameMode\" -server -port=%d -unattended -nosound -nullrhi -RaidReady=\"%s\" -RaidTicketA=%s -RaidTicketB=%s -RaidTicketC=%s -RaidId=%s -ini:Game:[/Script/wangyi.RuinsQuests]:ProfileSlot=Match_%s"),
-        Raid.Port, *Raid.ReadyPath, *Raid.Tickets[0], *Raid.Tickets[1], *Raid.Tickets[2], *Raid.Id.ToString(EGuidFormats::Digits), *Raid.Id.ToString(EGuidFormats::Digits));
+        TEXT("\"/Game/地图/遗迹/L_遗迹总图?game=/Script/wangyi.MatchedRaidGameMode\" -server -port=%d -unattended -nosound -nullrhi -RaidReady=\"%s\" -RaidPlayerCount=%d%s -RaidId=%s -ini:Game:[/Script/wangyi.RuinsQuests]:ProfileSlot=Match_%s"),
+        Raid.Port, *Raid.ReadyPath, PlayerCount, *TicketArgs, *Raid.Id.ToString(EGuidFormats::Digits), *Raid.Id.ToString(EGuidFormats::Digits));
     for (int32 Seat = 0; Seat < Raid.Accounts.Num(); ++Seat)
     {
         if (!Raid.Accounts[Seat].IsValid()) continue;
@@ -635,7 +644,8 @@ bool AQuestHubMode::LaunchRaid(FPendingRaid& Raid)
 
 bool AQuestHubMode::StartRaid(FPendingRaid& Raid)
 {
-    for (int32 Seat = 0; Seat < 3; ++Seat)
+    Raid.PlayerCount = FMath::Clamp(Raid.PlayerCount > 0 ? Raid.PlayerCount : RaidPlayerCount, 1, 3);
+    for (int32 Seat = 0; Seat < Raid.PlayerCount; ++Seat)
         Raid.Tickets.Add(FGuid::NewGuid().ToString(EGuidFormats::Digits));
     int32 BasePort = 7800;
     FParse::Value(FCommandLine::Get(), TEXT("RaidRoomBasePort="), BasePort);
@@ -788,18 +798,20 @@ void AQuestHubMode::MatchPrivateCamps(double Now)
     for (auto It = CampRequests.CreateIterator(); It; ++It)
         if (It.Value().ExpiresAt <= Now) It.RemoveCurrent();
     CampQueue.RemoveAll([this](const FGuid& Id){ return !CampRequests.Contains(Id); });
-    if (CampQueue.Num() < 3 || PendingRaids.Num() >= 32) return;
+    const int32 Count = FMath::Clamp(RaidPlayerCount, 1, 3);
+    if (CampQueue.Num() < Count || PendingRaids.Num() >= 32) return;
 
     FPendingRaid Raid;
+    Raid.PlayerCount = Count;
     Raid.Id = FGuid::NewGuid();
-    Raid.CampRequests = {CampQueue[0], CampQueue[1], CampQueue[2]};
+    for (int32 Index = 0; Index < Count; ++Index) Raid.CampRequests.Add(CampQueue[Index]);
     for (const FGuid& Request : Raid.CampRequests)
     {
         const auto& Entry = CampRequests.FindChecked(Request);
         Raid.Accounts.Add(Entry.AccountId);
         Raid.AccountCredentials.Add(Entry.Credential);
     }
-    CampQueue.RemoveAt(0, 3);
+    CampQueue.RemoveAt(0, Count);
     if (!StartRaid(Raid))
     {
         for (const FGuid& Id : Raid.CampRequests)

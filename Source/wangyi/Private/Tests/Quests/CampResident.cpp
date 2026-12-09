@@ -271,7 +271,7 @@ void ACampResident::ApplyMatchResponse(const FString& State)
     if (State == TEXT("queued") || State == TEXT("starting"))
     {
         MatchStatus = bCancelRequested ? TEXT("正在取消匹配…")
-            : State == TEXT("queued") ? TEXT("正在寻找队友…") : TEXT("三人已配齐，正在准备遗迹…");
+            : State == TEXT("queued") ? TEXT("正在匹配遗迹…") : TEXT("正在准备遗迹…");
         return;
     }
 

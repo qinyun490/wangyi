@@ -58,8 +58,11 @@ private:
         TArray<FGuid> CampRequests;
         TArray<FGuid> Accounts;
         TArray<FGuid> AccountCredentials;
+        int32 PlayerCount = 3;
     };
     TArray<FPendingRaid> PendingRaids;
+    /** 营地服务器匹配人数；-RaidPlayerCount=1..3，默认 3。 */
+    int32 RaidPlayerCount = 3;
     struct FConnectedCampPlayer
     {
         FGuid Credential;

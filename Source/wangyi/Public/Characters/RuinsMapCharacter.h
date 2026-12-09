@@ -250,6 +250,8 @@ public:
     UFUNCTION(Client, Reliable) void ClientCloseRaidContainer(AExtractionChest* Chest);
     bool HasNetworkRaidStatus() const { return NetworkRaidOutcome != 0; }
     uint8 GetNetworkRaidOutcome() const { return NetworkRaidOutcome; }
+    int32 GetNetworkRaidPlayerCount() const { return NetworkRaidPlayerCount; }
+    void SetNetworkRaidPlayerCount(int32 Count) { if (HasAuthority()) NetworkRaidPlayerCount = FMath::Clamp(Count, 1, 3); }
     float GetNetworkRaidSeconds() const { return NetworkRaidSeconds; }
     float GetNetworkExtraction() const { return NetworkExtraction; }
     bool IsNetworkExitAvailable() const { return bNetworkExitAvailable; }
@@ -421,6 +423,7 @@ private:
     TWeakObjectPtr<class AExtractionChest> LastClosedChest;
     int32 LastClosedChestToken = 0;
     int32 CurrentChestAccessToken = 0;
+    UPROPERTY(Replicated) int32 NetworkRaidPlayerCount = 1;
     UPROPERTY(Replicated) uint8 NetworkRaidOutcome = 0;
     UPROPERTY(Replicated) float NetworkRaidSeconds = 0.f;
     UPROPERTY(Replicated) float NetworkExtraction = 0.f;

@@ -76,6 +76,7 @@ void AMatchedRaidGameMode::HandleStartingNewPlayer_Implementation(APlayerControl
             if (NewPlayer->GetPawn() == Entry.Pawn.Get())
             {
                 Entry.ReconnectDeadline = 0.;
+                Entry.Pawn->SetNetworkRaidPlayerCount(RaidPlayerCount);
                 // 重连使用新的请求会话，旧会话的迟到/重放请求不能在新会话执行。
                 Entry.Pawn->BeginRaidRequestSession(++NextRequestSessionId);
                 Entry.Pawn->SetNetworkRaidStatus(Remaining, 0.f, bExitOpen, uint8(Entry.Outcome));
@@ -91,6 +92,9 @@ void AMatchedRaidGameMode::HandleStartingNewPlayer_Implementation(APlayerControl
 void AMatchedRaidGameMode::BeginPlay()
 {
     Super::BeginPlay();
+    int32 RequestedPlayers = 3;
+    FParse::Value(FCommandLine::Get(), TEXT("RaidPlayerCount="), RequestedPlayers);
+    RaidPlayerCount = FMath::Clamp(RequestedPlayers, 1, 3);
     FString TicketA, TicketB, TicketC, ReadyPath, RaidIdText;
     FParse::Value(FCommandLine::Get(), TEXT("RaidId="), RaidIdText);
     if (!FGuid::ParseExact(RaidIdText, EGuidFormats::Digits, RaidId))
@@ -100,29 +104,30 @@ void AMatchedRaidGameMode::BeginPlay()
     FParse::Value(FCommandLine::Get(), TEXT("RaidTicketC="), TicketC);
     FParse::Value(FCommandLine::Get(), TEXT("RaidReady="), ReadyPath);
     UNetDriver* Driver = GetWorld()->GetNetDriver();
-    if (GetNetMode()!=NM_DedicatedServer || !Driver || ReadyPath.IsEmpty() ||
-        TicketA.IsEmpty() || TicketB.IsEmpty() || TicketC.IsEmpty() ||
-        TicketA == TicketB || TicketA == TicketC || TicketB == TicketC)
+    TArray<FString> Tickets = {TicketA, TicketB, TicketC};
+    for (int32 Seat = 0; Seat < RaidPlayerCount; ++Seat)
+        if (Tickets[Seat].IsEmpty()) { UE_LOG(LogTemp, Error, TEXT("Matched raid ticket missing for seat %d"), Seat); FPlatformMisc::RequestExit(false); return; }
+    for (int32 A = 0; A < RaidPlayerCount; ++A)
+        for (int32 B = A + 1; B < RaidPlayerCount; ++B)
+            if (Tickets[A] == Tickets[B]) { UE_LOG(LogTemp, Error, TEXT("Matched raid duplicate ticket")); FPlatformMisc::RequestExit(false); return; }
+    if (GetNetMode()!=NM_DedicatedServer || !Driver || ReadyPath.IsEmpty())
     {
         UE_LOG(LogTemp, Error, TEXT("Matched raid could not initialize admission"));
         FPlatformMisc::RequestExit(false);
         return;
     }
-    TicketsBySeat = {TicketA, TicketB, TicketC};
-    AccountsBySeat.SetNum(3);
-    for (int32 Seat = 0; Seat < AccountsBySeat.Num(); ++Seat)
+    TicketsBySeat.Reset();
+    AccountsBySeat.SetNum(RaidPlayerCount);
+    for (int32 Seat = 0; Seat < RaidPlayerCount; ++Seat)
     {
+        TicketsBySeat.Add(Tickets[Seat]);
+        AvailableTickets.Add(Tickets[Seat]);
+        SeatByTicket.Add(Tickets[Seat], Seat);
         const FString Key = FString::Printf(TEXT("RaidAccount%d="), Seat);
         FString Account;
         if (FParse::Value(FCommandLine::Get(), *Key, Account))
             FGuid::ParseExact(Account, EGuidFormats::Digits, AccountsBySeat[Seat]);
     }
-    AvailableTickets.Add(TicketA);
-    AvailableTickets.Add(TicketB);
-    AvailableTickets.Add(TicketC);
-    SeatByTicket.Add(TicketA, 0);
-    SeatByTicket.Add(TicketB, 1);
-    SeatByTicket.Add(TicketC, 2);
     ReadyFile = ReadyPath;
     const FString ProcessIdText = FString::Printf(TEXT("%u"), FPlatformProcess::GetCurrentProcessId());
     if (!FFileHelper::SaveStringToFile(ProcessIdText, *(ReadyPath + TEXT(".owner"))) ||
@@ -144,6 +149,7 @@ void AMatchedRaidGameMode::InitializeSpawnPreload()
 {
     // 三个固定出生中心；每个中心的 3×3 由统一的网格表计算，不再手写第二套坐标。
     SpawnCenters = {FName(TEXT("L_地表_A01")), FName(TEXT("L_地表_A04")), FName(TEXT("L_地表_D01"))};
+    SpawnCenters.SetNum(FMath::Clamp(RaidPlayerCount, 1, 3));
     SeatSpawnCells.SetNum(SpawnCenters.Num());
     RequiredSpawnCells.Reset();
     for (int32 Seat = 0; Seat < SpawnCenters.Num(); ++Seat)
@@ -392,7 +398,7 @@ void AMatchedRaidGameMode::Tick(float DeltaSeconds)
 
     if (!bAdmittedGroup)
     {
-        bAdmittedGroup = AvailableTickets.IsEmpty() && GetNumPlayers() == 3;
+        bAdmittedGroup = AvailableTickets.IsEmpty() && GetNumPlayers() == RaidPlayerCount;
         if (!bAdmittedGroup)
         {
             if (JoinDeadline > 0. && Now >= JoinDeadline) FPlatformMisc::RequestExit(false);
@@ -428,7 +434,7 @@ void AMatchedRaidGameMode::Tick(float DeltaSeconds)
         for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
             if (auto* PC = It->Get())
                 if (auto* Pawn = Cast<ARuinsMapCharacter>(PC->GetPawn())) Players.Add(Pawn);
-        if (Players.Num() != 3) return;
+        if (Players.Num() != RaidPlayerCount) return;
 
         // 联机房间暂用独立的局内装备，避免三人读写同一个营地档案。
         auto* Definitions = GetDefault<URaidLootSettings>()->ItemDefinitions.LoadSynchronous();
@@ -438,7 +444,7 @@ void AMatchedRaidGameMode::Tick(float DeltaSeconds)
             return;
         }
         TArray<FRaidCampSnapshot> Loadouts;
-        Loadouts.SetNum(3);
+        Loadouts.SetNum(RaidPlayerCount);
         for (int32 Seat = 0; Seat < AccountsBySeat.Num(); ++Seat)
         {
             if (!AccountsBySeat[Seat].IsValid()) continue;
@@ -485,6 +491,7 @@ void AMatchedRaidGameMode::Tick(float DeltaSeconds)
                 if (Participant.Seat == 0) Bag->AddItemToGrid(TEXT("StoneBolt"), 0, 0, 12);
             }
             Pawn->BeginRaidRequestSession(MatchRequestSessionId);
+            Pawn->SetNetworkRaidPlayerCount(RaidPlayerCount);
             Pawn->InitializeRaidSafe(Loadouts[Participant.Seat].Safe, Definitions);
             if (!Pawn->GetRaidSafe())
             {

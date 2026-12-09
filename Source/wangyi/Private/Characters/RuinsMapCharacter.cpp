@@ -717,6 +717,7 @@ void ARuinsMapCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
     DOREPLIFETIME_CONDITION(ARuinsMapCharacter, RaidRequestSessionId, COND_OwnerOnly);
     DOREPLIFETIME(ARuinsMapCharacter, VisibleWeapon);
     DOREPLIFETIME_CONDITION(ARuinsMapCharacter, NetworkRaidOutcome, COND_OwnerOnly);
+    DOREPLIFETIME_CONDITION(ARuinsMapCharacter, NetworkRaidPlayerCount, COND_OwnerOnly);
     DOREPLIFETIME_CONDITION(ARuinsMapCharacter, NetworkRaidSeconds, COND_OwnerOnly);
     DOREPLIFETIME_CONDITION(ARuinsMapCharacter, NetworkExtraction, COND_OwnerOnly);
     DOREPLIFETIME_CONDITION(ARuinsMapCharacter, bNetworkExitAvailable, COND_OwnerOnly);
