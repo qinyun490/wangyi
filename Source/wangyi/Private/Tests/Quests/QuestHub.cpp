@@ -688,19 +688,20 @@ void AQuestHubMode::UpdateMatchmaking()
             if (!bRecovered) continue;
             if (bExited && Raid.bDispatched)
             {
-                bool bSettled = true;
-                for (int32 Seat = 0; Seat < Raid.CampRequests.Num(); ++Seat)
+                // 已开局但子服异常退出时，不在这里伪造 TimedOut 凭据。
+                // 没有可靠事务/结算记录时由 RecoverPack 保留锁并标记 RecoveryPending，
+                // 避免覆盖当前资产或把不确定状态当成已结算。
+                const bool bCommittedStart = FPaths::FileExists(Raid.ReadyPath + TEXT(".started"));
+                if (!bCommittedStart)
                 {
-                    if (URaidExtractionReceipt::Load(Raid.Id, Seat)) continue;
-                    auto* Receipt = NewObject<URaidExtractionReceipt>();
-                    Receipt->RaidId = Raid.Id;
-                    Receipt->Seat = Seat;
-                    if (Raid.Accounts.IsValidIndex(Seat)) Receipt->AccountId = Raid.Accounts[Seat];
-                    Receipt->ClaimTicket = Raid.Tickets[Seat];
-                    Receipt->Outcome = uint8(EExtractionResult::TimedOut);
-                    bSettled &= Receipt->SaveOnce();
+                    UE_LOG(LogTemp, Display, TEXT("Raid 未正式开局即退出，配装由 RecoverPack 退回：%s"),
+                        *Raid.Id.ToString(EGuidFormats::Digits));
                 }
-                if (!bSettled) continue;
+                else
+                {
+                    UE_LOG(LogTemp, Warning, TEXT("Raid 已开局但子服异常退出，保留待恢复状态，不生成 TimedOut 结算：%s"),
+                        *Raid.Id.ToString(EGuidFormats::Digits));
+                }
             }
             CloseRaid(Raid);
             PendingRaids.RemoveAtSwap(Index);

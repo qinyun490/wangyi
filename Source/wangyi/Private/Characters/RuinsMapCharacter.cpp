@@ -1577,7 +1577,7 @@ void ARuinsMapCharacter::CloseStorageLocal(bool bNotifyServer)
     if (SearchedChest.IsValid())
     {
         LastClosedChest = SearchedChest;
-        LastClosedChestTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
+        LastClosedChestToken = CurrentChestAccessToken;
     }
     if (StoragePanel)
     {
@@ -1650,21 +1650,19 @@ void ARuinsMapCharacter::NotifyRaidInteraction(const FString& Text)
 }
 
 void ARuinsMapCharacter::ClientOpenRaidContainer_Implementation(AExtractionChest* Chest,
-    const TArray<FInventoryItem>& Items, int32 GridWidth, int32 GridHeight, int32 Version)
+    const TArray<FInventoryItem>& Items, int32 GridWidth, int32 GridHeight, int32 Version, int32 AccessToken)
 {
-    ApplyRaidContainerSnapshot(Chest, Items, GridWidth, GridHeight, Version);
+    ApplyRaidContainerSnapshot(Chest, Items, GridWidth, GridHeight, Version, AccessToken);
 }
 
 void ARuinsMapCharacter::ApplyRaidContainerSnapshot(AExtractionChest* Chest,
-    const TArray<FInventoryItem>& Items, int32 GridWidth, int32 GridHeight, int32 Version)
+    const TArray<FInventoryItem>& Items, int32 GridWidth, int32 GridHeight, int32 Version, int32 AccessToken)
 {
     if (!IsValid(Chest)) return;
     if (Version < Chest->SnapshotVersion) return;
-    // 已经打开同一个容器时只刷新内容，避免每次拾取都关闭再打开界面。
+    CurrentChestAccessToken = AccessToken;
     const bool bAlreadyOpen = StoragePanel.IsValid() && SearchedChest.Get() == Chest;
-    if (!bAlreadyOpen && LastClosedChest.Get() == Chest && GetWorld()
-        && GetWorld()->GetTimeSeconds() - LastClosedChestTime < 1.5)
-        return;
+    if (!bAlreadyOpen && LastClosedChest.Get() == Chest && AccessToken <= LastClosedChestToken) return;
     if (!bAlreadyOpen)
     {
         CloseStorageLocal(false);

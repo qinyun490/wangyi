@@ -7,6 +7,8 @@
 #include "Inventory/ItemTypes.h"
 #include "Quests/CampCommerce.h"
 #include "Quests/CampNetworkTypes.h"
+#include "Engine/EngineTypes.h"
+#include "TimerManager.h"
 #include "RuinsQuests.generated.h"
 
 UENUM(BlueprintType, meta=(DisplayName="任务目标类型"))
@@ -84,6 +86,11 @@ class WANGYI_API URuinsQuests : public UGameInstanceSubsystem
  GENERATED_BODY()
 public:
  virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+ virtual void Deinitialize() override;
+ /** 进入遗迹前记录原营地地址；网络/切换失败时用它自动返回。 */
+ void SetRaidCampURL(const FString& URL);
+ void ClearRaidCampURL();
+ FString GetNetworkRecoveryStatus() const { return NetworkRecoveryStatus; }
  UPROPERTY() TObjectPtr<URuinsQuestList> List;
  UPROPERTY(BlueprintReadOnly,Category="任务", meta=(DisplayName="存档状态")) TObjectPtr<URuinsQuestSave> State;
  const FRuinsQuest* Active() const;
@@ -156,6 +163,17 @@ private:
  bool bRun=false;
  bool bSurveyed=false;
  bool bWritable=true;
+
+ void HandleNetworkFailure(UWorld* World, class UNetDriver* Driver, ENetworkFailure::Type FailureType,
+     const FString& ErrorString);
+ void HandleTravelFailure(UWorld* World, ETravelFailure::Type FailureType, const FString& ErrorString);
+ void ScheduleCampRecovery(const FString& Reason);
+ void AttemptCampRecovery();
+ FString RaidCampURL;
+ FString NetworkRecoveryStatus;
+ int32 RecoveryAttempts = 0;
+ bool bRecoveryTraveling = false;
+ FTimerHandle CampRecoveryTimer;
 };
 
 

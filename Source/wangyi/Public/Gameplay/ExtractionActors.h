@@ -46,8 +46,11 @@ public:
  void RemoveObserver(ARuinsMapCharacter* Player);
  bool IsObserver(const ARuinsMapCharacter* Player) const;
  void NotifyObservers();
+ int32 GetAccessGeneration() const { return AccessGeneration; }
 private:
  TSet<TWeakObjectPtr<ARuinsMapCharacter>> Observers;
+ /** 容器打开/关闭的访问代数；客户端用它拒绝关闭后迟到的旧打开消息。 */
+ int32 AccessGeneration = 0;
 public:
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="容器", meta=(DisplayName="金币奖励")) int32 GoldReward=20;
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="容器", meta=(DisplayName="联动组标识")) FName ChainGroup;

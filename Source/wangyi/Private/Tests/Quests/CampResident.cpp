@@ -97,6 +97,8 @@ FString ACampResident::MatchEndpoint()
 void ACampResident::BeginPlay()
 {
     Super::BeginPlay();
+    if (auto* Quests = GetGameInstance() ? GetGameInstance()->GetSubsystem<URuinsQuests>() : nullptr)
+        Quests->ClearRaidCampURL();
     if (Interaction && CampNetwork)
     {
         // 设施打开请求与营地业务命令共用一个序号空间，响应不会串号。
@@ -291,6 +293,8 @@ void ACampResident::ApplyMatchResponse(const FString& State)
             return;
         }
         MatchStatus = TEXT("正在进入遗迹…");
+        if (Quests && Quests->State)
+            Quests->SetRaidCampURL(ACampResident::LobbyTravelURL(Quests->State->RaidAccountCredential));
         if (auto* PC = Cast<APlayerController>(Controller)) PC->ClientTravel(Parts[1], TRAVEL_Absolute);
     }
     else if (State == TEXT("cancelled")) MatchStatus = TEXT("已取消匹配");

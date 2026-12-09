@@ -1,4 +1,7 @@
 #include "Quests/RuinsQuests.h"
+#include "Engine/Engine.h"
+#include "Engine/NetDriver.h"
+#include "GameFramework/PlayerController.h"
 #include "Quests/CampResident.h"
 #include "GameFramework/PlayerController.h"
 #include "Inventory/InventoryComponent.h"
@@ -79,6 +82,75 @@ void URuinsQuests::Initialize(FSubsystemCollectionBase& Collection)
  }
  if (!State) State=NewObject<URuinsQuestSave>(this);
  InitStorage();
+ if (GEngine)
+ {
+  GEngine->OnNetworkFailure().AddUObject(this, &URuinsQuests::HandleNetworkFailure);
+  GEngine->OnTravelFailure().AddUObject(this, &URuinsQuests::HandleTravelFailure);
+ }
+}
+
+void URuinsQuests::Deinitialize()
+{
+ if (GEngine)
+ {
+  GEngine->OnNetworkFailure().RemoveAll(this);
+  GEngine->OnTravelFailure().RemoveAll(this);
+ }
+ if (UWorld* World = GetWorld())
+  World->GetTimerManager().ClearTimer(CampRecoveryTimer);
+ Super::Deinitialize();
+}
+
+void URuinsQuests::SetRaidCampURL(const FString& URL)
+{
+ RaidCampURL = URL;
+ RecoveryAttempts = 0;
+ bRecoveryTraveling = false;
+ NetworkRecoveryStatus.Reset();
+}
+
+void URuinsQuests::ClearRaidCampURL()
+{
+ RaidCampURL.Reset();
+ RecoveryAttempts = 0;
+ bRecoveryTraveling = false;
+ NetworkRecoveryStatus.Reset();
+ if (UWorld* World = GetWorld()) World->GetTimerManager().ClearTimer(CampRecoveryTimer);
+}
+
+void URuinsQuests::HandleNetworkFailure(UWorld*, UNetDriver*, ENetworkFailure::Type, const FString&)
+{
+ ScheduleCampRecovery(TEXT("网络连接失败"));
+}
+
+void URuinsQuests::HandleTravelFailure(UWorld*, ETravelFailure::Type, const FString&)
+{
+ ScheduleCampRecovery(TEXT("地图切换失败"));
+}
+
+void URuinsQuests::ScheduleCampRecovery(const FString& Reason)
+{
+ if (RaidCampURL.IsEmpty() || bRecoveryTraveling) return;
+ UWorld* World = GetWorld();
+ auto* PC = GetGameInstance() ? GetGameInstance()->GetFirstLocalPlayerController() : nullptr;
+ if (!World || !PC) return;
+ if (RecoveryAttempts >= 3)
+ {
+  NetworkRecoveryStatus = TEXT("营地服务器不可达，请检查营地进程后重试");
+  return;
+ }
+ ++RecoveryAttempts;
+ bRecoveryTraveling = true;
+ NetworkRecoveryStatus = FString::Printf(TEXT("%s，正在返回营地（%d/3）"), *Reason, RecoveryAttempts);
+ World->GetTimerManager().SetTimer(CampRecoveryTimer, this, &URuinsQuests::AttemptCampRecovery, 1.f, false);
+}
+
+void URuinsQuests::AttemptCampRecovery()
+{
+ auto* PC = GetGameInstance() ? GetGameInstance()->GetFirstLocalPlayerController() : nullptr;
+ if (!PC || RaidCampURL.IsEmpty()) { bRecoveryTraveling = false; return; }
+ bRecoveryTraveling = false;
+ PC->ClientTravel(RaidCampURL, TRAVEL_Absolute);
 }
 bool URuinsQuests::Commit(URuinsQuestSave* Next)
 {

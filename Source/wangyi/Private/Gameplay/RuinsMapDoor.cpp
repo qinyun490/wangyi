@@ -20,6 +20,7 @@ void ARuinsMapDoor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLif
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(ARuinsMapDoor, bOpen);
     DOREPLIFETIME(ARuinsMapDoor, bLocked);
+    DOREPLIFETIME(ARuinsMapDoor, AuthoritativeFraction);
 }
 
 void ARuinsMapDoor::OnRep_DoorState()
@@ -69,6 +70,7 @@ void ARuinsMapDoor::InitializeLeaves()
     bInitialized = true;
     OpenFraction = bLocked ? 0.f : FMath::Clamp(InitialOpenFraction, 0.f, 1.f);
     bOpen = OpenFraction > .5f;
+    if (HasAuthority()) AuthoritativeFraction = OpenFraction;
     ApplyFraction(OpenFraction);
 }
 
@@ -107,11 +109,11 @@ void ARuinsMapDoor::Tick(float DeltaSeconds)
     if (!bInitialized) return;
     if (!HasAuthority())
     {
-        const float Target = bOpen ? 1.f : 0.f;
-        const float Next = FMath::FInterpConstantTo(OpenFraction, Target, DeltaSeconds, 1.f / FMath::Max(.1f, OpenSeconds));
-        if (!FMath::IsNearlyEqual(Next, OpenFraction))
+        // 跟随服务器权威比例；服务器因玩家阻挡停下时客户端也停下。
+        if (!FMath::IsNearlyEqual(OpenFraction, AuthoritativeFraction))
         {
-            OpenFraction = Next;
+            OpenFraction = FMath::FInterpConstantTo(OpenFraction, AuthoritativeFraction, DeltaSeconds,
+                1.f / FMath::Max(.1f, OpenSeconds));
             ApplyFraction(OpenFraction);
         }
         return;
@@ -129,6 +131,11 @@ void ARuinsMapDoor::Tick(float DeltaSeconds)
         if (IsBlockedByPawn(Candidate)) break;
         OpenFraction = Candidate;
         ApplyFraction(OpenFraction);
+    }
+    if (!FMath::IsNearlyEqual(AuthoritativeFraction, OpenFraction))
+    {
+        AuthoritativeFraction = OpenFraction;
+        ForceNetUpdate();
     }
 }
 

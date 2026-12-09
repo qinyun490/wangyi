@@ -115,12 +115,13 @@ void AExtractionChest::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 bool AExtractionChest::AddObserver(ARuinsMapCharacter* Player)
 {
  if(!HasAuthority()||!IsValid(Player)||!Player->CanPerformAuthorityAction()||!CanSearch(Player))return false;
+ if(!Observers.Contains(Player)) ++AccessGeneration;
  Observers.Add(Player);
  return true;
 }
 void AExtractionChest::RemoveObserver(ARuinsMapCharacter* Player)
 {
- if(Player)Observers.Remove(Player);
+ if(Player && Observers.Remove(Player) > 0) ++AccessGeneration;
 }
 bool AExtractionChest::IsObserver(const ARuinsMapCharacter* Player) const
 {
@@ -135,9 +136,9 @@ void AExtractionChest::NotifyObservers()
   auto* Player=Weak.Get();
   if(!Player)continue;
   if(Player->IsLocallyControlled())
-   Player->ApplyRaidContainerSnapshot(this,Loot->GetGridItems(),Loot->GridWidth,Loot->GridHeight,LootVersion);
+   Player->ApplyRaidContainerSnapshot(this,Loot->GetGridItems(),Loot->GridWidth,Loot->GridHeight,LootVersion,AccessGeneration);
   else
-   Player->ClientOpenRaidContainer(this,Loot->GetGridItems(),Loot->GridWidth,Loot->GridHeight,LootVersion);
+   Player->ClientOpenRaidContainer(this,Loot->GetGridItems(),Loot->GridWidth,Loot->GridHeight,LootVersion,AccessGeneration);
  }
 }
 void AExtractionChest::Tick(float DeltaSeconds)

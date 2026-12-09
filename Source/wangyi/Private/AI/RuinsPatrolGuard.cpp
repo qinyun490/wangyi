@@ -513,6 +513,7 @@ void ARuinsPatrolGuard::BeginStrike(ACombatCharacter* Player)
         {
             Beam->Aim(Player->GetActorLocation() - Origin, ImpactRange, LaserRadius,
                 CombatStyle == ERuinsCombatStyle::King ? FLinearColor(.53f,.09f,1.f) : FLinearColor(1.f,.46f,.055f));
+            Beam->ForceNetUpdate();
             RecoveryEnd = FMath::Max(RecoveryEnd, ImpactTimes.Last() + LaserDuration);
         }
     }

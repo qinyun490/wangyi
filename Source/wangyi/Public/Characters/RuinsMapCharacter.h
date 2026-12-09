@@ -293,10 +293,10 @@ public:
     void NotifyRaidInteraction(const FString& Text);
     /** 服务器批准的容器搜索：把“打开搜刮界面”和容器内容定向发给所属客户端。 */
     UFUNCTION(Client, Reliable) void ClientOpenRaidContainer(class AExtractionChest* Chest,
-        const TArray<FInventoryItem>& Items, int32 GridWidth, int32 GridHeight, int32 Version);
+        const TArray<FInventoryItem>& Items, int32 GridWidth, int32 GridHeight, int32 Version, int32 AccessToken);
     /** 本地/监听服直接应用容器快照；远程客户端由 ClientOpenRaidContainer 调用。 */
     void ApplyRaidContainerSnapshot(class AExtractionChest* Chest,
-        const TArray<FInventoryItem>& Items, int32 GridWidth, int32 GridHeight, int32 Version);
+        const TArray<FInventoryItem>& Items, int32 GridWidth, int32 GridHeight, int32 Version, int32 AccessToken);
 
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="地图|交互", meta=(DisplayName="交互组件"))
     TObjectPtr<UInteractionComponent> Interaction;
@@ -419,7 +419,8 @@ private:
     UPROPERTY(ReplicatedUsing=OnRep_VisibleWeapon) FName VisibleWeapon;
     /** 防止迟到的容器刷新重新打开刚关闭的 UI。 */
     TWeakObjectPtr<class AExtractionChest> LastClosedChest;
-    double LastClosedChestTime = -1.0;
+    int32 LastClosedChestToken = 0;
+    int32 CurrentChestAccessToken = 0;
     UPROPERTY(Replicated) uint8 NetworkRaidOutcome = 0;
     UPROPERTY(Replicated) float NetworkRaidSeconds = 0.f;
     UPROPERTY(Replicated) float NetworkExtraction = 0.f;

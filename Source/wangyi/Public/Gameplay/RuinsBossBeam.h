@@ -12,10 +12,14 @@ class WANGYI_API ARuinsBossBeam : public AActor
     GENERATED_BODY()
 public:
     ARuinsBossBeam();
+    virtual void Tick(float DeltaSeconds) override;
     void Aim(FVector Direction, float Range, float Radius, FLinearColor Tint);
     void Pulse(float Duration);
     void UpdateBeam(ACombatCharacter* Target, float Damage, float DeltaSeconds);
+    UFUNCTION(NetMulticast, Reliable) void MulticastAim(FVector Direction, float Range, float Radius, FLinearColor Tint);
+    UFUNCTION(NetMulticast, Reliable) void MulticastPulse(float Duration);
 private:
+    void ApplyAim(FVector Direction, float Range, float Radius, FLinearColor Tint);
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Core;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Halo;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> SourceFlare;

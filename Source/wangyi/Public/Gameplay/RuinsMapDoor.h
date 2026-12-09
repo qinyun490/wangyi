@@ -33,6 +33,7 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="门|门锁", meta=(DisplayName="钥匙标识")) FName KeyId;
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="门|交互", meta=(DisplayName="交互半径", ClampMin="100")) float InteractionRadius = 350.f;
     UPROPERTY(BlueprintReadOnly, Category="门", meta=(DisplayName="当前开启比例")) float OpenFraction = 0.f;
+    UPROPERTY(Replicated, BlueprintReadOnly, Category="门", meta=(DisplayName="权威开启比例")) float AuthoritativeFraction = 0.f;
     UPROPERTY(ReplicatedUsing=OnRep_DoorState, BlueprintReadOnly, Category="门", meta=(DisplayName="已开启")) bool bOpen = false;
     UFUNCTION() void OnRep_DoorState();
 

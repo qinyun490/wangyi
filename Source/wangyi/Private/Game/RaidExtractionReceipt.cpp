@@ -17,9 +17,9 @@ namespace
                 Item.SlotIndex, Item.StackCount);
         };
         TArray<FString> Keys;
-        for (const FInventoryItem& Item : Receipt.ExtractedItems) Keys.Add(ItemKey(Item));
-        for (const FInventoryItem& Item : Receipt.FinalPack) Keys.Add(ItemKey(Item));
-        for (const FInventoryItem& Item : Receipt.FinalSafe) Keys.Add(ItemKey(Item));
+        for (const FInventoryItem& Item : Receipt.ExtractedItems) Keys.Add(TEXT("E|") + ItemKey(Item));
+        for (const FInventoryItem& Item : Receipt.FinalPack) Keys.Add(TEXT("P|") + ItemKey(Item));
+        for (const FInventoryItem& Item : Receipt.FinalSafe) Keys.Add(TEXT("S|") + ItemKey(Item));
         Keys.Sort();
         FString Canonical = FString::Printf(TEXT("%s|%s|%d|%d|%s|%d|%s"),
             *Receipt.RaidId.ToString(EGuidFormats::Digits), *Receipt.AccountId.ToString(EGuidFormats::Digits),

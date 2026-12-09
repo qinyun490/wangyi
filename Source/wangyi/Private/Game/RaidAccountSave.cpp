@@ -44,9 +44,16 @@ bool URaidAccountSave::ApplyResult(const FGuid& Credential, const URaidExtractio
 {
     if (Receipt.AccountId != AccountId || !AccountId.IsValid() || !Receipt.RaidId.IsValid() ||
         Receipt.Seat < 0 || Receipt.Seat >= 3) return false;
-
     const FString Key = FString::Printf(TEXT("%s:%d"), *Receipt.RaidId.ToString(EGuidFormats::Digits), Receipt.Seat);
     if (AppliedResults.Contains(Key)) return true;
+    // 历史结算不得覆盖当前对局的携带状态；配装锁必须与结算的 Raid/Seat/Ticket 完全对应。
+    if (LockedRaid.IsValid())
+    {
+        if (LockedRaid != Receipt.RaidId) return false;
+        if (LockedSeat != INDEX_NONE && LockedSeat != Receipt.Seat) return false;
+        if (!LockedTicket.IsEmpty() && LockedTicket != Receipt.ClaimTicket) return false;
+    }
+    if (Receipt.bHasFinalSnapshot && LockedRaid != Receipt.RaidId) return false;
 
     auto* Next = DuplicateObject(this, GetTransientPackage());
     if (Receipt.bHasFinalSnapshot)
