@@ -7,6 +7,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Inventory/InventoryComponent.h"
 #include "Gameplay/RaidLoot.h"
+#include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Engine/StaticMesh.h"
 
@@ -104,6 +105,7 @@ void ARuinsMagicFlash::Tick(float Dt)
 }
 ARuinsCoreAltar::ARuinsCoreAltar()
 {
+    bReplicates = true;
     static ConstructorHelpers::FObjectFinder<UStaticMesh> SunStone(TEXT("/Game/地图/交互设施/祭坛/SM_日轮供奉台"));
     static ConstructorHelpers::FObjectFinder<UStaticMesh> VaultStone(TEXT("/Game/地图/交互设施/祭坛/SM_地牢供奉台"));
     static ConstructorHelpers::FObjectFinder<UStaticMesh> SunCore(TEXT("/Game/物品/怪物掉落/模型/SM_日轮圣卫核心"));
@@ -145,10 +147,21 @@ ARuinsCoreAltar::ARuinsCoreAltar()
     Glow->SetAttenuationRadius(480);
     Glow->SetCastShadows(false);
 }
+void ARuinsCoreAltar::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(ARuinsCoreAltar, bDungeon);
+    DOREPLIFETIME(ARuinsCoreAltar, bLit);
+}
+
+void ARuinsCoreAltar::OnRep_Configure()
+{
+    Configure(bDungeon, bLit);
+}
+
 void ARuinsCoreAltar::Configure(bool Dungeon,bool Lit)
 {
-    bDungeon=Dungeon;
-    bLit=Lit;
+    bDungeon=Dungeon;    bLit=Lit;
     const auto Tint=RitualColor(Dungeon);
     const int32 Region=Dungeon?1:0;
     if(OfferingStone->GetStaticMesh()!=PedestalMeshes[Region]){

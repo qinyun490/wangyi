@@ -49,7 +49,9 @@ class WANGYI_API ARuinsCoreAltar : public AActor, public IInteractable
     GENERATED_BODY()
 public:
     ARuinsCoreAltar();
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
     void Configure(bool Dungeon, bool Lit);
+    UFUNCTION() void OnRep_Configure();
     bool IsDungeon() const { return bDungeon; }
     FString Prompt() const;
     void Offer(class ARuinsMapCharacter* Player);
@@ -72,6 +74,6 @@ private:
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> InlayFinish;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Crystal;
     UPROPERTY() TObjectPtr<UPointLightComponent> Glow;
-    bool bDungeon = false;
-    bool bLit = false;
+    UPROPERTY(ReplicatedUsing=OnRep_Configure) bool bDungeon = false;
+    UPROPERTY(ReplicatedUsing=OnRep_Configure) bool bLit = false;
 };
