@@ -2,6 +2,8 @@
 // 挂载场景：作为 AMJEnemy_Basic/Ranged/Support/Scout/Heavy 的父类
 
 #include "Characters/MJEnemyBase.h"
+#include "AI/RuinsSquadDiag.h"
+#include "GameFramework/PlayerController.h"
 
 #include "AI/AIDataAsset.h"
 #include "Animation/AnimSequence.h"
@@ -117,6 +119,21 @@ void AMJEnemyBase::BeginPlay()
 
 void AMJEnemyBase::Tick(float DeltaTime)
 {
+	// AI 移动 LOD：远处队伍不移动（实测 378ms→35ms，详见 logs/dev/2026-12-09-卡顿定位与AI移动LOD.md）
+	if (GRuinsAILODDistance > 0.f)
+	{
+		if (UCharacterMovementComponent* Move = GetCharacterMovement())
+		{
+			APawn* PlayerPawn = nullptr;
+			if (UWorld* World = GetWorld())
+			{
+				if (APlayerController* PC = World->GetFirstPlayerController()) { PlayerPawn = PC->GetPawn(); }
+			}
+			const bool bFar = PlayerPawn && FVector::Dist2D(GetActorLocation(), PlayerPawn->GetActorLocation()) > GRuinsAILODDistance;
+			if (bFar && Move->MovementMode != MOVE_None) { Move->DisableMovement(); }
+			else if (!bFar && Move->MovementMode == MOVE_None) { Move->SetMovementMode(MOVE_Walking); }
+		}
+	}
 	Super::Tick(DeltaTime);
 
 	// 发现玩家的那一帧做一次性行为（远程型首发即射、侦察型射信号箭）
@@ -181,6 +198,8 @@ void AMJEnemyBase::ApplyEnemyData()
 
 void AMJEnemyBase::StartWalkAnimation()
 {
+	if (GRuinsNoAnim > 0) { return; }   // 分诊：不播动画
+
 	if (WalkAnimation && GetMesh())
 	{
 		GetMesh()->PlayAnimation(WalkAnimation, true);
@@ -375,4 +394,5 @@ void AMJEnemyBase::SetupBodyPart(UStaticMeshComponent* Part, const TCHAR* MeshPa
 	Part->ComponentTags.Add(Tag);
 	Part->SetRelativeLocation(RelativeLocation);
 	Part->SetRelativeScale3D(RelativeScale);
-}
+
+	if (GRuinsNoPartCollision > 0) { Part->SetCollisionEnabled(ECollisionEnabled::NoCollision); }}

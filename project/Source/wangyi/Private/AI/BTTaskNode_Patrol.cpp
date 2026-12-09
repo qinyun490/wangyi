@@ -11,6 +11,7 @@
 #include "NavigationSystem.h"
 #include "Navigation/PathFollowingComponent.h"
 #include "GameFramework/Pawn.h"
+#include "Systems/RuinsPerfStats.h"
 
 namespace
 {
@@ -23,6 +24,9 @@ namespace
 		// 领队一死，跟随者必须先把这个记忆丢掉：否则它会拿"领队的最后位置"当参照，
 		// 判断"我已经在目标附近了"，于是永远不往自己的路点下指令 —— 表现就是站在原地不动。
 		bool bFollowingLeader = false;
+		// 上一次重下移动指令的时间（2026-12-08 治"掉帧"）：跟随者原来只要领队漂出半个间距就重下，
+		// 领队以 2m/s 走时约 **0.45 秒一次**，42 只跟随者 → 每秒几十次 MoveTo（每次都打回路径跟随）。
+		double LastIssueTime = 0.0;
 	};
 
 	/**
@@ -36,36 +40,77 @@ namespace
 	 *
 	 * bAllowPartialPath 保持 true：目标仍不可达时也走到能走的最远处，总比原地站着强。
 	 */
-	EPathFollowingRequestResult::Type MoveToNavPoint(AAIController* Controller, const FVector& Location, float AcceptanceRadius)
+	EPathFollowingRequestResult::Type MoveToNavPoint(AAIController* Controller, const FVector& Location, float AcceptanceRadius,
+		bool bAllowPathfinding = true)
 	{
 		if (!Controller)
 		{
 			return EPathFollowingRequestResult::Failed;
 		}
-		const EPathFollowingRequestResult::Type Result = Controller->MoveToLocation(Location, AcceptanceRadius,
-			/*bStopOnOverlap*/ true, /*bUsePathfinding*/ true,
-			/*bProjectDestinationToNavigation*/ true, /*bCanStrafe*/ true,
-			/*FilterClass*/ nullptr, /*bAllowPartialPath*/ true);
-		if (Result != EPathFollowingRequestResult::Failed)
+
+		// 寻路失败缓存（2026-12-08 修"掉帧 3 FPS"）：
+		// 这张图的导航是用 25~31 万三角面的碰撞体烤出来的，而且网格不连通 —— 绝大多数寻路都会**白做一次昂贵的同步查询**。
+		// 真机基线：43 只怪 + 跟随者每 0.45 秒重下一次指令 → 路径请求 31~111 次/秒 → **均值 300~450 ms/帧**。
+		// 这里记住"这个 AI 刚失败过"，在 RetrySeconds 内直接走直线，不再白花那次寻路。
+		static TMap<TWeakObjectPtr<AAIController>, double> GPatrolPathfindFailedAt;
+		constexpr double RetrySeconds = 10.0;
+		UWorld* World = Controller->GetWorld();
+		const double Now = World ? World->GetTimeSeconds() : 0.0;
+
+		bool bTryPathfinding = bAllowPathfinding;
+		if (bTryPathfinding)
 		{
-			return Result;
+			if (const double* FailedAt = GPatrolPathfindFailedAt.Find(Controller))
+			{
+				if (Now - *FailedAt < RetrySeconds)
+				{
+					bTryPathfinding = false;   // 刚失败过，别再问一次
+				}
+			}
 		}
 
-		// 寻路失败 → 退化成"直线走过去"（bUsePathfinding=false）。
-		// 2026-12-02 真机实测：这张图里导航数据是好的（RecastNavMesh-Default，本 Pawn 也拿得到），
+		if (bTryPathfinding)
+		{
+			// 路径请求计数（仪表）：只有**真的去问导航**才计一次，直线兜底不查导航、不算路径请求。
+			++GRuinsPerf.PathRequests;
+			const EPathFollowingRequestResult::Type Result = Controller->MoveToLocation(Location, AcceptanceRadius,
+				/*bStopOnOverlap*/ true, /*bUsePathfinding*/ true,
+				/*bProjectDestinationToNavigation*/ true, /*bCanStrafe*/ false,
+				/*FilterClass*/ nullptr, /*bAllowPartialPath*/ true);
+			if (Result != EPathFollowingRequestResult::Failed)
+			{
+				GPatrolPathfindFailedAt.Remove(Controller);   // 成功过就清掉失败记忆
+				return Result;
+			}
+			++GRuinsPerf.PathFindFailures;
+			GPatrolPathfindFailedAt.Add(Controller, Now);
+			// 失败记忆表兜底：掉线/重开会让旧条目越积越多，超过 256 条时清掉已失效的
+			if (GPatrolPathfindFailedAt.Num() > 256)
+			{
+				for (auto It = GPatrolPathfindFailedAt.CreateIterator(); It; ++It)
+				{
+					if (!It.Key().IsValid())
+					{
+						It.RemoveCurrent();
+					}
+				}
+			}
+			static bool bWarnedOnce = false;
+			if (!bWarnedOnce)
+			{
+				bWarnedOnce = true;
+				UE_LOG(LogTemp, Warning, TEXT("[AI] 巡逻寻路失败（这张图的导航网格多半不连通），已退化为直线移动；只提示一次"));
+			}
+		}
+
+		// 直线兜底（bUsePathfinding=false）：**不查导航**，代价几乎为零。
+		// 2026-12-02 真机实测：导航数据是好的（RecastNavMesh-Default，本 Pawn 也拿得到），
 		// 但两点之间找不到连通路径（FindPathToLocationSynchronously 返回 0 个点），
 		// 于是所有巡逻 MoveTo 全部 Failed —— 表现就是整队站着不动。
-		// 导航网格不连通是地图层面的问题（不归这段代码管），但"站着不动"可以在这里兜住：
 		// 能走多远走多远，撞墙有碰撞挡着，总比原地发呆强。
-		static bool bWarnedOnce = false;
-		if (!bWarnedOnce)
-		{
-			bWarnedOnce = true;
-			UE_LOG(LogTemp, Warning, TEXT("[AI] 巡逻寻路失败（这张图的导航网格多半不连通），已退化为直线移动；只提示一次"));
-		}
 		return Controller->MoveToLocation(Location, AcceptanceRadius,
 			/*bStopOnOverlap*/ true, /*bUsePathfinding*/ false,
-			/*bProjectDestinationToNavigation*/ false, /*bCanStrafe*/ true,
+			/*bProjectDestinationToNavigation*/ false, /*bCanStrafe*/ false,
 			/*FilterClass*/ nullptr, /*bAllowPartialPath*/ true);
 	}
 }
@@ -76,39 +121,6 @@ UBTTaskNode_Patrol::UBTTaskNode_Patrol()
 	bNotifyTick = true;
 }
 
-// ==== 跟随方向选择（2026-12-07 治"巡逻队原地转圈"）====
-bool UBTTaskNode_Patrol::ComputeFollowDirection(const FVector& LeaderVelocity, const FVector& LeaderLocation,
-	const FVector& LeaderNextPatrolPoint, bool bHasNextPatrolPoint, FVector& OutDirection)
-{
-	// ① 领队速度方向：人在走的时候最稳 —— 速度方向不随"转身"变化
-	if (LeaderVelocity.Size2D() >= FollowMinLeaderSpeed)
-	{
-		OutDirection = LeaderVelocity.GetSafeNormal2D();
-		if (!OutDirection.IsNearlyZero())
-		{
-			return true;
-		}
-	}
-
-	// ② 路线方向：下一个路点是固定的，领队原地转身也不会让目标点绕着它画圆
-	if (bHasNextPatrolPoint)
-	{
-		OutDirection = (LeaderNextPatrolPoint - LeaderLocation).GetSafeNormal2D();
-		if (!OutDirection.IsNearlyZero())
-		{
-			return true;
-		}
-	}
-
-	// ③ 站着不动又没有下一路点 → 没有稳定方向可用，调用方应当原地待命
-	OutDirection = FVector::ZeroVector;
-	return false;
-}
-
-FVector UBTTaskNode_Patrol::ComputeFollowTarget(const FVector& LeaderLocation, const FVector& Direction, int32 Slot)
-{
-	return LeaderLocation - Direction * (FollowSpacing * FMath::Max(0, Slot));
-}
 
 uint16 UBTTaskNode_Patrol::GetInstanceMemorySize() const
 {
@@ -252,10 +264,21 @@ void UBTTaskNode_Patrol::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* Node
 		const bool bAlreadyInPlace = Memory && Memory->bHasTarget && Memory->bFollowingLeader
 			&& FVector::DistSquared2D(OwnLocation, TargetLocation) <= FMath::Square(AcceptanceRadius * 1.5f);
 
-		// 只有"没下发过"或"领队已经漂出半个间距"才重新下指令——
-		// 否则每帧重下 MoveTo 会把寻路一直打回起点（这是模式 1 里踩过的同一个坑）。
+		// 只有"没下发过"、或（离位够远/目标漂移够多 **且** 距上一次下发超过最小间隔）才重下指令：
+		// 否则每帧重下 MoveTo 会把寻路一直打回起点（模式 1 踩过的坑）。
+		// 2026-12-08 加的"最小间隔 1 秒"很关键：领队以 2m/s 前进时，按漂移判据约 0.45 秒就会重下一次，
+		// 42 只跟随者叠起来就是每秒几十次 MoveTo —— 这是 3 FPS 的直接来源之一。
+		UWorld* World = AIPawn->GetWorld();
+		const double NowSeconds = World ? World->GetTimeSeconds() : 0.0;
+		constexpr double MinIssueInterval = 1.0;
+		constexpr float RepathDistance = 300.f;   // 离自己的队位超过 3 米才值得重下
+		const float DistanceToSlot = FVector::Dist2D(OwnLocation, TargetLocation);
+		const bool bTooFarFromSlot = DistanceToSlot > RepathDistance;
+		const bool bDrifted = Memory && Memory->bHasTarget
+			&& FVector::DistSquared(TargetLocation, Memory->CurrentTarget) > FMath::Square(FollowSpacing * 0.5f);
+		const bool bIntervalOk = !Memory || (NowSeconds - Memory->LastIssueTime) >= MinIssueInterval;
 		const bool bNeedNewTarget = !bAlreadyInPlace && (!Memory || !Memory->bHasTarget || !Memory->bFollowingLeader ||
-			FVector::DistSquared(TargetLocation, Memory->CurrentTarget) > FMath::Square(FollowSpacing * 0.5f));
+			((bTooFarFromSlot || bDrifted) && bIntervalOk));
 		if (bNeedNewTarget)
 		{
 			if (Memory)
@@ -263,8 +286,11 @@ void UBTTaskNode_Patrol::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* Node
 				Memory->CurrentTarget = TargetLocation;
 				Memory->bHasTarget = true;
 				Memory->bFollowingLeader = true;
+				Memory->LastIssueTime = NowSeconds;
 			}
-			MoveToNavPoint(AIController, TargetLocation, AcceptanceRadius);
+			// **跟随者不查导航**：它跟的是已经在地面路径上的领队，直线过去就够；
+			// 在这张"导航不连通 + 高面数"的图上，每查一次都是几十毫秒起步。
+			MoveToNavPoint(AIController, TargetLocation, AcceptanceRadius, /*bAllowPathfinding*/ false);
 		}
 
 		// 跟随诊断（只在 Ruins.SquadDiag 打开时打）：自己 / 目标 / 方向来源，用来确认"不再绕圈"

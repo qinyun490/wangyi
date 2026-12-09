@@ -6,6 +6,7 @@
 #include "AI/EnemyCharacter.h"
 #include "Navigation/PathFollowingComponent.h"    
 #include "GameFramework/Pawn.h"
+#include "Systems/RuinsPerfStats.h"
 
 UBTTaskNode_MoveToLast::UBTTaskNode_MoveToLast()
 {
@@ -23,6 +24,7 @@ EBTNodeResult::Type UBTTaskNode_MoveToLast::ExecuteTask(UBehaviorTreeComponent& 
 	AEnemyCharacter* Character = Cast<AEnemyCharacter>(AIPawn);
 	if (!Character) return EBTNodeResult::Failed;
 	
+	++GRuinsPerf.PathRequests;
 	EPathFollowingRequestResult::Type MoveResult = AIController->MoveToLocation(Character->LastLocation, 100);
 	
 	if (MoveResult == EPathFollowingRequestResult::AlreadyAtGoal)
@@ -33,6 +35,7 @@ EBTNodeResult::Type UBTTaskNode_MoveToLast::ExecuteTask(UBehaviorTreeComponent& 
 
 	if (MoveResult == EPathFollowingRequestResult::Failed)
 	{
+		++GRuinsPerf.PathFindFailures;
 		Character->bHasLastLocation = false;
 		return EBTNodeResult::Failed;
 	}

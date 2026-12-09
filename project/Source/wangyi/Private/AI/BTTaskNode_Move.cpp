@@ -7,6 +7,7 @@
 #include "BehaviorTree/BlackboardComponent.h"
 #include "GameFramework/Pawn.h"
 #include "Navigation/PathFollowingComponent.h"   // EPathFollowingRequestResult
+#include "Systems/RuinsPerfStats.h"
 
 // 最近一次"寻路追击"失败的世界时间。
 // 这张图的导航网格不连通，寻路的成功率是 0；而本节点 ExecuteTask 每次都返回 Succeeded，
@@ -45,17 +46,19 @@ EBTNodeResult::Type UBTTaskNode_Move::ExecuteTask(UBehaviorTreeComponent& OwnerC
 	const bool bTryPathfinding = SinceFailure > 2.0 || SinceFailure < 0.0;   // 负值＝计时重置过（重开一局），照常重试
 	if (bTryPathfinding)
 	{
+		++GRuinsPerf.PathRequests;
 		const EPathFollowingRequestResult::Type MoveResult = AIController->MoveToActor(Enemy, StopDistance);
 		if (MoveResult != EPathFollowingRequestResult::Failed)
 		{
 			return EBTNodeResult::Succeeded;
 		}
+		++GRuinsPerf.PathFindFailures;
 		GLastChasePathfindFailureTime = Now;
 	}
 
 	AIController->MoveToActor(Enemy, StopDistance,
 		/*bStopOnOverlap*/ true, /*bUsePathfinding*/ false,
-		/*bCanStrafe*/ true, /*FilterClass*/ nullptr, /*bAllowPartialPath*/ true);
+		/*bCanStrafe*/ false, /*FilterClass*/ nullptr, /*bAllowPartialPath*/ true);
 	
 	return EBTNodeResult::Succeeded;
 }

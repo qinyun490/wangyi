@@ -5,6 +5,9 @@
 
 #include "BehaviorTree/BehaviorTree.h"
 #include "UObject/ConstructorHelpers.h"
+#include "AI/RuinsSquadDiag.h"
+#include "Systems/RuinsPerfStats.h"
+#include "Navigation/PathFollowingComponent.h"
 
 AEnemyAIController::AEnemyAIController()
 {
@@ -38,5 +41,23 @@ void AEnemyAIController::OnPossess(APawn* InPawn)
 		return;
 	}
 
+		if (GRuinsNoPathFollow > 0)
+	{
+		if (UPathFollowingComponent* PF = GetPathFollowingComponent())
+		{
+			PF->Deactivate();   // 分诊：停掉路径跟随（BT 照跑、移动组件照 tick）
+		}
+	}
+if (GRuinsNoBT > 0)
+	{
+		return;   // 卡顿分诊：不跑行为树
+	}
 	RunBehaviorTree(BehaviorTree);
+}
+void AEnemyAIController::Tick(float DeltaSeconds)
+{
+	// 控制器 tick 计时（2026-12-08 诊断）：行为树 + 路径跟随都在这里，用来和"世界 tick"对账。
+	const double Start = FPlatformTime::Seconds();
+	Super::Tick(DeltaSeconds);
+	GRuinsPerf.ControllerTickSeconds += FPlatformTime::Seconds() - Start;
 }
