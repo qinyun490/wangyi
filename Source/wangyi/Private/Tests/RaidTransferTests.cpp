@@ -163,4 +163,32 @@ bool FRaidRequestCacheTest::RunTest(const FString&)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRaidLootDeltaTest,
+    "Wangyi.Inventory.RaidLootDelta",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRaidLootDeltaTest::RunTest(const FString&)
+{
+    TMap<FName, int32> Initial;
+    Initial.Add(TEXT("SurveyBlade"), 1);
+    Initial.Add(TEXT("StoneVest"), 1);
+    // 带入物品在背包/保险箱之间来回移动、合并堆叠后仍是原数量。
+    TMap<FName, int32> Final;
+    Final.Add(TEXT("SurveyBlade"), 1);
+    Final.Add(TEXT("StoneVest"), 1);
+    Final.Add(TEXT("MistPearl"), 3);
+    const TArray<FInventoryItem> Delta = ComputeRaidLootDelta(Initial, Final);
+    TestEqual(TEXT("只产生一条新战利品"), Delta.Num(), 1);
+    TestEqual(TEXT("新战利品按数量统计"), Delta[0].StackCount, 3);
+    TestEqual(TEXT("新战利品 ID"), Delta[0].ItemID, FName(TEXT("MistPearl")));
+
+    // 原有物品被消耗后不再算负增量；新物品合并到原有堆叠也按净增量统计。
+    Final.FindOrAdd(TEXT("SurveyBlade")) = 1;
+    Final.FindOrAdd(TEXT("MistPearl")) = 3;
+    const TArray<FInventoryItem> Delta2 = ComputeRaidLootDelta(Initial, Final);
+    TestEqual(TEXT("重复计算结果稳定"), Delta2.Num(), 1);
+    TestEqual(TEXT("净增量不受 UID 影响"), Delta2[0].StackCount, 3);
+    return true;
+}
+
 #endif

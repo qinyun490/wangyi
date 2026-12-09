@@ -891,6 +891,7 @@ FRaidItemTransferResult ARuinsMapCharacter::BuildTransferResult(const FRaidItemT
 {
     FRaidItemTransferResult Result;
     Result.RequestId = Request.RequestId;
+    Result.SessionId = Request.SessionId;
     Result.bSuccess = bSuccess;
     Result.Reason = Reason;
     Result.From = Request.From;
@@ -1071,6 +1072,7 @@ void ARuinsMapCharacter::ServerTransferItem_Implementation(FRaidItemTransferRequ
 
 void ARuinsMapCharacter::ClientRaidTransferResult_Implementation(FRaidItemTransferResult Result)
 {
+    if (Result.SessionId != RaidRequestSessionId) return;
     if (Result.RequestId > 0)
     {
         if (Result.RequestId <= LastAppliedTransferRequestId) return;
@@ -1128,6 +1130,7 @@ void ARuinsMapCharacter::ServerDropRaidItem_Implementation(FRaidDropRequest Requ
     {
         FRaidDropResult Result;
         Result.RequestId = Request.RequestId;
+        Result.SessionId = Request.SessionId;
         Result.bSuccess = false;
         Result.Reason = Reason;
         Result.SelfItems = InventoryComponent->Contents();
@@ -1139,6 +1142,7 @@ void ARuinsMapCharacter::ServerDropRaidItem_Implementation(FRaidDropRequest Requ
     {
         FRaidDropResult Result;
         Result.RequestId = Request.RequestId;
+        Result.SessionId = Request.SessionId;
         Result.bSuccess = false;
         Result.Reason = TEXT("请求会话已失效，请重新操作");
         Result.SelfItems = InventoryComponent->Contents();
@@ -1156,6 +1160,7 @@ void ARuinsMapCharacter::ServerDropRaidItem_Implementation(FRaidDropRequest Requ
     {
         FRaidDropResult Result;
         Result.RequestId = Request.RequestId;
+        Result.SessionId = Request.SessionId;
         Result.bSuccess = false;
         Result.Reason = TEXT("请求已过期，请刷新背包");
         Result.SelfItems = InventoryComponent->Contents();
@@ -1180,6 +1185,7 @@ void ARuinsMapCharacter::ServerDropRaidItem_Implementation(FRaidDropRequest Requ
     }
     FRaidDropResult Result;
     Result.RequestId = Request.RequestId;
+    Result.SessionId = Request.SessionId;
     Result.bSuccess = true;
     Result.SelfItems = InventoryComponent->Contents();
     Result.SelfVersion = RaidInventoryVersion;
@@ -1188,6 +1194,7 @@ void ARuinsMapCharacter::ServerDropRaidItem_Implementation(FRaidDropRequest Requ
 
 void ARuinsMapCharacter::ClientRaidDropResult_Implementation(FRaidDropResult Result)
 {
+    if (Result.SessionId != RaidRequestSessionId) return;
     if (Result.RequestId > 0)
     {
         if (Result.RequestId <= LastAppliedDropRequestId) return;
@@ -1566,7 +1573,13 @@ void ARuinsMapCharacter::CloseStorageLocal(bool bNotifyServer)
             if (auto* Chest=SearchedChest.Get()) ServerCloseRaidContainer(Chest);
             ServerSetRaidInventoryOpen(false);
         }
-    }    if (StoragePanel)
+    }
+    if (SearchedChest.IsValid())
+    {
+        LastClosedChest = SearchedChest;
+        LastClosedChestTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
+    }
+    if (StoragePanel)
     {
         if(auto* View=GetWorld()->GetGameViewport())View->RemoveViewportWidgetContent(StoragePanel.ToSharedRef());
         if(MinimapPanel)MinimapPanel->SetVisibility(EVisibility::HitTestInvisible);
@@ -1646,8 +1659,12 @@ void ARuinsMapCharacter::ApplyRaidContainerSnapshot(AExtractionChest* Chest,
     const TArray<FInventoryItem>& Items, int32 GridWidth, int32 GridHeight, int32 Version)
 {
     if (!IsValid(Chest)) return;
+    if (Version < Chest->SnapshotVersion) return;
     // 已经打开同一个容器时只刷新内容，避免每次拾取都关闭再打开界面。
     const bool bAlreadyOpen = StoragePanel.IsValid() && SearchedChest.Get() == Chest;
+    if (!bAlreadyOpen && LastClosedChest.Get() == Chest && GetWorld()
+        && GetWorld()->GetTimeSeconds() - LastClosedChestTime < 1.5)
+        return;
     if (!bAlreadyOpen)
     {
         CloseStorageLocal(false);

@@ -4,6 +4,33 @@
 #include "Kismet/GameplayStatics.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/SecureHash.h"
+
+namespace
+{
+    FString ReceiptDigest(const URaidExtractionReceipt& Receipt)
+    {
+        auto ItemKey = [](const FInventoryItem& Item)
+        {
+            return FString::Printf(TEXT("%d|%s|%d|%d|%d|%d|%d|%d"), Item.UID, *Item.ItemID.ToString(),
+                int32(Item.Container), Item.GridX, Item.GridY, Item.bRotated ? 1 : 0,
+                Item.SlotIndex, Item.StackCount);
+        };
+        TArray<FString> Keys;
+        for (const FInventoryItem& Item : Receipt.ExtractedItems) Keys.Add(ItemKey(Item));
+        for (const FInventoryItem& Item : Receipt.FinalPack) Keys.Add(ItemKey(Item));
+        for (const FInventoryItem& Item : Receipt.FinalSafe) Keys.Add(ItemKey(Item));
+        Keys.Sort();
+        FString Canonical = FString::Printf(TEXT("%s|%s|%d|%d|%s|%d|%s"),
+            *Receipt.RaidId.ToString(EGuidFormats::Digits), *Receipt.AccountId.ToString(EGuidFormats::Digits),
+            Receipt.Seat, int32(Receipt.Outcome), *Receipt.ClaimTicket, Receipt.bHasFinalSnapshot ? 1 : 0,
+            *FString::Join(Keys, TEXT(";")));
+        FTCHARToUTF8 Bytes(*Canonical);
+        uint8 Hash[FSHA1::DigestSize];
+        FSHA1::HashBuffer(Bytes.Get(), Bytes.Length(), Hash);
+        return BytesToHex(Hash, FSHA1::DigestSize);
+    }
+}
 
 const URaidExtractionReceipt* URaidExtractionReceipt::Load(const FGuid& Raid, int32 Seat)
 {
@@ -29,7 +56,9 @@ bool URaidExtractionReceipt::SaveOnce()
         TArray<uint8> ExistingBytes;
         if (!FFileHelper::LoadFileToArray(ExistingBytes, *Path)) return false;
         const auto* Existing = Cast<URaidExtractionReceipt>(UGameplayStatics::LoadGameFromMemory(ExistingBytes));
-        return Existing && Existing->RaidId == RaidId && Existing->Seat == Seat && Existing->AccountId == AccountId && Existing->Outcome == Outcome && Existing->ClaimTicket == ClaimTicket;
+        return Existing && Existing->RaidId == RaidId && Existing->Seat == Seat &&
+            Existing->AccountId == AccountId && Existing->Outcome == Outcome &&
+            Existing->ClaimTicket == ClaimTicket && ReceiptDigest(*Existing) == ReceiptDigest(*this);
     }
 
     const FString Temp = Path + TEXT(".pending");

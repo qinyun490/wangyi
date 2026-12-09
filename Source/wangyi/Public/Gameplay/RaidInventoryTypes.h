@@ -55,6 +55,7 @@ struct FRaidItemTransferResult
     GENERATED_BODY()
 
     UPROPERTY() int32 RequestId = 0;
+    UPROPERTY() int32 SessionId = 0;
     UPROPERTY() bool bSuccess = false;
     UPROPERTY() FString Reason;
     UPROPERTY() FRaidContainerRef From;
@@ -89,11 +90,32 @@ struct FRaidDropResult
     GENERATED_BODY()
 
     UPROPERTY() int32 RequestId = 0;
+    UPROPERTY() int32 SessionId = 0;
     UPROPERTY() bool bSuccess = false;
     UPROPERTY() FString Reason;
     UPROPERTY() TArray<FInventoryItem> SelfItems;
     UPROPERTY() int32 SelfVersion = 0;
 };
+
+/** 按物品 ID 的数量净增量计算战利品；不依赖会被 Transfer 重分配的 UID。 */
+inline TArray<FInventoryItem> ComputeRaidLootDelta(const TMap<FName, int32>& Initial,
+    const TMap<FName, int32>& Final)
+{
+    TArray<FInventoryItem> Delta;
+    for (const auto& Pair : Final)
+    {
+        const int32 Before = Initial.FindRef(Pair.Key);
+        const int32 Gained = Pair.Value - Before;
+        if (Gained <= 0) continue;
+        FInventoryItem Item;
+        Item.ItemID = Pair.Key;
+        Item.StackCount = Gained;
+        Item.UID = 0;
+        Item.SlotIndex = INDEX_NONE;
+        Delta.Add(Item);
+    }
+    return Delta;
+}
 
 /** 单个复制属性同时携带版本和物品数组，避免版本属性先到导致旧数组配新版本。 */
 USTRUCT()

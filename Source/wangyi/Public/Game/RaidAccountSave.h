@@ -48,6 +48,9 @@ public:
     UPROPERTY() TArray<FInventoryItem> LockedPack;
     UPROPERTY() TArray<FInventoryItem> LockedSafe;
     UPROPERTY() bool bHasLockedSafe = false;
+    /** 已开局但子服崩溃且无结算凭据：保留锁定，等待人工/后续凭据，不自动复制或清空资产。 */
+    UPROPERTY() bool bRecoveryPending = false;
+    UPROPERTY() FString RecoveryIssue;
 
     bool LockPack(const FGuid& Credential, UGameInstance* Instance, const FGuid& Raid, int32 Seat,
         const FString& Ticket, FRaidCampSnapshot& Snapshot);

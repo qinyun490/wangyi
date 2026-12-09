@@ -77,8 +77,8 @@ private:
     bool bAdmittedGroup = false;
     int32 NextRequestSessionId = 1;
     int32 MatchRequestSessionId = 0;
-    /** 入场时各席位原有物品 UID，用于区分新战利品，避免任务材料重复统计。 */
-    TArray<TSet<int32>> InitialPackUIDs;
+    /** 入场时各席位原有物品数量（背包+保险箱），按 ItemID 统计净增量。 */
+    TArray<TMap<FName, int32>> InitialItemQuantities;
 
 private:
     TArray<FName> SpawnCenters;

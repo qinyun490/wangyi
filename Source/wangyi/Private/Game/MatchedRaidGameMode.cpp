@@ -450,8 +450,7 @@ void AMatchedRaidGameMode::Tick(float DeltaSeconds)
                 return;
             }
         }
-        if (FPaths::FileExists(ReadyFile + TEXT(".retired")) ||
-            !FFileHelper::SaveStringToFile(TEXT("STARTED"), *(ReadyFile + TEXT(".started"))))
+        if (FPaths::FileExists(ReadyFile + TEXT(".retired")))
         {
             FPlatformMisc::RequestExit(false);
             return;
@@ -487,14 +486,29 @@ void AMatchedRaidGameMode::Tick(float DeltaSeconds)
             }
             Pawn->BeginRaidRequestSession(MatchRequestSessionId);
             Pawn->InitializeRaidSafe(Loadouts[Participant.Seat].Safe, Definitions);
-            if (InitialPackUIDs.Num() < Players.Num()) InitialPackUIDs.SetNum(Players.Num());
-            InitialPackUIDs[Participant.Seat].Reset();
+            if (!Pawn->GetRaidSafe())
+            {
+                bInitialized = false;
+                break;
+            }
+            if (InitialItemQuantities.Num() < Players.Num()) InitialItemQuantities.SetNum(Players.Num());
+            InitialItemQuantities[Participant.Seat].Reset();
             for (const FInventoryItem& Item : Loadouts[Participant.Seat].Pack)
-                InitialPackUIDs[Participant.Seat].Add(Item.UID);
+                InitialItemQuantities[Participant.Seat].FindOrAdd(Item.ItemID) += Item.StackCount;
+            for (const FInventoryItem& Item : Loadouts[Participant.Seat].Safe)
+                InitialItemQuantities[Participant.Seat].FindOrAdd(Item.ItemID) += Item.StackCount;
         }
         if (!bInitialized)
         {
             UE_LOG(LogTemp, Error, TEXT("遗迹出生装备初始化失败"));
+            FPlatformMisc::RequestExit(false);
+            return;
+        }
+        // 三个 Pawn、配装、保险箱全部初始化成功后才提交正式开局标记；
+        // 标记失败不得进入 Playing，开局前失败仍可走 RefundPack。
+        if (!FFileHelper::SaveStringToFile(TEXT("STARTED"), *(ReadyFile + TEXT(".started"))))
+        {
+            UE_LOG(LogTemp, Error, TEXT("遗迹开局标记保存失败，退出并保留配装锁"));
             FPlatformMisc::RequestExit(false);
             return;
         }
@@ -627,12 +641,14 @@ void AMatchedRaidGameMode::FinishParticipant(FParticipant& Participant, EExtract
                 Participant.Receipt->bHasFinalSnapshot = true;
                 if (Outcome == EExtractionResult::Extracted)
                 {
-                    const TSet<int32>* Initial = InitialPackUIDs.IsValidIndex(Participant.Seat)
-                        ? &InitialPackUIDs[Participant.Seat] : nullptr;
-                    for (const auto& Item : FinalPack)
-                        // 只把真正新获得的战利品计入任务材料；带入物品不再重复统计。
-                        if (!Initial || !Initial->Contains(Item.UID))
-                            Participant.Receipt->ExtractedItems.Add(Item);
+                    TMap<FName, int32> FinalQuantities;
+                    for (const FInventoryItem& Item : FinalPack)
+                        FinalQuantities.FindOrAdd(Item.ItemID) += Item.StackCount;
+                    for (const FInventoryItem& Item : Participant.Receipt->FinalSafe)
+                        FinalQuantities.FindOrAdd(Item.ItemID) += Item.StackCount;
+                    const TMap<FName, int32> Initial = InitialItemQuantities.IsValidIndex(Participant.Seat)
+                        ? InitialItemQuantities[Participant.Seat] : TMap<FName, int32>();
+                    Participant.Receipt->ExtractedItems = ComputeRaidLootDelta(Initial, FinalQuantities);
                 }
                 Pawn->SetNetworkRaidStatus(Remaining, 1.f, bExitOpen, uint8(EExtractionResult::Settling));
                 Pawn->GetCharacterMovement()->StopMovementImmediately();

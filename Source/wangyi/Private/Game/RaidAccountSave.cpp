@@ -95,6 +95,8 @@ bool URaidAccountSave::ApplyResult(const FGuid& Credential, const URaidExtractio
     AppliedResults = MoveTemp(Next->AppliedResults);
     CampData = MoveTemp(Next->CampData);
     CampRevision = Next->CampRevision;
+    bRecoveryPending = false;
+    RecoveryIssue.Reset();
     if (!Next->LockedRaid.IsValid()) ClearPackLock();
     return true;
 }
@@ -108,6 +110,8 @@ void URaidAccountSave::ClearPackLock()
     LockedPack.Reset();
     LockedSafe.Reset();
     bHasLockedSafe = false;
+    bRecoveryPending = false;
+    RecoveryIssue.Reset();
 }
 
 bool URaidAccountSave::RecoverPack(const FGuid& Credential, bool bRoomManaged, bool bRoomExited)
@@ -154,14 +158,24 @@ bool URaidAccountSave::RecoverPack(const FGuid& Credential, bool bRoomManaged, b
     Receipt->Seat = LockedSeat;
     Receipt->ClaimTicket = LockedTicket;
     const bool bStarted = FPaths::FileExists(Ready + TEXT(".started"));
-    Receipt->Outcome = uint8(bStarted ? EExtractionResult::TimedOut : EExtractionResult::Waiting);
     if (bStarted)
     {
-        // 子服崩溃后最新保险箱可能未落盘；只能用开局锁定的安全快照恢复，
-        // 无法恢复已丢失的增量。普通携带按异常退出规则不返还。
-        Receipt->bHasFinalSnapshot = bHasLockedSafe;
-        Receipt->FinalSafe = LockedSafe;
+        // 已开局且没有结算凭据：保险箱可能已被移出/被他人拾取并撤离，
+        // 恢复 LockedSafe 会产生复制。这里保留锁定并标记待人工处理，不自动改资产。
+        if (!bRecoveryPending)
+        {
+            auto* Next = DuplicateObject(this, GetTransientPackage());
+            Next->bRecoveryPending = true;
+            Next->RecoveryIssue = TEXT("开局后子服异常退出且无结算凭据；资产状态不确定，保留锁定等待人工恢复");
+            if (!Next->Save(Credential, true)) return false;
+            bRecoveryPending = true;
+            RecoveryIssue = Next->RecoveryIssue;
+        }
+        UE_LOG(LogTemp, Warning, TEXT("Raid 结算阻塞：%s（Raid=%s Seat=%d）"),
+            *RecoveryIssue, *LockedRaid.ToString(EGuidFormats::Digits), LockedSeat);
+        return true;
     }
+    Receipt->Outcome = uint8(EExtractionResult::Waiting);
     return Receipt->SaveOnce() && ApplyResult(Credential, *Receipt);
 }
 
@@ -182,6 +196,8 @@ bool URaidAccountSave::LockPack(const FGuid& Credential, UGameInstance* Instance
     Next->LockedPack = Snapshot.Pack;
     Next->LockedSafe = Snapshot.Safe;
     Next->bHasLockedSafe = true;
+    Next->bRecoveryPending = false;
+    Next->RecoveryIssue.Reset();
     ++Next->CampRevision;
     Profile->PackItems.Reset();
     Profile->SafeItems.Reset();
@@ -471,10 +487,11 @@ bool FRaidPackRecoveryTest::RunTest(const FString&)
     Account = URaidAccountSave::Load(Started.Credential);
     if (!TestNotNull(TEXT("Reload started profile"), Account)) return false;
     TestTrue(TEXT("Publish durable start"), FFileHelper::SaveStringToFile(TEXT("STARTED"), *(Started.Ready + TEXT(".started"))));
-    TestTrue(TEXT("Started crash finalizes"), Account->RecoverPack(Started.Credential, false));
-    TestFalse(TEXT("Crashed match releases the account"), Account->LockedRaid.IsValid());
+    TestTrue(TEXT("Started crash is held for recovery"), Account->RecoverPack(Started.Credential, false));
+    TestTrue(TEXT("Started crash retains lock"), Account->LockedRaid.IsValid());
+    TestTrue(TEXT("Started crash records pending issue"), Account->bRecoveryPending && !Account->RecoveryIssue.IsEmpty());
     const auto* Failed = URaidExtractionReceipt::Load(Started.Raid, 1);
-    TestTrue(TEXT("Started crash does not refund equipment"), Failed && Failed->Outcome == uint8(EExtractionResult::TimedOut));
+    TestNull(TEXT("Started crash does not fabricate a settlement"), Failed);
 
     if (!TestTrue(TEXT("Prepared extracted case"), SaveFixture())) return false;
     const FRecoveryCase Extracted = Cases.Last();

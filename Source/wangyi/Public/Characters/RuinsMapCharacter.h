@@ -417,6 +417,9 @@ public:
 private:
     UPROPERTY() TArray<FInventoryItem> RaidItems;
     UPROPERTY(ReplicatedUsing=OnRep_VisibleWeapon) FName VisibleWeapon;
+    /** 防止迟到的容器刷新重新打开刚关闭的 UI。 */
+    TWeakObjectPtr<class AExtractionChest> LastClosedChest;
+    double LastClosedChestTime = -1.0;
     UPROPERTY(Replicated) uint8 NetworkRaidOutcome = 0;
     UPROPERTY(Replicated) float NetworkRaidSeconds = 0.f;
     UPROPERTY(Replicated) float NetworkExtraction = 0.f;
