@@ -13,6 +13,8 @@
 #include "GameFramework/PlayerStart.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
+#include "GameFramework/GameStateBase.h"
+#include "Net/UnrealNetwork.h"
 
 namespace RuinsGrid
 {
@@ -185,7 +187,9 @@ void ARuinsPatrolGuard::PossessedBy(AController* NewController)
 void ARuinsPatrolGuard::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
-    if (Health>0 && EncounterState!=ERuinsGuardState::Attacking) GetMesh()->SetPlayRate(FMath::Clamp(GetVelocity().Size2D()/145.f,0.f,1.5f));
+    // 客户端不跑 AI 的移动动画速率逻辑，攻击/死亡动画完全由复制状态驱动。
+    if (HasAuthority() && Health>0 && !bReplicatedAttacking)
+        GetMesh()->SetPlayRate(FMath::Clamp(GetVelocity().Size2D()/145.f,0.f,1.5f));
 }
 
 void ARuinsPatrolGuard::ConfigureEncounter(bool bInAmbush, bool bInElite)
@@ -223,6 +227,8 @@ bool ARuinsPatrolGuard::CanSeeTarget(const ACombatCharacter* Target, float Radiu
 void ARuinsPatrolGuard::SetEncounterState(ERuinsGuardState NewState)
 {
     if (EncounterState == NewState) return;
+    if (HasAuthority() && EncounterState == ERuinsGuardState::Attacking && NewState != ERuinsGuardState::Attacking)
+        StopReplicatedAttack();
     if(EncounterState==ERuinsGuardState::Attacking){ CastLight->SetIntensity(0); ClearBeam(); }
     if(EncounterState==ERuinsGuardState::Attacking && Health>0 && WalkAnimation)
         GetMesh()->PlayAnimation(WalkAnimation,true);
@@ -347,8 +353,76 @@ void ARuinsPatrolGuard::EndStrike()
     NextStrikeTime = GetWorld()->GetTimeSeconds() + FMath::Max(.1f, AttackInterval);
     ImpactTimes.Reset();
     CastLight->SetIntensity(0);
+    StopReplicatedAttack();
     if (EncounterState == ERuinsGuardState::Attacking && Health > 0)
         SetEncounterState(ERuinsGuardState::Chasing);
+}
+
+void ARuinsPatrolGuard::StartReplicatedAttack()
+{
+    if (!HasAuthority()) return;
+    const AGameStateBase* State = GetWorld()->GetGameState();
+    ReplicatedAttackNumber = AttackNumber;
+    bReplicatedAttacking = true;
+    bReplicatedSpecial = bSpecial;
+    bReplicatedCasting = bCasting;
+    ReplicatedAttackStart = State ? State->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+    ReplicatedAttackRate = 1.f;
+    ForceNetUpdate();
+}
+
+void ARuinsPatrolGuard::StopReplicatedAttack()
+{
+    if (!HasAuthority()) return;
+    bReplicatedAttacking = false;
+    bReplicatedCasting = false;
+    ReplicatedAttackStart = -1.0;
+    ReplicatedAttackRate = 1.f;
+    ForceNetUpdate();
+}
+
+void ARuinsPatrolGuard::OnRep_AttackPlayback()
+{
+    if (Health <= 0.f || !GetMesh()) return;
+    if (!bReplicatedAttacking)
+    {
+        if (CastLight) CastLight->SetIntensity(0);
+        if (WalkAnimation) GetMesh()->PlayAnimation(WalkAnimation, true);
+        return;
+    }
+    UAnimSequence* Anim = bReplicatedSpecial ? SpecialAnimation.Get() : AttackAnimation.Get();
+    if (!Anim)
+    {
+        if (WalkAnimation) GetMesh()->PlayAnimation(WalkAnimation, true);
+        return;
+    }
+    GetMesh()->PlayAnimation(Anim, false);
+    GetMesh()->SetPlayRate(1.f);
+    const AGameStateBase* State = GetWorld()->GetGameState();
+    const double Now = State ? State->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+    const float Elapsed = ReplicatedAttackStart > 0.0 ? FMath::Max(0.f, float(Now - ReplicatedAttackStart)) : 0.f;
+    GetMesh()->SetPosition(FMath::Clamp(Elapsed * FMath::Max(.01f, Anim->RateScale), 0.f, Anim->GetPlayLength()), false);
+    if (CastLight)
+    {
+        if (bReplicatedCasting)
+        {
+            CastLight->SetLightColor(CombatStyle==ERuinsCombatStyle::Caster?FLinearColor(.05,.65,1):
+                CombatStyle==ERuinsCombatStyle::King?FLinearColor(.65,.12,1):FLinearColor(1,.6,.05));
+            CastLight->SetIntensity(4500);
+        }
+        else CastLight->SetIntensity(0);
+    }
+}
+
+void ARuinsPatrolGuard::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(ARuinsPatrolGuard, ReplicatedAttackNumber);
+    DOREPLIFETIME(ARuinsPatrolGuard, bReplicatedAttacking);
+    DOREPLIFETIME(ARuinsPatrolGuard, bReplicatedSpecial);
+    DOREPLIFETIME(ARuinsPatrolGuard, bReplicatedCasting);
+    DOREPLIFETIME(ARuinsPatrolGuard, ReplicatedAttackStart);
+    DOREPLIFETIME(ARuinsPatrolGuard, ReplicatedAttackRate);
 }
 
 void ARuinsPatrolGuard::BeginStrike(ACombatCharacter* Player)
@@ -359,6 +433,7 @@ void ARuinsPatrolGuard::BeginStrike(ACombatCharacter* Player)
     bCasting=CombatStyle==ERuinsCombatStyle::Caster || (Hybrid && bSpecial);
     ImpactRange=bCasting?CastRange:MeleeRange;
     SetEncounterState(ERuinsGuardState::Attacking);
+    StartReplicatedAttack();
     const FVector Aim=(Player->GetActorLocation()-GetActorLocation()).GetSafeNormal2D();
     if(!Aim.IsNearlyZero())
     {
@@ -459,6 +534,7 @@ float ARuinsPatrolGuard::TakeDamage(float DamageAmount, const FDamageEvent& Dama
 
 void ARuinsPatrolGuard::Died()
 {
+    StopReplicatedAttack();
     ClearBeam();
     CastLight->SetIntensity(0);
     if (HasAuthority() && !SpawnSlot.IsEmpty())

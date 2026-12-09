@@ -226,8 +226,10 @@ bool AMatchedRaidGameMode::IsSeatReadyToSpawn(APlayerController* Controller, int
     }
 
     const FName Tag(*FString::Printf(TEXT("RaidSpawn%d"), Seat + 1));
+    TArray<FString> FoundTags;
     for (TActorIterator<APlayerStart> Start(GetWorld()); Start; ++Start)
     {
+        FoundTags.Add(Start->PlayerStartTag.ToString());
         if (Start->PlayerStartTag != Tag) continue;
         const UClass* PawnClass = GetDefaultPawnClassForController(Controller);
         const ACharacter* CharacterClass = PawnClass ? Cast<ACharacter>(PawnClass->GetDefaultObject()) : nullptr;
@@ -247,6 +249,8 @@ bool AMatchedRaidGameMode::IsSeatReadyToSpawn(APlayerController* Controller, int
         OutStage = TEXT("Ready");
         return true;
     }
+    UE_LOG(LogTemp, Error, TEXT("RaidSpawn 席位=%d 缺少 %s；已找到 PlayerStart: %s"),
+        Seat + 1, *Tag.ToString(), *FString::Join(FoundTags, TEXT(", ")));
     OutStage = TEXT("MissingPlayerStart");
     return false;
 }
@@ -309,6 +313,7 @@ void AMatchedRaidGameMode::SpawnReadySeats()
         APlayerStart* Start = nullptr;
     };
     TArray<FReadySeat> Ready;
+    bool bAllReady = true;
 
     for (auto It = PendingSpawns.CreateIterator(); It; ++It)
     {
@@ -333,14 +338,15 @@ void AMatchedRaidGameMode::SpawnReadySeats()
         FName Stage;
         if (!IsSeatReadyToSpawn(Controller, *Seat, Start, Stage))
         {
+            // 不走“首个失败即返回”：继续检查并记录其他席位，确保预加载请求和诊断信息完整。
             ReportSpawnStage(Controller, *Seat, Stage);
-            // 任一座位未就绪就全员等待，避免已经生成的玩家抢先行动。
-            return;
+            bAllReady = false;
+            continue;
         }
         Ready.Add({Controller, *Seat, Start});
     }
 
-    if (Ready.Num() == 0) return;
+    if (!bAllReady || Ready.Num() == 0) return;
     for (const FReadySeat& Entry : Ready)
     {
         RestartPlayerAtPlayerStart(Entry.Controller, Entry.Start);

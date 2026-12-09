@@ -58,6 +58,7 @@ public:
     virtual void Tick(float DeltaSeconds) override;
     virtual void BeginPlay() override;
     virtual void Died() override;
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
     virtual float TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent,
         AController* EventInstigator, AActor* DamageCauser) override;
     ARuinsPatrolPoint* GetPatrolTarget() const;
@@ -91,6 +92,14 @@ public:
     UPROPERTY(BlueprintReadOnly, Category="遭遇", meta=(DisplayName="脱困次数")) int32 RecoveryCount = 0;
     UPROPERTY(BlueprintReadOnly, Category="遭遇", meta=(DisplayName="已唤醒")) bool bAwakened = false;
     UPROPERTY(BlueprintReadOnly, Category="遭遇", meta=(DisplayName="刷新位置标识")) FString SpawnSlot;
+    /** 权威攻击表现状态；客户端用 RepNotify 播放，不参与伤害。 */
+    UPROPERTY(ReplicatedUsing=OnRep_AttackPlayback) int32 ReplicatedAttackNumber = 0;
+    UPROPERTY(ReplicatedUsing=OnRep_AttackPlayback) bool bReplicatedAttacking = false;
+    UPROPERTY(ReplicatedUsing=OnRep_AttackPlayback) bool bReplicatedSpecial = false;
+    UPROPERTY(ReplicatedUsing=OnRep_AttackPlayback) bool bReplicatedCasting = false;
+    UPROPERTY(ReplicatedUsing=OnRep_AttackPlayback) double ReplicatedAttackStart = -1.0;
+    UPROPERTY(ReplicatedUsing=OnRep_AttackPlayback) float ReplicatedAttackRate = 1.f;
+    UFUNCTION() void OnRep_AttackPlayback();
     UFUNCTION(BlueprintImplementableEvent, Category="遭遇", meta=(DisplayName="攻击开始时")) void OnAttackStarted();
     UFUNCTION(BlueprintImplementableEvent, Category="遭遇", meta=(DisplayName="唤醒时")) void OnAwakened();
 
@@ -120,6 +129,8 @@ private:
     UPROPERTY() TObjectPtr<class ARuinsBossBeam> Beam;
     UPROPERTY() TObjectPtr<class UPointLightComponent> CastLight;
     void ClearBeam();
+    void StartReplicatedAttack();
+    void StopReplicatedAttack();
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
     TArray<float> ImpactTimes;
     void BeginStrike(ACombatCharacter* Player);

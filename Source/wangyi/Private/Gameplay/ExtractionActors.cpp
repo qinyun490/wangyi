@@ -307,6 +307,7 @@ FVector AExtractionGold::GetInteractionLocation_Implementation()
 AExtractionFogZone::AExtractionFogZone()
 {
  PrimaryActorTick.bCanEverTick=true;
+ bReplicates=true;
  // 视觉体积盒：默认用引擎自带半透明无光照材质，颜色由 Color 参数的 A 通道控制透明度
  static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMesh(TEXT("/Engine/BasicShapes/Cube.Cube"));
  static ConstructorHelpers::FObjectFinder<UMaterialInterface> FogMat(TEXT("/Engine/EngineDebugMaterials/M_SimpleUnlitTranslucent.M_SimpleUnlitTranslucent"));
@@ -362,20 +363,45 @@ void AExtractionFogZone::UpdateFogVisual()
   FogMID->SetVectorParameterValue(TEXT("Color"), C);
  }
 }
+void AExtractionFogZone::OnRep_FogState()
+{
+ EnsureFogMID();
+ OnFogChanged();
+ UpdateFogVisual();
+}
+void AExtractionFogZone::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+ Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+ DOREPLIFETIME(AExtractionFogZone, bActive);
+ DOREPLIFETIME(AExtractionFogZone, bWarning);
+ DOREPLIFETIME(AExtractionFogZone, FogElapsed);
+}
 void AExtractionFogZone::Tick(float DeltaSeconds)
 {
  Super::Tick(DeltaSeconds);
  ASurvivalGameMode* Mode=GetWorld()->GetAuthGameMode<ASurvivalGameMode>();
  if (!HasAuthority() || !Mode || !Mode->IsRunning()) return;
+ FogElapsed=Mode->Elapsed;
  const bool Active=Mode->Elapsed>=ActivateAt;
  const bool Warning=!Active && Mode->Elapsed>=ActivateAt-FMath::Max(0.f,WarningSeconds);
- if (Active!=bActive || Warning!=bWarning) { bActive=Active; bWarning=Warning; OnFogChanged(); UpdateFogVisual(); }
- ACombatCharacter* Player=Mode->GetRunPlayer();
- // Keep extraction areas safe even if a fog volume overlaps them.
- bool bSafe=false;
- for (TActorIterator<AExtractionZone> It(GetWorld()); It; ++It)
-  if (!It->IsA<AExtractionFogZone>() && It->ContainsPlayer(Player)) { bSafe=true; break; }
- if (bActive && !bSafe && ContainsPlayer(Player)) UGameplayStatics::ApplyDamage(Player,FMath::Max(0.f,DamagePerSecond)*DeltaSeconds,nullptr,this,nullptr);
+ if (Active!=bActive || Warning!=bWarning)
+ {
+  bActive=Active; bWarning=Warning;
+  OnFogChanged();
+  UpdateFogVisual();
+  ForceNetUpdate();
+ }
+ // 每个有效参与者独立判断毒雾与安全区；死亡/已撤离/已结算角色由 IsActiveRaidPlayer 排除。
+ for (TActorIterator<ARuinsMapCharacter> It(GetWorld()); It; ++It)
+ {
+  ARuinsMapCharacter* Player=*It;
+  if (!Mode->IsActiveRaidPlayer(Player)) continue;
+  bool bSafe=false;
+  for (TActorIterator<AExtractionZone> Zone(GetWorld()); Zone; ++Zone)
+   if (!Zone->IsA<AExtractionFogZone>() && Zone->ContainsPlayer(Player)) { bSafe=true; break; }
+  if (bActive && !bSafe && ContainsPlayer(Player))
+   UGameplayStatics::ApplyDamage(Player,FMath::Max(0.f,DamagePerSecond)*DeltaSeconds,nullptr,this,nullptr);
+ }
  if (bActive && !bTreasureSpawned && TreasureClass && Mode->Elapsed>=TreasureAt)
  {
   if(auto* Treasure=GetWorld()->SpawnActor<AExtractionChest>(TreasureClass,GetActorTransform())){

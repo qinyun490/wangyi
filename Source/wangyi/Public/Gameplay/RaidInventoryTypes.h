@@ -88,3 +88,13 @@ struct FRaidDropResult
     UPROPERTY() TArray<FInventoryItem> SelfItems;
     UPROPERTY() int32 SelfVersion = 0;
 };
+
+/** 单个复制属性同时携带版本和物品数组，避免版本属性先到导致旧数组配新版本。 */
+USTRUCT()
+struct FRaidInventorySnapshot
+{
+    GENERATED_BODY()
+
+    UPROPERTY() int32 Version = 0;
+    UPROPERTY() TArray<FInventoryItem> Items;
+};

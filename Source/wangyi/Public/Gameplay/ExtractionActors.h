@@ -92,13 +92,16 @@ class WANGYI_API AExtractionFogZone : public AExtractionZone
 public:
  AExtractionFogZone();
  virtual void Tick(float DeltaSeconds) override;
+ virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="毒雾", meta=(DisplayName="启动时间")) float ActivateAt=180.f;
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="毒雾", meta=(DisplayName="预警时长（秒）")) float WarningSeconds=15.f;
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="毒雾", meta=(DisplayName="每秒伤害")) float DamagePerSecond=3.f;
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="毒雾", meta=(DisplayName="宝物类")) TSubclassOf<AExtractionChest> TreasureClass;
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="毒雾", meta=(DisplayName="宝物出现时间")) float TreasureAt=240.f;
- UPROPERTY(BlueprintReadOnly, Category="毒雾", meta=(DisplayName="已激活")) bool bActive=false;
- UPROPERTY(BlueprintReadOnly, Category="毒雾", meta=(DisplayName="正在预警")) bool bWarning=false;
+ UPROPERTY(ReplicatedUsing=OnRep_FogState, BlueprintReadOnly, Category="毒雾", meta=(DisplayName="已激活")) bool bActive=false;
+ UPROPERTY(ReplicatedUsing=OnRep_FogState, BlueprintReadOnly, Category="毒雾", meta=(DisplayName="正在预警")) bool bWarning=false;
+ /** 服务端对局时间；客户端用它显示真实倒计时，不用本地时间伪造。 */
+ UPROPERTY(Replicated, BlueprintReadOnly, Category="毒雾", meta=(DisplayName="对局已进行时间")) float FogElapsed=0.f;
  // 视觉：自动跟随区域范围尺寸的半透明体积盒（无碰撞、不投影、不影响导航）
  UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="毒雾|视觉", meta=(DisplayName="雾体积")) UStaticMeshComponent* FogVolume;
  UPROPERTY(BlueprintReadOnly, Category="毒雾|视觉", meta=(DisplayName="雾材质实例")) UMaterialInstanceDynamic* FogMID;
@@ -112,6 +115,7 @@ protected:
  virtual void OnConstruction(const FTransform& Transform) override;
 private:
  void EnsureFogMID();
+ UFUNCTION() void OnRep_FogState();
  bool bTreasureSpawned=false;
 };
 

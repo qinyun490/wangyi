@@ -332,6 +332,7 @@ private:
         const FString& Reason, UInventoryComponent* FromInventory, UInventoryComponent* ToInventory,
         int32 FromVersion, int32 ToVersion, AExtractionChest* Chest, ARaidGroundLoot* Ground) const;
     void SendTransferResult(const FRaidItemTransferResult& Result);
+    void SendDropResult(const FRaidDropResult& Result);
     void CloseStorageLocal(bool bNotifyServer);
     void MouseYaw(float Value);
     void MousePitch(float Value);
@@ -381,20 +382,24 @@ private:
     UFUNCTION(Client, Reliable) void ClientRaidInteractionNotice(const FString& NoticeText);
     UFUNCTION(NetMulticast, Unreliable) void MulticastAttackMotion(bool bBow);
     UFUNCTION(Client, Unreliable) void ClientHitFeedback(float Damage);
-    UFUNCTION() void OnRep_RaidItems();
     UFUNCTION() void OnRep_VisibleWeapon();
     UFUNCTION(BlueprintPure, Category="背包", meta=(DisplayName="服务端背包版本")) int32 GetRaidInventoryVersion() const { return RaidInventoryVersion; }
-    UPROPERTY(ReplicatedUsing=OnRep_RaidInventoryVersion) int32 RaidInventoryVersion = 0;
-    UFUNCTION() void OnRep_RaidInventoryVersion();
+    UPROPERTY() int32 RaidInventoryVersion = 0;
+    UPROPERTY(ReplicatedUsing=OnRep_RaidSnapshot) FRaidInventorySnapshot RaidSnapshot;
+    UFUNCTION() void OnRep_RaidSnapshot();
     bool bServerRaidInventoryOpen = false;
     int32 NextTransferRequestId = 1;
     int32 NextDropRequestId = 1;
     int32 ClientRaidInventoryVersion = 0;
     int32 LastTransferRequestId = 0;
-    UPROPERTY() FRaidItemTransferResult LastTransferResult;
+    UPROPERTY() TMap<int32, FRaidItemTransferResult> RecentTransferResults;
+    TArray<int32> TransferResultOrder;
     int32 LastDropRequestId = 0;
-    UPROPERTY() FRaidDropResult LastDropResult;
-    UPROPERTY(ReplicatedUsing=OnRep_RaidItems) TArray<FInventoryItem> RaidItems;
+    UPROPERTY() TMap<int32, FRaidDropResult> RecentDropResults;
+    TArray<int32> DropResultOrder;
+    int32 LastAppliedTransferRequestId = 0;
+    int32 LastAppliedDropRequestId = 0;
+    UPROPERTY() TArray<FInventoryItem> RaidItems;
     UPROPERTY(ReplicatedUsing=OnRep_VisibleWeapon) FName VisibleWeapon;
     UPROPERTY(Replicated) uint8 NetworkRaidOutcome = 0;
     UPROPERTY(Replicated) float NetworkRaidSeconds = 0.f;
