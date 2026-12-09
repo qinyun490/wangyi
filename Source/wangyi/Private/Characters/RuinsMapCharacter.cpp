@@ -1281,6 +1281,7 @@ void ARuinsMapCharacter::RefreshRaidSafeSnapshot()
 
 void ARuinsMapCharacter::OnRep_RaidSafeSnapshot()
 {
+    if (RaidSafeSnapshot.Version < RaidSafeVersion) return;
     auto* Quests = GetGameInstance() ? GetGameInstance()->GetSubsystem<URuinsQuests>() : nullptr;
     if (!Quests) return;
     if (!Quests->Safe) Quests->InitStorage();
@@ -1290,6 +1291,7 @@ void ARuinsMapCharacter::OnRep_RaidSafeSnapshot()
     if (!Quests->Safe->ItemTable)
         Quests->Safe->ItemTable = GetDefault<URaidLootSettings>()->ItemDefinitions.LoadSynchronous();
     Quests->Safe->LoadContents(RaidSafeSnapshot.Items);
+    RaidSafeVersion = RaidSafeSnapshot.Version;
 }
 
 void ARuinsMapCharacter::OnRep_VisibleWeapon()

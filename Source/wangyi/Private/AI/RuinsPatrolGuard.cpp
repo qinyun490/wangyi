@@ -61,6 +61,8 @@ void ARuinsPatrolGuard::BeginPlay()
     Super::BeginPlay();
     if (MonsterMesh) GetMesh()->SetSkeletalMesh(MonsterMesh);
     if (WalkAnimation) GetMesh()->PlayAnimation(WalkAnimation, true);
+    // 客户端初始静止时不能先循环行走；移动速度复制到达后再启动。
+    if (!HasAuthority()) GetMesh()->SetPlayRate(0.f);
     ConfigureEncounter(bAmbush, bElite);
     if (auto* AI = Cast<AAIController>(GetController()); AI && PatrolTree)
         AI->RunBehaviorTree(PatrolTree);
