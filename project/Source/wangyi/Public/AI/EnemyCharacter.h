@@ -117,6 +117,44 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AI")
 	void SetSightRadius(float NewRadius);
 
+	// ==== 朝向与台阶（2026-12-10，实现见 EnemyFacing.cpp）====
+	// 口径：移动时面朝速度方向（视野锥也跟着走），战斗中改面朝目标。
+	// 此前两个旋转开关都是 false，所以真实移动从不改 Rotation —— 真机表现就是"侧着身子沿墙滑行"。
+	UPROPERTY(EditAnywhere, Category = "AI|Facing", meta = (DisplayName = "转向速率（度/秒）", ClampMin = "90", ClampMax = "1080"))
+	float TurnRateYaw = 480.f;
+
+	// 战斗中转身插值速度：太小会慢半拍、太大等于瞬转（瞬转会让"绕圈"重新出现）
+	UPROPERTY(EditAnywhere, Category = "AI|Facing", meta = (DisplayName = "战斗转向插值速度", ClampMin = "0.1"))
+	float CombatFacingInterpSpeed = 8.f;
+
+	// 台阶容错：默认 45cm 过不了常见的 40cm 踏步，真机就卡在楼梯前（需求方 2026-12-10 指定 65cm）
+	UPROPERTY(EditAnywhere, Category = "AI|Movement", meta = (DisplayName = "最大台阶高度（厘米）", ClampMin = "0"))
+	float StepHeightCm = 65.f;
+
+	/** 构造函数里调用：把"移动朝向 / 转向速率 / 台阶容错"一次性配到 CharacterMovement 上 */
+	void ApplyMovementFacingDefaults();
+
+	/** 每帧调用：战斗中面朝目标（临时关掉 bOrientRotationToMovement），脱战恢复"面朝速度方向" */
+	void UpdateCombatFacing(float DeltaTime);
+
+	/** 朝某个 Yaw 平滑转一步（带死区；朝向到位后不再写世界变换，避免每帧弄脏 nav octree） */
+	void ApplyYawTowards(float TargetYaw, float Step);
+
+	/** 转身累计器：FacingUpdateInterval 秒才真正转一次（10Hz 节流，见 EnemyFacing.cpp） */
+	float FacingAccumulator = 0.f;
+
+	// 转向死区（度）：误差小于它就不转。别设太小 —— 每帧 SetActorRotation 会让胶囊的世界变换
+	// 一直标脏，而胶囊参与导航，实测会把帧均值从 20~50ms 推到 100~160ms。
+	UPROPERTY(EditAnywhere, Category = "AI|Facing", meta = (DisplayName = "转向死区（度）", ClampMin = "0.5"))
+	float FacingDeadZoneDegrees = 2.f;
+
+	/** 开火 / 近战前把身体转向目标（只改 Yaw） */
+	UFUNCTION(BlueprintCallable, Category = "AI|Facing")
+	void FaceTargetYaw(AActor* Target);
+
+	/** 卡顿分诊开关落到组件上（从 BeginPlay 拆出，实现见 EnemyTriage.cpp） */
+	void ApplyTriageFlags();
+
 	
 	
 	TArray<TWeakObjectPtr<AActor>> PerceivedEnemies;

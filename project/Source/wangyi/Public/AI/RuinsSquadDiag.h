@@ -48,3 +48,9 @@ extern int32 GRuinsNoSweepHits;  // 1 = 胶囊不响应任何碰撞通道（分�
 extern int32 GRuinsNoNavAffect;   // 1 = 怪的所有组件不参与导航（不弄脏 nav octree、不触发导航重建）
 
 extern float GRuinsAILODDistance;  // >0 时：离玩家超过该距离（厘米）的怪不移动（AI 移动 LOD，治移动开销）
+
+// ==== 编队队头侧向绕行（2026-12-10 治"楼梯前卡住"）====
+// 1 = 开（默认）：队头 MoveStatus=Moving 但速度≈0 持续 1.5 秒时，左右各试一次 200cm 的 MoveTo，
+//     成功就绕 2 秒再回路径点；0 = 关（对照用，可复现"顶住不动"）。
+// 变量实体与 FAutoConsoleVariableRef 在 RuinsSquadDirector_Watchdog.cpp。
+extern int32 GRuinsSquadSideStep;

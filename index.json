@@ -905,6 +905,33 @@
                                "checkTarget":  "project/Source/wangyi/Private/AI/RuinsSquadDirector_Frozen.cpp",
                                "symbol":  "TickFrozenAdvance",
                                "status":  "ok"
+                           },
+                           {
+                               "id":  "SQUAD-18",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.16",
+                               "designPoint":  "朝向与移动方向一致：移动时面朝速度方向、顶住时按路点对齐、战斗中面朝目标（不背对玩家绕圈）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/AI/EnemyFacing.cpp",
+                               "symbol":  "ApplyMovementFacingDefaults",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "SQUAD-19",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.16",
+                               "designPoint":  "台阶容错：65cm 台阶 + 解冻吸附 + 侧向绕行（Ruins.SquadSideStep）兜底，不做跳跃",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/AI/RuinsSquadDirector_SideStep.cpp",
+                               "symbol":  "TrySideStep",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "SQUAD-20",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.16",
+                               "designPoint":  "临时点位账本：生成/销毁记账 + 10 秒清账 + 30 秒存活统计，守恒 生成=销毁+当前 不成立即报错",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/AI/RuinsSquadDirector_Leak.cpp",
+                               "symbol":  "AuditTempPoints",
+                               "status":  "ok"
                            }
                        ],
     "openQuestions":  [

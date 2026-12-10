@@ -189,13 +189,16 @@ bool ARuinsSquadDirector::TrySpawnEdgeSquad(bool bDungeon)
             if (ARuinsPatrolPoint* Point = SpawnTempPoint(World, Level, Path[i], i))
             {
                 TempPoints.Add(Point);
+                // 记账（2026-12-10）：生成即登记，离场/全灭/清账时由 DestroyTempPoint 记销毁 ——
+                // 累计生成 == 累计销毁 + 当前 这条守恒就是"有没有漏"的唯一判据。
+                RegisterTempPoint(Point);
             }
         }
         if (TempPoints.Num() < 2)
         {
             for (ARuinsPatrolPoint* Point : TempPoints)
             {
-                if (IsValid(Point)) Point->Destroy();
+                DestroyTempPoint(Point);
             }
             continue;
         }
@@ -213,7 +216,7 @@ bool ARuinsSquadDirector::TrySpawnEdgeSquad(bool bDungeon)
         {
             for (ARuinsPatrolPoint* Point : TempPoints)
             {
-                if (IsValid(Point)) Point->Destroy();
+                DestroyTempPoint(Point);
             }
             continue;
         }

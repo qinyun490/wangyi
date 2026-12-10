@@ -24,10 +24,12 @@ void ARuinsSquadDirector::DumpStatus() const
     {
         AEnemyCharacter* Head = Squad.Members.Num() > 0 ? Squad.Members[0].Get() : nullptr;
         float DistToExitMeters = -1.f;
-        if (Head && Squad.Points.Num() > 0)
+        // 空判（2026-12-10）：临时点位可能已被外部销毁（关卡卸载），不能直接解引用
+        const ARuinsPatrolPoint* ExitPoint = Squad.Points.Num() > 0 ? Squad.Points.Last() : nullptr;
+        if (IsValid(Head) && IsValid(ExitPoint))
         {
             // 队头到"终点"的直线距离（米），用来判断它是不是快走到出口了
-            DistToExitMeters = FVector::Dist(Head->GetActorLocation(), Squad.Points.Last()->GetActorLocation()) / 100.f;
+            DistToExitMeters = FVector::Dist(Head->GetActorLocation(), ExitPoint->GetActorLocation()) / 100.f;
         }
         UE_LOG(LogTemp, Display, TEXT("[Squad]   %-28s 成员 %d | %s·%s | 在战 %d | 队头到出口 %.1f m"),
             *Squad.RouteName.ToString(), Squad.Members.Num(),

@@ -149,7 +149,6 @@ int32 FRuinsSquadBuilder::BuildSquadOnPath(ULevel* Level, const TArray<ARuinsPat
 
     // 强力型：新玩法没有"每条路线单独刷一只 heavy"的机会，改成每 N 支边缘队**挂在队头**压阵
     // （作为领队，全队自然按它的速度推进；排在队尾会因为它慢而掉队）。
-    if (bIncludeHeavy) Order.Insert(AMJEnemy_Heavy::StaticClass(), 0);
 
     // 全体从路径起点侧一起进场：沿首段往后拉开，横向错开（避免胶囊重叠），不铺满整条路线
     const FVector Start = Points[0]->GetActorLocation();

@@ -10,7 +10,20 @@
 #include "Characters/MJEnemyBase.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "NavigationSystem.h"
 #include "Systems/RuinsPerfStats.h"
+namespace
+{
+    // 冻结推进的转向平滑速度：4 ≈ 0.25 秒转过 63%，远处的队伍看不出瞬跳（直接给 Direction.Rotation()
+    // 会在每次换路段时"啪"地转一下，虽然看不见，但解冻那一刻的朝向会对不上）。
+    constexpr float FrozenTurnInterpSpeed = 4.f;
+
+    // 解冻吸附的投影范围（厘米）：XY 200（胶囊半径 42，给足 2 米横向余量）/ Z 300（楼梯、斜坡的落差）
+    const FVector ThawProjectExtent(200.f, 200.f, 300.f);
+    // 投影失败时先把 Z 抬高这么多再落下（至少不会卡在地板里）
+    constexpr float ThawLiftCm = 50.f;
+}
+
 int32 ARuinsSquadDirector::TickFrozenAdvance(float DeltaSeconds)
 {
     if (GRuinsSquadFrozenAdvance <= 0) return 0;
@@ -30,13 +43,18 @@ int32 ARuinsSquadDirector::TickFrozenAdvance(float DeltaSeconds)
         AMJEnemyBase* HeadBase = Cast<AMJEnemyBase>(Head);
         if (!IsValid(Head) || !HeadBase || Head->Health <= 0.f || Head->IsDying()) continue;
 
-        // 解冻：把队头锚点作废，让看门狗从"现在的位置"重新计时（避免解冻瞬间弹回旧位置）
+        // 解冻：先把整队吸附回导航，再把队头锚点作废（让看门狗从"现在的位置"重新计时）。
+        // 吸附是 2026-12-10 加的关键一步（治"楼梯前卡住"）：冻结推进是不做碰撞的 SetActorLocation，
+        // 队伍很可能已经被推进楼梯/墙体内部；解冻后胶囊嵌在几何里，MoveTo 全部失败、速度恒 0，
+        // 表现就是"走到楼梯口顶住不动"。
         if (!HeadBase->IsLODFrozen())
         {
             if (Squad.bWasFrozen)
             {
+                SnapSquadToNavigation(Squad);
                 Squad.bHeadAnchorValid = false;
                 Squad.HeadNoProgressSeconds = 0.f;
+                Squad.StallWhileMovingSeconds = 0.f;
                 Squad.bWasFrozen = false;
                 Squad.FrozenMoveAccum = 0.f;
             }
@@ -76,12 +94,19 @@ int32 ARuinsSquadDirector::TickFrozenAdvance(float DeltaSeconds)
         // 高度向目标点平滑靠近（路点已吸附到导航面；台阶/斜坡上不会越走越飘）
         NewHeadLocation.Z = FMath::FInterpTo(HeadLocation.Z, TargetLocation.Z, StepDelta, 2.f);
 
-        Head->SetActorLocationAndRotation(NewHeadLocation, Direction.Rotation(),
+        // 朝向按"当前路径段方向"更新（2026-12-10）：只改 Yaw，并用 RInterpTo 平滑，避免换段瞬跳。
+        // 这里是冻结期间**唯一**在动这支队伍的东西 —— 不在这里转向，它就永远保持出生时的朝向，
+        // 解冻后速度方向与朝向能差 90°，真机截图里的"侧着身子沿墙滑行"就是这个。
+        const FRotator DesiredRotation(0.f, Direction.Rotation().Yaw, 0.f);
+        const FRotator NewRotation = FMath::RInterpTo(Head->GetActorRotation(), DesiredRotation, StepDelta, FrozenTurnInterpSpeed);
+
+        Head->SetActorLocationAndRotation(NewHeadLocation, NewRotation,
             /*bSweep*/ false, nullptr, ETeleportType::None);
         Squad.FrozenAdvanceCm += Step;
         ++Advanced;
 
-        // 跟随者按队形贴在领队身后（同样不扫掠）；没被冻结的交给真实移动，避免两套逻辑打架
+        // 跟随者按队形贴在领队身后（同样不扫掠）；没被冻结的交给真实移动，避免两套逻辑打架。
+        // 朝向跟着队头一起转：一支队伍里有人朝前有人朝侧面，看起来就是"各走各的"。
         for (int32 i = 1; i < Squad.Members.Num(); ++i)
         {
             AEnemyCharacter* Follower = Squad.Members[i].Get();
@@ -91,7 +116,8 @@ int32 ARuinsSquadDirector::TickFrozenAdvance(float DeltaSeconds)
 
             FVector SlotLocation = UBTTaskNode_Patrol::ComputeFollowTarget(NewHeadLocation, Direction, Follower->SquadSlot);
             SlotLocation.Z = NewHeadLocation.Z;
-            Follower->SetActorLocation(SlotLocation, /*bSweep*/ false, nullptr, ETeleportType::None);
+            Follower->SetActorLocationAndRotation(SlotLocation, NewRotation,
+                /*bSweep*/ false, nullptr, ETeleportType::None);
         }
 
         // 限频自证：每换一段打一条，另外最多每 10 秒补一条（看到"段索引递增"就是真的在推进）
@@ -122,11 +148,16 @@ int32 ARuinsSquadDirector::TickExitDespawn()
         if (Squad.Members.Num() == 0 || Squad.Points.Num() < 2) continue;
 
         AEnemyCharacter* Head = Squad.Members[0].Get();
+        if (!IsValid(Head)) continue;
+
+        // 终点被外部销毁（关卡卸载 / 别处 Destroy）：这条路线再也走不完。
+        // 不处理的话这支队伍会永久占住名额和临时点位（"越玩越卡"的一条来源），所以整队收掉。
         ARuinsPatrolPoint* ExitPoint = Squad.Points.Last();
-        if (!IsValid(Head) || !IsValid(ExitPoint)) continue;
+        const bool bExitBroken = !IsValid(ExitPoint);
 
         // 冻结中的队伍也走这条路：只要队头到了最后一个点（AcceptanceRadius 被 ExitRadius 覆盖）就离场
-        if (FVector::DistSquared2D(Head->GetActorLocation(), ExitPoint->GetActorLocation()) > FMath::Square(ExitRadius))
+        if (!bExitBroken
+            && FVector::DistSquared2D(Head->GetActorLocation(), ExitPoint->GetActorLocation()) > FMath::Square(ExitRadius))
         {
             continue;
         }
@@ -149,7 +180,13 @@ int32 ARuinsSquadDirector::TickExitDespawn()
         ReleaseSquadPoints(Squad);
         ++Exited;
 
-        if (Squad.bEdgeTransit)
+        if (bExitBroken)
+        {
+            UE_LOG(LogTemp, Warning, TEXT("[Squad] %s 终点路点已被外部销毁 → 整队回收（%d 只），临时点位一并清理"),
+                *Squad.RouteName.ToString(), Removed);
+            PushSquadEvent(FString::Printf(TEXT("终点失效回收 %s（%d 只）"), *Squad.RouteName.ToString(), Removed));
+        }
+        else if (Squad.bEdgeTransit)
         {
             const double Elapsed = Now - Squad.SpawnTimeSeconds;
             UE_LOG(LogTemp, Display, TEXT("[Squad] %s 抵达 %s 边缘 → 离场（%d 只，用时 %.1fs）"),
@@ -177,7 +214,9 @@ void ARuinsSquadDirector::ReleaseSquadPoints(FSquad& Squad)
     }
     for (ARuinsPatrolPoint* Point : Squad.Points)
     {
-        if (IsValid(Point)) Point->Destroy();
+        // 走账本入口：销毁计数与登记一一对应，10 秒对账才能守住"生成 = 销毁 + 当前"。
+        // 已被外部销毁的（关卡卸载）在 DestroyTempPoint 里是空操作，计数由对账补记。
+        DestroyTempPoint(Point);
     }
     Squad.Points.Reset();
 }
@@ -194,6 +233,114 @@ void ARuinsSquadDirector::RemoveEmptySquads()
     }
 }
 
+// ==== 解冻吸附（2026-12-10 治"楼梯前卡住"）====
+// 冻结推进用 SetActorLocation 直接摆位置（不扫掠、不寻路），所以队伍可能已经被摆进楼梯/墙体内部。
+// 解冻后胶囊嵌在几何里：MoveTo 能下发但一步都走不动，看门狗只会不停换路点 —— 表现就是顶住不动。
+// 所以从"冻结"切回"真实移动"之前，先把成员（至少队头）投影回最近的可行走点。
+void ARuinsSquadDirector::SnapSquadToNavigation(FSquad& Squad)
+{
+    UWorld* World = GetWorld();
+    if (!World) return;
+
+    UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+
+    int32 Snapped = 0;
+    int32 Lifted = 0;
+    int32 Total = 0;
+    for (const TWeakObjectPtr<AEnemyCharacter>& Member : Squad.Members)
+    {
+        AEnemyCharacter* Enemy = Member.Get();
+        if (!IsValid(Enemy) || Enemy->IsDying()) continue;
+        ++Total;
+
+        const FVector Original = Enemy->GetActorLocation();
+        FVector Target = Original;
+        bool bProjected = false;
+
+        if (NavSys)
+        {
+            FNavLocation Projected;
+            bProjected = NavSys->ProjectPointToNavigation(Original, Projected, ThawProjectExtent);
+            if (bProjected)
+            {
+                Target = Projected.Location;
+            }
+        }
+
+        if (!bProjected)
+        {
+            // 吸不上（这张图导航网格不连通是常态）：把 Z 抬高 50cm 再从上面找一次地面，
+            // 这样至少不会嵌在地板里；还不成就保持抬高状态让重力把它放下来。
+            ++Lifted;
+            const FVector From = Original + FVector(0.f, 0.f, ThawLiftCm);
+            const FVector To = From - FVector(0.f, 0.f, 400.f);
+            FHitResult Hit;
+            FCollisionQueryParams Params(FName(TEXT("RuinsSquadThawSnap")), false, Enemy);
+            if (World->LineTraceSingleByChannel(Hit, From, To, ECC_Visibility, Params))
+            {
+                Target = FVector(Original.X, Original.Y, Hit.ImpactPoint.Z + 2.f);
+            }
+            else
+            {
+                Target = From;
+            }
+        }
+        else
+        {
+            ++Snapped;
+        }
+
+        if (!Target.Equals(Original, 1.f))
+        {
+            Enemy->SetActorLocation(Target, /*bSweep*/ false, nullptr, ETeleportType::None);
+        }
+    }
+
+    if (Total > 0)
+    {
+        UE_LOG(LogTemp, Display, TEXT("[Squad] %s 解冻吸附：%d/%d 只吸到导航（%d 只抬高 %.0fcm 落地）"),
+            *Squad.RouteName.ToString(), Snapped, Total, Lifted, ThawLiftCm);
+    }
+}
+
+// ==== 朝向对齐自证（2026-12-10）====
+// 需求方的验收判据："朝向与速度夹角 < 45°"。限频到每队每 10 秒最多一条，否则 30 只怪会把日志刷爆。
+// 被 LOD 冻结的队伍 Movement 是关的（速度恒 0），此时用"沿路径的方向"代替速度方向 ——
+// 因为冻结推进本来就是沿这个方向在位移，用它判朝向才是对的。
+void ARuinsSquadDirector::LogFacingAlignment(FSquad& Squad)
+{
+    UWorld* World = GetWorld();
+    if (!World) return;
+
+    const double Now = World->GetTimeSeconds();
+    if ((Now - Squad.LastFacingLogTime) < 10.0) return;
+    if (Squad.Members.Num() == 0) return;
+
+    // 生成后 2 秒内不采样（2026-12-10）：刚刷出来的怪朝向还是出生值，正在往路径方向收敛。
+    // 这一段采出来的样本全是"夹角 138°"这种假阳性，会把验收口径搞脏。
+    if ((Now - Squad.SpawnTimeSeconds) < 2.0) return;
+
+    AEnemyCharacter* Head = Squad.Members[0].Get();
+    if (!IsValid(Head) || Head->Health <= 0.f || Head->IsDying()) return;
+
+    FVector MoveDir = Head->GetVelocity().GetSafeNormal2D();
+    if (MoveDir.IsNearlyZero())
+    {
+        const ARuinsPatrolPoint* Next = Head->GetPatrolTarget();
+        if (!IsValid(Next)) return;
+        MoveDir = (Next->GetActorLocation() - Head->GetActorLocation()).GetSafeNormal2D();
+    }
+    if (MoveDir.IsNearlyZero()) return;
+
+    const float SpeedYaw = MoveDir.Rotation().Yaw;
+    const float FaceYaw = Head->GetActorRotation().Yaw;
+    const float DeltaYaw = FMath::Abs(FRotator::NormalizeAxis(SpeedYaw - FaceYaw));
+
+    UE_LOG(LogTemp, Display, TEXT("[Squad] %s 朝向对齐：速度 %.0f°，朝向 %.0f°，夹角 %.0f°"),
+        *Squad.RouteName.ToString(), SpeedYaw, FaceYaw, DeltaYaw);
+    Squad.LastFacingLogTime = Now;
+}
+
 void ARuinsSquadDirector::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     // 结束对局/换图：把本局生成的所有临时路点清掉，避免 Actor 泄漏到下一次 PIE
@@ -202,5 +349,14 @@ void ARuinsSquadDirector::EndPlay(const EEndPlayReason::Type EndPlayReason)
         ReleaseSquadPoints(Squad);
     }
     Squads.Reset();
+
+    // 账本兜底（2026-12-10）：未挂在任何队伍上的游离点位也一并销毁。
+    // EndPlay 是"关卡卸载 / 模式切换 / 退出"的最后一道口子，这里必须把账清干净。
+    for (const FTempPointRecord& Record : TempPointRegistry)
+    {
+        DestroyTempPoint(Record.Point);
+    }
+    TempPointRegistry.Reset();
+
     Super::EndPlay(EndPlayReason);
 }

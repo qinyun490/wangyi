@@ -54,6 +54,26 @@ public:
         double LastFrozenLogTime = 0.0;
         bool bWasFrozen = false;       // 解冻时清锚点，让看门狗从当前位置重新计时
         float FrozenMoveAccum = 0.f;   // 冻结推进的批量计时（按 Ruins.SquadFrozenInterval 攒够再位移）
+
+        // ==== 朝向自证（2026-12-10 治"怪侧着身子走"）====
+        // 每队每 10 秒最多一条 `[Squad] X 朝向对齐：速度 …°，朝向 …°，夹角 …°`，
+        // 用来量出"朝向与速度夹角"到底有没有收敛到 45° 以内。
+        double LastFacingLogTime = -1000.0;
+
+        // ==== 侧向绕行（2026-12-10 治"楼梯前顶住不动"）====
+        // 顶墙/顶台阶的特征是 MoveStatus=Moving 而速度≈0（不是 Idle，换路点那条分支治不到）。
+        // 累计到这个时长就先左右各试一次 200cm，而不是继续硬顶。
+        float StallWhileMovingSeconds = 0.f;
+        float SideStepEndTime = 0.f;        // >0 = 正在绕行，到这个时刻收工回车路点
+        float SideStepCooldownUntil = 0.f;  // 两次绕行之间的最小间隔（失败也要退避，别每 0.5 秒重试）
+        int32 SideStepCount = 0;            // 本队累计绕行次数（日志用）
+        // 绕行到底有没有用：2 秒后用"实际位移"验收，连续 2 次没挪窝就退避 20 秒，
+        // 把处理权交回看门狗的"换路点 / 跳过路点"分支（否则会一直在原地左右横跳）。
+        FVector SideStepOrigin = FVector::ZeroVector;
+        int32 SideStepFailStreak = 0;
+        // 连续"重下移动指令仍无位移"的次数：到 2 次说明这个路点根本到不了（墙后/楼里），
+        // 直接跳过它（见 TickHeadWatchdog 的第二条分支）。
+        int32 PushRetryStreak = 0;
     };
 
     /** 由 GameMode 在子关卡可见后调用：登记该层的路线，并立刻按上限刷满 */
@@ -208,6 +228,30 @@ private:
     TArray<FSquad> Squads;
     float RefreshTimer = 0.f;
 
+    // ==== 临时点位账本（2026-12-10，治"越玩越卡"）====
+    // 边缘队每支 SpawnActor 5~7 个 ARuinsPatrolPoint。只要有一条生命周期路径没走
+    // ReleaseSquadPoints，点位就会一直累积 —— 点位越多，nav octree/世界 tick 越慢，
+    // 表现就是"越玩越卡"。所以这里把它们全部登记在册，10 秒一次对账：
+    //   累计生成 == 累计销毁 + 当前   （不平就立刻在日志里喊出来）
+    // 同时回收"没有任何队伍引用"的游离点位（关卡卸载/外部销毁留下的账）。
+    //
+    // **必须是强引用（TObjectPtr）**：FSquad::Points 是裸指针、不是 UPROPERTY，
+    // 点位的唯一强引用原本在"怪物"的 PatrolPoints 上（UPROPERTY）。怪一死，点位就没人引用，
+    // 下一次 GC 会把它们悄悄收走，而 Squad.Points 里留下的是悬空裸指针（IsValid 都是未定义行为）。
+    // 实测 180 秒跑里 29/78 个点位是这样消失的 —— 这就是"外部已销毁"的来源。
+    struct FTempPointRecord
+    {
+        TObjectPtr<ARuinsPatrolPoint> Point;
+        bool bCounted = false;   // 已经通过 DestroyTempPoint 记过销毁（否则算"外部销毁"）
+    };
+    TArray<FTempPointRecord> TempPointRegistry;
+    int32 TempPointsSpawned = 0;      // 累计生成
+    int32 TempPointsDestroyed = 0;    // 累计销毁（含被外部销毁后由对账补记的）
+    int32 TempPointsExternal = 0;     // 其中"外部销毁"的数量（关卡卸载 / 别处 Destroy）
+    float TempAuditTimer = 0.f;       // 10 秒清账
+    float SurvivalLogTimer = 0.f;     // 30 秒存活统计
+    bool bLedgerWarned = false;       // 账目不平只喊一次，别把日志刷爆
+
     // 边缘过境的错峰计时（秒）：每满一个 Ruins.SquadSpawnInterval 才尝试生成一支
     float SpawnTimer = 0.f;
     bool bEdgeModeLogged = false;
@@ -239,6 +283,25 @@ private:
 
     // 销毁一支边缘队本次生成的临时路点（旧固定路线的点位属于关卡，绝不销毁）
     void ReleaseSquadPoints(FSquad& Squad);
+
+    // ==== 临时点位账本（实现见 RuinsSquadDirector_Leak.cpp）====
+    // 生成时登记、销毁时记账：所有销毁**必须**走 DestroyTempPoint，否则对账立刻不平。
+    void RegisterTempPoint(ARuinsPatrolPoint* Point);
+    void DestroyTempPoint(ARuinsPatrolPoint* Point);
+
+    // 每帧调用（内部按 10 秒 / 30 秒两个窗口）：清全员失效的队伍、回收游离点位、打守恒日志与存活统计
+    void AuditTempPoints(float DeltaSeconds);
+
+    // ==== 解冻吸附 / 朝向（实现见 RuinsSquadDirector_Frozen.cpp）====
+    // 从"冻结推进"切回"真实移动"前把成员吸附到最近的可行走点：冻结推进不做碰撞，
+    // 队伍可能已经被推进墙体/楼梯内部，解冻后胶囊嵌在几何里 → MoveTo 失败 → 卡住。
+    void SnapSquadToNavigation(FSquad& Squad);
+
+    // 朝向对齐自证（每队每 10 秒最多一条）：冻结时用"沿路径的方向"当速度方向（Movement 被关，速度恒 0）
+    void LogFacingAlignment(FSquad& Squad);
+
+    // 侧向绕行（实现见 RuinsSquadDirector_Watchdog.cpp）：左右各试一次 200cm，成功就绕 2 秒再回路点
+    bool TrySideStep(FSquad& Squad, AEnemyCharacter* Head, AAIController* AI, float NowSeconds);
 
     // 成员全没了的队伍：先清临时点位再从数组里移除
     void RemoveEmptySquads();

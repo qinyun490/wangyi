@@ -154,6 +154,9 @@ void UBTTaskNode_Fire::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* NodeMe
 
 		// 开火前先播一段攻击动作：敌人没有动画蓝图，用的是单节点动画池（AMJEnemyBase::AttackAnimations）
 		Character->PlayAttackAnimation();
+		// 转体面向目标（2026-12-10）：子弹方向由下面的 AimDirection 决定，但枪口位置/受击表现看的是
+		// 角色前向。默认朝向策略是"面朝速度方向"，横着走时开枪会像在打侧后方，所以这一下显式转体。
+		Character->FaceTargetYaw(Enemy);
 		Weapon->Fire(StartLocation, AimDirection);
 		Weapon->StopFire();   
 

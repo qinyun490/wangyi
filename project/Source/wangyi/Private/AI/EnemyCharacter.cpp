@@ -63,80 +63,19 @@ AEnemyCharacter::AEnemyCharacter()
 	AIPerceptionComponent->ConfigureSense(*SightConfig);
 	AIPerceptionComponent->SetDominantSense(UAISenseConfig_Sight::StaticClass());
 
+	// 朝向与台阶（2026-12-10）：移动时面朝速度方向、战斗中面朝目标、65cm 台阶容错。
+	// 细节与"为什么两个旋转开关原来都是 false"见 EnemyFacing.cpp。
+	ApplyMovementFacingDefaults();
+
 }
 
 void AEnemyCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 
-	// 卡顿分诊（2026-12-08）：44 只角色在 25~31 万三角面的碰撞体上移动/扫掠，很可能就是 300ms 的来源
-	if (GRuinsNoMove > 0)
-	{
-		if (UCharacterMovementComponent* Move = GetCharacterMovement())
-		{
-			Move->DisableMovement();
-		}
-	}
-	if (GRuinsNoRVO > 0)
-	{
-		if (UCharacterMovementComponent* Move = GetCharacterMovement())
-		{
-			Move->bUseRVOAvoidance = false;
-		}
-	if (GRuinsNoCapsule > 0)
-	{
-		if (UCapsuleComponent* Capsule = GetCapsuleComponent())
-		{
-			Capsule->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		}
-	}
-	if (GRuinsFlatFloor > 0)
-	{
-		if (UCharacterMovementComponent* Move = GetCharacterMovement())
-		{
-			Move->bAlwaysCheckFloor = false;
-			Move->bUseFlatBaseForFloorChecks = true;
-		}
-	if (GRuinsMoveInterval > 0.f)
-	{
-		// 分诊：移动组件按间隔 tick
-		if (UCharacterMovementComponent* Move = GetCharacterMovement())
-		{
-			Move->SetComponentTickInterval(GRuinsMoveInterval);
-		}
-	if (GRuinsNavWalking > 0)
-	{
-		// NavWalking：贴导航走，不做胶囊扫掠
-		if (UCharacterMovementComponent* Move = GetCharacterMovement())
-		{
-			Move->SetMovementMode(MOVE_NavWalking);
-		}
-	if (GRuinsNoSweepHits > 0)
-	{
-		// 分诊：胶囊对所有通道 Ignore —— 移动扫掠打不到任何几何体，用来验证
-		// 300ms 是否真来自「胶囊 vs 25~31 万三角面世界扫掠」
-		if (UCapsuleComponent* Capsule = GetCapsuleComponent()) { Capsule->SetCollisionResponseToAllChannels(ECR_Ignore); }
-	if (GRuinsNoNavAffect > 0)
-	{
-		// 分诊：角色一移动就把 nav octree 弄脏 → 这张 25 万面的导航网格会增量重建。
-		// 怪只是 AI 单位，完全没必要影响导航。
-		TArray<UPrimitiveComponent*> Prims;
-		GetComponents<UPrimitiveComponent>(Prims);
-		for (UPrimitiveComponent* Prim : Prims)
-		{
-			if (Prim) { Prim->SetCanEverAffectNavigation(false); }
-		}
-	}
-
-	}
-
-	}
-
-	}
-
-	}
-
-	}
+	// 卡顿分诊开关落到组件上（2026-12-10 从 BeginPlay 拆出）：原块把 7 个 if 嵌套成了
+	// 「只有 Ruins.NoRVO 打开才会执行其余分诊」的形态，等于其余开关全没生效；实现见 EnemyTriage.cpp。
+	ApplyTriageFlags();
 
 	// 2026-12-08 修"3 FPS"（本轮卡顿的真凶）：
 	// 把怪**从感知源列表里摘掉** —— 这样别的怪不会把它当视线目标。
@@ -206,6 +145,9 @@ void AEnemyCharacter::Tick(float DeltaTime)
 	{
 		SquadLeader.Reset();
 	}
+
+	// 朝向（2026-12-10）：战斗中面朝目标，脱战交回"面朝速度方向"（见 EnemyFacing.cpp）
+	UpdateCombatFacing(DeltaTime);
 
 	if (!AICharacterAsset) return;
 
