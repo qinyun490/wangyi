@@ -88,8 +88,6 @@ AEnemyCharacter* FRuinsSquadBuilder::SpawnOnRoute(ULevel* Level, TSubclassOf<AEn
     const TArray<ARuinsPatrolPoint*>& Points, int32 StartIndex, float LateralOffset)
 {
     if (!Level || !Class || Points.Num() < 2) return nullptr;
-    UWorld* World = Level->GetWorld();
-    if (!World) return nullptr;
 
     const int32 Index = ((StartIndex % Points.Num()) + Points.Num()) % Points.Num();
     // 抬高一个胶囊半高，避免出生就卡在地面里（沿用原守卫刷怪的做法）
@@ -100,6 +98,21 @@ AEnemyCharacter* FRuinsSquadBuilder::SpawnOnRoute(ULevel* Level, TSubclassOf<AEn
     const FVector Right = Points[Index]->GetActorRightVector();
     const FVector Location = Points[Index]->GetActorLocation()
         + Right * LateralOffset + FVector(0.f, 0.f, HalfHeight + 2.f);
+
+    AEnemyCharacter* Enemy = SpawnAtLocation(Level, Class, Location);
+    if (!Enemy) return nullptr;
+
+    // 起 AI 之前就把路线挂好：否则第一帧会先按"随机游荡"跑偏
+    Enemy->AssignPatrolPoints(Points, Index);
+    return Enemy;
+}
+
+AEnemyCharacter* FRuinsSquadBuilder::SpawnAtLocation(ULevel* Level, TSubclassOf<AEnemyCharacter> Class,
+    const FVector& Location)
+{
+    if (!Level || !Class) return nullptr;
+    UWorld* World = Level->GetWorld();
+    if (!World) return nullptr;
 
     FActorSpawnParameters Params;
     Params.OverrideLevel = Level;                                        // 刷进对应子关卡
@@ -112,10 +125,64 @@ AEnemyCharacter* FRuinsSquadBuilder::SpawnOnRoute(ULevel* Level, TSubclassOf<AEn
     GRuinsPerf.SpawnSeconds += FPlatformTime::Seconds() - SpawnStart;
     if (!Enemy) return nullptr;
     ++GRuinsPerf.ActorsSpawned;
-
-    // 起 AI 之前就把路线挂好：否则第一帧会先按"随机游荡"跑偏
-    Enemy->AssignPatrolPoints(Points, Index);
     return Enemy;
+}
+
+int32 FRuinsSquadBuilder::BuildSquadOnPath(ULevel* Level, const TArray<ARuinsPatrolPoint*>& Points, int32 Strength,
+    TArray<AEnemyCharacter*>& OutMembers, int32 MaxMembers, bool bIncludeHeavy)
+{
+    OutMembers.Reset();
+    if (!Level || Points.Num() < 2 || MaxMembers <= 0) return 0;
+
+    const FSquadRoster Roster = ComposeSquad(SquadSizeForStrength(Strength));
+
+    // 与 BuildSquad 同一套排位：侦察探路 → 基础 → 远程 → 支援压队尾
+    TArray<TSubclassOf<AEnemyCharacter>> Order;
+    for (int32 i = 0; i < Roster.Scout;   ++i) Order.Add(AMJEnemy_Scout::StaticClass());
+    for (int32 i = 0; i < Roster.Basic;   ++i) Order.Add(AMJEnemy_Basic::StaticClass());
+    for (int32 i = 0; i < Roster.Ranged;  ++i) Order.Add(AMJEnemy_Ranged::StaticClass());
+    for (int32 i = 0; i < Roster.Support; ++i) Order.Add(AMJEnemy_Support::StaticClass());
+
+    // 强力型：新玩法没有"每条路线单独刷一只 heavy"的机会，改成每 N 支边缘队挂在队头压阵
+    // （作为领队，全队按它的速度推进；排队尾会因为它慢而掉队）
+    if (bIncludeHeavy) Order.Insert(AMJEnemy_Heavy::StaticClass(), 0);
+
+    // 强力型：新玩法没有"每条路线单独刷一只 heavy"的机会，改成每 N 支边缘队**挂在队头**压阵
+    // （作为领队，全队自然按它的速度推进；排在队尾会因为它慢而掉队）。
+    if (bIncludeHeavy) Order.Insert(AMJEnemy_Heavy::StaticClass(), 0);
+
+    // 全体从路径起点侧一起进场：沿首段往后拉开，横向错开（避免胶囊重叠），不铺满整条路线
+    const FVector Start = Points[0]->GetActorLocation();
+    FVector Direction = (Points[1]->GetActorLocation() - Start).GetSafeNormal2D();
+    if (Direction.IsNearlyZero()) Direction = FVector::ForwardVector;
+    const FVector Right(-Direction.Y, Direction.X, 0.f);
+
+    const AEnemyCharacter* CDO = AEnemyCharacter::StaticClass()->GetDefaultObject<AEnemyCharacter>();
+    const float HalfHeight = CDO ? CDO->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 90.f;
+
+    for (int32 Slot = 0; Slot < Order.Num() && OutMembers.Num() < MaxMembers; ++Slot)
+    {
+        const float Along = (float)(Slot / 3) * 150.f;                 // 每 3 人往路径内侧退 1.5 米
+        const float Lateral = (float)((Slot % 3) - 1) * 70.f;          // -70 / 0 / +70
+        const FVector Location = Start + Direction * Along + Right * Lateral
+            + FVector(0.f, 0.f, HalfHeight + 2.f);
+        if (AEnemyCharacter* Member = SpawnAtLocation(Level, Order[Slot], Location))
+        {
+            Member->AssignPatrolPoints(Points, 0);                     // 全队共享同一条路径，从起点开始
+            OutMembers.Add(Member);
+        }
+    }
+
+    // 队头领队：第一个刷出来的是侦察型，其余跟着它走（与 BuildSquad 完全一致）
+    if (OutMembers.Num() > 1)
+    {
+        AEnemyCharacter* Leader = OutMembers[0];
+        for (int32 i = 1; i < OutMembers.Num(); ++i)
+        {
+            OutMembers[i]->AssignSquadLeader(Leader, i);
+        }
+    }
+    return OutMembers.Num();
 }
 
 int32 FRuinsSquadBuilder::SpawnSquadsForLevel(ULevel* Level, bool bDungeon)

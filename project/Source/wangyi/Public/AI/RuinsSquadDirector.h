@@ -40,15 +40,35 @@ public:
         // 上一次"换路点 / 重下移动指令"的世界时刻（秒）。两条触发分支都受它的最小间隔约束
         // （RepathMinInterval，2026-12-07 治"卡顿"）：反复 MoveTo 会把寻路请求一直打回起点。
         float LastRepathTime = -1000.f;
+
+        // ==== 边缘过境（Ruins.SquadMode=1，2026-12-10）====
+        // true = 本队由"随机边缘出生 → 自动路径 → 另一侧离场"生成：Points 是**运行时临时点位**，
+        // 离场/清队时必须 Destroy，不能像旧固定路线那样留着（那些点属于关卡）。
+        bool bEdgeTransit = false;
+        int32 SpawnEdge = -1;          // 出生边（0=西/1=东/2=南/3=北）
+        int32 DestEdge = -1;           // 目的地边
+        float SpawnTimeSeconds = 0.f;  // 生成时刻：离场日志的"用时"
+        // 冻结推进（AI 移动 LOD 把远处队伍 Movement 关掉）：按步行速度沿路径廉价前进的累计量
+        float FrozenAdvanceCm = 0.f;
+        int32 LastFrozenSeg = -1;      // 上次打日志时的路径段，用来"每段一条"限频
+        double LastFrozenLogTime = 0.0;
+        bool bWasFrozen = false;       // 解冻时清锚点，让看门狗从当前位置重新计时
+        float FrozenMoveAccum = 0.f;   // 冻结推进的批量计时（按 Ruins.SquadFrozenInterval 攒够再位移）
     };
 
     /** 由 GameMode 在子关卡可见后调用：登记该层的路线，并立刻按上限刷满 */
     void RegisterLevel(ULevel* Level, bool bDungeon);
 
+    /** 边缘过境（Ruins.SquadMode=1）的每帧入口：冻结推进 + 错峰生成 + 到边离场。
+        @return true = 本帧由新模式接管（调用方不要再跑旧的"按刷新周期补满"分支） */
+    bool TickEdgeTransit(float DeltaSeconds);
+
     /** 把当前编队状态打到日志（控制台命令 Ruins.SquadStatus 用；也可在蓝图里调） */
     void DumpStatus() const;
 
     virtual void Tick(float DeltaSeconds) override;
+
+    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
     // 补刷检查间隔（秒）
     UPROPERTY(EditAnywhere, Category = "Squad")
@@ -175,11 +195,22 @@ private:
         bool bDungeon = false;
         TArray<FName> RouteNames;                            // 已排序，保证结果可复现
         TMap<FName, TArray<ARuinsPatrolPoint*>> Routes;       // 已按 Order 排序
+
+        // ==== 边缘过境（2026-12-10）====
+        // 本层的可走范围（优先导航边界，退化到世界/关卡包围盒）：**只算一次**，之后所有边缘取样都用缓存。
+        FBox Bounds = FBox(ForceInit);
+        bool bBoundsReady = false;
+        bool bBoundsWarned = false;
+        int32 EdgeSerial = 0;                                // 本层边缘队的编号（日志/调试）
     };
 
     TArray<FLevelRoutes> Levels;
     TArray<FSquad> Squads;
     float RefreshTimer = 0.f;
+
+    // 边缘过境的错峰计时（秒）：每满一个 Ruins.SquadSpawnInterval 才尝试生成一支
+    float SpawnTimer = 0.f;
+    bool bEdgeModeLogged = false;
 
     // 看门狗 / 耗时统计的累加器（2026-12-07）
     float HeadWatchdogTimer = 0.f;
@@ -195,6 +226,22 @@ private:
 
     // 挑一条"没被在编队伍占用"的路线刷一队；优先开放路线（保证有横穿发生）
     bool TrySpawnOne(bool bDungeon);
+
+    // ==== 边缘过境（Ruins.SquadMode=1，实现见 RuinsSquadDirector_Edge.cpp）====
+    // 从随机边缘生成一支：取样 → 导航吸附 → 临时路点 → 编制 → 记日志
+    bool TrySpawnEdgeSquad(bool bDungeon);
+
+    // 本层可走范围缓存（导航边界优先；只查一次，后续取样不再查导航）
+    void CacheLevelBounds(FLevelRoutes& Layer);
+
+    // 被 AI 移动 LOD 冻结的过境队：按步行速度沿路径廉价推进（不扫掠/不寻路）。返回推进的队数
+    int32 TickFrozenAdvance(float DeltaSeconds);
+
+    // 销毁一支边缘队本次生成的临时路点（旧固定路线的点位属于关卡，绝不销毁）
+    void ReleaseSquadPoints(FSquad& Squad);
+
+    // 成员全没了的队伍：先清临时点位再从数组里移除
+    void RemoveEmptySquads();
 
     // 横穿队伍到终点：未发现玩家就整队销毁（离场）。返回离场队伍数
     int32 TickExitDespawn();

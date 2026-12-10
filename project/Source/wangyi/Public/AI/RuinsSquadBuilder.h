@@ -67,6 +67,14 @@ public:
         TArray<AEnemyCharacter*>& OutMembers, int32 MaxMembers = MAX_int32);
 
     /**
+     * 边缘过境专用：沿一条"临时生成的穿越路径"刷一支队伍。
+     * 与 BuildSquad 的差别只有站位——全体成员从**路径起点附近**一起进场（沿首段拉开），
+     * 不再按比例铺满整条路线；路线本身由队伍共享（领队走点、跟随者跟队）。
+     */
+    static int32 BuildSquadOnPath(ULevel* Level, const TArray<ARuinsPatrolPoint*>& Points, int32 Strength,
+        TArray<AEnemyCharacter*>& OutMembers, int32 MaxMembers = MAX_int32, bool bIncludeHeavy = false);
+
+    /**
      * 扫一个子关卡里的路点、按路线刷编队。
      * @param Level    子关卡（持久层或流式层）
      * @param bDungeon 地下层：按 DungeonEnemyCap 封顶
@@ -77,4 +85,7 @@ public:
 private:
     static AEnemyCharacter* SpawnOnRoute(ULevel* Level, TSubclassOf<AEnemyCharacter> Class,
         const TArray<ARuinsPatrolPoint*>& Points, int32 StartIndex, float LateralOffset);
+
+    /** 在指定世界坐标刷一只（SpawnOnRoute / BuildSquadOnPath 共用；生成耗时计入仪表） */
+    static AEnemyCharacter* SpawnAtLocation(ULevel* Level, TSubclassOf<AEnemyCharacter> Class, const FVector& Location);
 };

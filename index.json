@@ -878,6 +878,33 @@
                                "checkTarget":  "project/Source/wangyi/Private/Tests/PatrolFollowTests.cpp",
                                "symbol":  "Wangyi.AI.PatrolFollow",
                                "status":  "ok"
+                           },
+                           {
+                               "id":  "SQUAD-15",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.16",
+                               "designPoint":  "边缘过境路径几何：四条边随机取样、目的地换边且 ≥40% 对角线、3~5 个抖动中间点",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/AI/RuinsSquadTransit.cpp",
+                               "symbol":  "BuildRawPath",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "SQUAD-16",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.16",
+                               "designPoint":  "边缘过境错峰生成：每 Ruins.SquadSpawnInterval 只尝试一支，从 0 补到上限（30/12）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/AI/RuinsSquadDirector_Edge.cpp",
+                               "symbol":  "TickEdgeTransit",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "SQUAD-17",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.16",
+                               "designPoint":  "冻结推进：被 AI 移动 LOD 冻结的过境队按步行速度沿路径廉价前进，冻结状态也能到边离场",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/AI/RuinsSquadDirector_Frozen.cpp",
+                               "symbol":  "TickFrozenAdvance",
+                               "status":  "ok"
                            }
                        ],
     "openQuestions":  [

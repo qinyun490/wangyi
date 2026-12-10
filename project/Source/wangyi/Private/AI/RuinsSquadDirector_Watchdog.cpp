@@ -48,6 +48,19 @@ int32 ARuinsSquadDirector::TickHeadWatchdog(float DeltaSeconds)
             continue;
         }
 
+        // 边缘过境队被 AI 移动 LOD 冻结时，由 TickFrozenAdvance 按步行速度沿路径推进（不扫掠/不寻路）。
+        // 那不是"卡住"：这里直接跳过，否则会不断换路点/重下 MoveTo，把冻结推进的段索引打乱。
+        if (Squad.bEdgeTransit)
+        {
+            const AMJEnemyBase* HeadBase = Cast<AMJEnemyBase>(Head);
+            if (HeadBase && HeadBase->IsLODFrozen())
+            {
+                Squad.bHeadAnchorValid = false;
+                Squad.HeadNoProgressSeconds = 0.f;
+                continue;
+            }
+        }
+
         ++Evaluated;
 
         // 2026-12-07 治"卡顿"：同一支队伍两次"换路点 / 重下移动指令"之间至少隔 RepathMinInterval，

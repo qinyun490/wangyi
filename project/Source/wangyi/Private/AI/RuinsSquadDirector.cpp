@@ -219,49 +219,9 @@ bool ARuinsSquadDirector::TrySpawnOne(bool bDungeon)
     return false;
 }
 
-int32 ARuinsSquadDirector::TickExitDespawn()
-{
-    int32 Exited = 0;
-    for (FSquad& Squad : Squads)
-    {
-        // 只处理"横穿队伍"：开放路线 + **当前不在战斗**
-        // （在打的队伍不会被终点"吃掉"；脱战后它们会回到路线，走到这里就会离场）
-        if (!Squad.bTransit || Squad.bInCombat) continue;
-        if (Squad.Members.Num() == 0 || Squad.Points.Num() < 2) continue;
-
-        // 用队头（第 0 个成员＝侦察领队）判断是否走到终点
-        AEnemyCharacter* Head = Squad.Members[0].Get();
-        ARuinsPatrolPoint* ExitPoint = Squad.Points.Last();
-        if (!Head || !ExitPoint) continue;
-
-        if (FVector::DistSquared2D(Head->GetActorLocation(), ExitPoint->GetActorLocation()) > FMath::Square(ExitRadius))
-        {
-            continue;
-        }
-
-        // 整队离场：全部销毁（不是死亡，不触发掉落）
-        int32 Removed = 0;
-        // 逐个 Destroy 的**真实耗时**单独累计：这是"生成/销毁抖动"这一假设的判据之一，
-        // 不能只看次数（次数多但每次 0.05ms 与每次 5ms 是两种完全不同的结论）。
-        const double DestroyStart = FPlatformTime::Seconds();
-        for (TWeakObjectPtr<AEnemyCharacter>& Member : Squad.Members)
-        {
-            if (AEnemyCharacter* Enemy = Member.Get())
-            {
-                Enemy->Destroy();
-                ++Removed;
-            }
-        }
-        GRuinsPerf.DestroySeconds += FPlatformTime::Seconds() - DestroyStart;
-        GRuinsPerf.ActorsDestroyed += Removed;
-        Squad.Members.Reset();
-        ++Exited;
-        PushSquadEvent(FString::Printf(TEXT("离场 %s（销毁 %d 只）"), *Squad.RouteName.ToString(), Removed));
-        UE_LOG(LogTemp, Display, TEXT("[Squad] %s 横穿到终点且已脱战 → 离场（%d 只）"),
-            *Squad.RouteName.ToString(), Removed);
-    }
-    return Exited;
-}
+// ==== 到边/到终点离场（TickExitDespawn）====
+// 实现见 RuinsSquadDirector_Edge.cpp（2026-12-10 从本文件拆出：边缘过境要给离场加"边缘名 + 用时"，
+// 还要顺手销毁本次生成的临时路点；本文件同时守住 ≤400 行）。
 
 void ARuinsSquadDirector::Tick(float DeltaSeconds)
 {
@@ -311,7 +271,8 @@ void ARuinsSquadDirector::Tick(float DeltaSeconds)
         }
         Squad.bInCombat = bAnyInCombat;
     }
-    Squads.RemoveAll([](const FSquad& Squad) { return Squad.Members.Num() == 0; });
+    // 成员全没了的队伍（含边缘队的临时点位）在这里统一清掉
+    RemoveEmptySquads();
 
     // ①.5 定时（**不是每帧**）：队头卡住看门狗（"原地不动"的兜底；与补刷节奏无关，所以放在刷新早退之前）。
     //     2026-12-07 治"卡顿"：原来每帧跑，而这张图导航网格不连通、多数队伍长期"卡住"，
@@ -346,7 +307,11 @@ void ARuinsSquadDirector::Tick(float DeltaSeconds)
         }
     }
 
-    // ② 按刷新周期：先处理离场，再按上限补刷（死亡也算空缺）
+    // ② 边缘过境（Ruins.SquadMode=1，默认）：冻结推进 + 错峰生成 + 到边离场。
+    //    它自己管节奏（Ruins.SquadSpawnInterval），所以放在下面的"按刷新周期补满"之前。
+    if (TickEdgeTransit(DeltaSeconds)) return;
+
+    // ③ 旧固定点位模式（Ruins.SquadMode=0，回退用）：按刷新周期先处理离场，再按上限补刷
     RefreshTimer -= DeltaSeconds;
     if (RefreshTimer > 0.f) return;
     RefreshTimer = RefreshInterval;
