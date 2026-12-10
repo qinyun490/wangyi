@@ -4,6 +4,7 @@
 #include "AI/RuinsSquadDirector.h"
 
 #include "AI/EnemyCharacter.h"
+#include "Characters/MJEnemyBase.h"
 #include "AI/RuinsPatrolPoint.h"
 #include "AI/RuinsSquadDiag.h"
 #include "Engine/World.h"

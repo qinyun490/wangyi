@@ -185,6 +185,9 @@ public:
 	UFUNCTION(BlueprintImplementableEvent, Category = "Enemy|Body")
 	void OnDamageDeflected(EHitPart Part, float Multiplier, const FVector& ImpactPoint);
 
+	/** 是否被 AI 移动 LOD 冻结（远处不移动）。公开给编队看门狗用 */
+	bool IsLODFrozen() const { return bLODFrozen; }
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaTime) override;
@@ -202,6 +205,9 @@ protected:
 
 	FTimerHandle AttackAnimTimer;
 	int32 NextAttackAnimation = 0;
+
+	// AI 移动 LOD 冻结状态（2026-12-10）：看门狗据此跳过"卡住"判定，否则冻结的队伍会被当成卡住而挨个换路点
+	bool bLODFrozen = false;
 
 	// 造一个部位碰撞体（占位几何体 + 标签 + 位置/尺寸）
 	void SetupBodyPart(UStaticMeshComponent* Part, const TCHAR* MeshPath, const TCHAR* Tag, const FVector& RelativeLocation, const FVector& RelativeScale);

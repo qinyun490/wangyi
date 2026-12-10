@@ -130,6 +130,7 @@ void AMJEnemyBase::Tick(float DeltaTime)
 				if (APlayerController* PC = World->GetFirstPlayerController()) { PlayerPawn = PC->GetPawn(); }
 			}
 			const bool bFar = PlayerPawn && FVector::Dist2D(GetActorLocation(), PlayerPawn->GetActorLocation()) > GRuinsAILODDistance;
+			bLODFrozen = bFar;   // 告诉看门狗"这支队伍是被冻结的，不是卡住"
 			if (bFar && Move->MovementMode != MOVE_None) { Move->DisableMovement(); }
 			else if (!bFar && Move->MovementMode == MOVE_None) { Move->SetMovementMode(MOVE_Walking); }
 		}
