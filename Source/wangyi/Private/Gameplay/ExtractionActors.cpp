@@ -32,15 +32,23 @@ bool AExtractionZone::ContainsPlayer(const AActor* Player) const
 AExtractionChest::AExtractionChest()
 {
  RootComponent=CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+ bReplicates=true;
+ BodyMesh=CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ContainerBody"));
+ BodyMesh->SetupAttachment(RootComponent);
+ BodyMesh->SetCollisionProfileName(TEXT("BlockAllDynamic"));
+ LidMesh=CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ContainerLid"));
+ LidMesh->SetupAttachment(RootComponent);
+ LidMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+ LidMesh->SetCanEverAffectNavigation(false);
  Loot=CreateDefaultSubobject<UInventoryComponent>(TEXT("Loot"));Loot->Slots.Reset();
  PrimaryActorTick.bCanEverTick=true;
 }
 void AExtractionChest::BeginPlay()
 {
  Super::BeginPlay();
- // 容器本身没有模型；把附近的展示模型映射到本容器，射线命中模型时通过 Owner
+ // 仅为旧式合并家具绑定搜索点，射线命中模型时通过 Owner
  // 解析到真正的容器，沿用的是美术模型原本的大小和位置，不额外加碰撞盒。
- if (UWorld* World = GetWorld())
+ if (UWorld* World = GetWorld(); World && !BodyMesh->GetStaticMesh())
  {
   TArray<FOverlapResult> Overlaps;
   FCollisionObjectQueryParams Objects;
@@ -84,6 +92,8 @@ void AExtractionChest::BeginPlay()
     }
     Loot->LoadContents(R->Items);
  }
+ if(bOpened) ApplyOpening(1.f);
+ SetActorTickEnabled(false);
  if(!HasAuthority() || !bPlaceGroundPoint)return;
  const FString GroundID=PointID+TEXT("/Ground");
  for(TActorIterator<ARaidGroundLoot> It(GetWorld());It;++It)if(It->PointID==GroundID)return;
@@ -111,12 +121,15 @@ void AExtractionChest::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 {
  Super::GetLifetimeReplicatedProps(OutLifetimeProps);
  DOREPLIFETIME(AExtractionChest, LootVersion);
+ DOREPLIFETIME(AExtractionChest, bOpened);
+ DOREPLIFETIME(AExtractionChest, bLocked);
 }
 bool AExtractionChest::AddObserver(ARuinsMapCharacter* Player)
 {
  if(!HasAuthority()||!IsValid(Player)||!Player->CanPerformAuthorityAction()||!CanSearch(Player))return false;
  if(!Observers.Contains(Player)) ++AccessGeneration;
  Observers.Add(Player);
+ SetActorTickEnabled(true);
  return true;
 }
 void AExtractionChest::RemoveObserver(ARuinsMapCharacter* Player)
@@ -141,10 +154,34 @@ void AExtractionChest::NotifyObservers()
    Player->ClientOpenRaidContainer(this,Loot->GetGridItems(),Loot->GridWidth,Loot->GridHeight,LootVersion,AccessGeneration);
  }
 }
+void AExtractionChest::ApplyOpening(float Alpha)
+{
+ if(!LidMesh->GetStaticMesh())return;
+ // 两件网格共用底部原点，围绕铰链转动时补偿原点偏移。
+ const float T=Alpha*Alpha*(3.f-2.f*Alpha);
+ const FQuat Rotation=FQuat::Slerp(FQuat::Identity,OpenRotation.Quaternion(),T);
+ const FVector Shift=OpenPivot-Rotation.RotateVector(OpenPivot)+OpenOffset*T;
+ LidMesh->SetRelativeLocationAndRotation(Shift,Rotation);
+}
+void AExtractionChest::OnRep_Opened()
+{
+ if(!bOpened || !HasActorBegunPlay() || GetNetMode()==NM_DedicatedServer || !LidMesh->GetStaticMesh())return;
+ OpeningTime=0.55f;
+ SetActorTickEnabled(true);
+}
 void AExtractionChest::Tick(float DeltaSeconds)
 {
  Super::Tick(DeltaSeconds);
- if(!HasAuthority()||Observers.IsEmpty())return;
+ if(OpeningTime>0.f)
+ {
+  OpeningTime=FMath::Max(0.f,OpeningTime-DeltaSeconds);
+  ApplyOpening(1.f-OpeningTime/0.55f);
+ }
+ if(!HasAuthority()||Observers.IsEmpty())
+ {
+  if(OpeningTime<=0.f)SetActorTickEnabled(false);
+  return;
+ }
  TArray<TWeakObjectPtr<ARuinsMapCharacter>> Snapshot=Observers.Array();
  for(const auto& Weak:Snapshot)
  {
@@ -169,7 +206,7 @@ void AExtractionChest::EndPlay(const EEndPlayReason::Type EndPlayReason)
 }
 bool AExtractionChest::CanSearch(const AActor* Player)const
 {
- if(!IsValid(Player)||bLocked||GetDistanceTo(Player)>200.f)return false;
+ if(!IsValid(Player)||bLocked||GetDistanceTo(Player)>220.f)return false;
  FHitResult Hit;FVector End=GetActorLocation()+FVector(0,0,35);
  return !GetWorld()->LineTraceSingleByChannel(Hit,Player->GetActorLocation()+FVector(0,0,35),End,ECC_Visibility,FCollisionQueryParams(SCENE_QUERY_STAT(SearchChest),false,Player))
  || Hit.GetActor()==this || (Hit.GetActor() && Hit.GetActor()->ActorHasTag(TEXT("RuinsLootVisual")) && FVector::Dist(Hit.ImpactPoint,End)<=100);
@@ -195,7 +232,7 @@ bool AExtractionChest::Open(ACombatCharacter* Player)
   if(ChainGroup=="Astral_Key")Loot->ReceiveLoot("StarRubbing",1);
   if(!RelicID.IsNone())Loot->ReceiveLoot(RelicID,1);
   P->Roll(Loot,Random);
-  bOpened=true;SyncLoot();Mode->AddGold(GoldReward);
+  bOpened=true;OnRep_Opened();SyncLoot();Mode->AddGold(GoldReward);
   UnlockLinkedChests();
   OnOpened();
  }
@@ -223,7 +260,7 @@ AExtractionGold::AExtractionGold() { RootComponent=CreateDefaultSubobject<UScene
 bool AExtractionGold::Collect(ACombatCharacter* Player)
 {
  ASurvivalGameMode* Mode=GetWorld()->GetAuthGameMode<ASurvivalGameMode>();
- if (!HasAuthority() || bCollected || !Mode || Player!=Mode->GetRunPlayer() || !IsValid(Player) || GetDistanceTo(Player)>200.f || !Mode->AddGold(Amount)) return false;
+ if (!HasAuthority() || bCollected || !Mode || Player!=Mode->GetRunPlayer() || !IsValid(Player) || GetDistanceTo(Player)>220.f || !Mode->AddGold(Amount)) return false;
  bCollected=true; Destroy(); return true;
 }
 bool AExtractionChest::CanInteract_Implementation(AActor* Interactor)
@@ -256,7 +293,7 @@ void AExtractionChest::Interact_Implementation(AActor* Interactor)
         if (!ChainGroup.IsNone())
             for (TActorIterator<ARuinsMapDoor> It(GetWorld()); It; ++It)
                 if (It->KeyId == ChainGroup) { Player->GrantKey(ChainGroup); break; }
-        Player->NotifyRaidInteraction(FString::Printf(TEXT("已搜索 · +%d 金币"), GoldReward));
+        Player->NotifyRaidInteraction(GoldReward>0 ? FString::Printf(TEXT("已搜索 · +%d 金币"), GoldReward) : TEXT("已搜索 · ")+LootLabel());
     }
     else
     {
