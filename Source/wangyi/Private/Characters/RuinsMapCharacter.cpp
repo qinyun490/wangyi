@@ -2005,19 +2005,42 @@ bool ARuinsMapCharacter::ExecuteGearSkill(bool Armor)
   int32 Energy=I.Energy<0?G->MaxEnergy:FMath::Min(I.Energy,G->MaxEnergy);
   int32 Life=I.Durability<0?G->Life:I.Durability;
   if(Energy<G->Cost || Life<=0){NotifyRaidInteraction(TEXT("能量或耐久不足，请充能或维护"));return false;}
-  if(G->Power==EGearPower::Restore && Health>=MaxHealth)return false;
+  auto* Custom=G->Ability.LoadSynchronous();
+  if(!G->Ability.IsNull() && (!Custom || !GetAbilitySystemComponent()))
+  {
+   NotifyRaidInteraction(TEXT("装备技能不可用"));
+   return false;
+  }
+  if(!Custom && G->Power==EGearPower::Restore && Health>=MaxHealth)return false;
   CancelItemUse();
+  const float PreviousReady=Ready;
   Ready=Now+FMath::Max(1.f,G->Cooldown);
   if(!I.InstanceId.IsValid())I.InstanceId=FGuid::NewGuid();
+  const FGuid UsedId=I.InstanceId;
+  const int32 OldEnergy=I.Energy, OldLife=I.Durability;
   I.Energy=Energy-G->Cost;I.Durability=Life-1;
-  NotifyRaidInteraction(FString::Printf(TEXT("能量 %d/%d · 耐久 %d"),I.Energy,G->MaxEnergy,I.Durability));
+  if(Custom)
+  {
+   FGameplayAbilitySpec Spec(Custom);
+   if(!GetAbilitySystemComponent()->GiveAbilityAndActivateOnce(Spec).IsValid())
+   {
+    Ready=PreviousReady;
+    for(auto& Current:InventoryComponent->Slots)
+    {
+     if(Current.Item.InstanceId!=UsedId)continue;
+     Current.Item.Energy=OldEnergy;
+     Current.Item.Durability=OldLife;
+     break;
+    }
+    RefreshHandWeapon();
+    NotifyRaidInteraction(TEXT("装备技能未能发动"));
+    return false;
+   }
+  }
+  NotifyRaidInteraction(FString::Printf(TEXT("能量 %d/%d · 耐久 %d"),Energy-G->Cost,G->MaxEnergy,Life-1));
   RefreshHandWeapon();
   if(auto* Sound=G->Sound.LoadSynchronous())UGameplayStatics::PlaySoundAtLocation(this,Sound,GetActorLocation());
-  if(auto* Custom=G->Ability.LoadSynchronous()){
-   FGameplayAbilitySpec Spec(Custom);
-   GetAbilitySystemComponent()->GiveAbilityAndActivateOnce(Spec);
-   return true;
-  }
+  if(Custom)return true;
   TGuardValue<bool> Power(bPowerHit,true);
   FVector Eye;FRotator Aim;GetActorEyesViewPoint(Eye,Aim);
   FCollisionQueryParams Params(SCENE_QUERY_STAT(GearSkill),false,this);

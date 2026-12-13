@@ -196,9 +196,19 @@ void AQuestHubMode::RequestCampMatch(ACampResident* Resident, const FGuid& Id, b
     }
 
     auto* Account = LoadCampAccount(Player->Credential);
-    if (!Account || !RecoverAccount(*Account, Player->Credential) || Account->LockedRaid.IsValid() ||
-        CampRequests.Num() >= 256 || PendingRaids.ContainsByPredicate([Account](const FPendingRaid& Raid)
-        { return Raid.Accounts.Contains(Account->AccountId); }))
+    if (!Account || !RecoverAccount(*Account, Player->Credential))
+    {
+        Resident->ClientCampMatchState(Id, TEXT("account_error"));
+        return;
+    }
+    // 已结算的席位可重新排队，其他玩家仍在旧房间中不会占用该席位的配装。
+    if (Account->LockedRaid.IsValid() || PendingRaids.ContainsByPredicate([Account](const FPendingRaid& Raid)
+        { return !Raid.bDispatched && Raid.Accounts.Contains(Account->AccountId); }))
+    {
+        Resident->ClientCampMatchState(Id, TEXT("locked"));
+        return;
+    }
+    if (CampRequests.Num() >= 256)
     {
         Resident->ClientCampMatchState(Id, TEXT("busy"));
         return;
@@ -208,7 +218,7 @@ void AQuestHubMode::RequestCampMatch(ACampResident* Resident, const FGuid& Id, b
         if (Other.Value.AccountId == Account->AccountId &&
             (Other.Value.Response == TEXT("queued") || Other.Value.Response == TEXT("starting")))
         {
-            Resident->ClientCampMatchState(Id, TEXT("busy"));
+            Resident->ClientCampMatchState(Id, TEXT("duplicate"));
             return;
         }
     }

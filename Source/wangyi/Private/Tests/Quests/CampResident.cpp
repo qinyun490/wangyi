@@ -300,6 +300,9 @@ void ACampResident::ApplyMatchResponse(const FString& State)
     else if (State == TEXT("cancelled")) MatchStatus = TEXT("已取消匹配");
     else if (State == TEXT("failed") || State == TEXT("expired")) MatchStatus = TEXT("房间准备失败，可再次匹配");
     else if (State == TEXT("busy")) MatchStatus = TEXT("匹配队列已满，请稍后再试");
+    else if (State == TEXT("locked")) MatchStatus = TEXT("上局配装仍锁定，请等待结算");
+    else if (State == TEXT("duplicate")) MatchStatus = TEXT("该账号已在匹配或准备房间");
+    else if (State == TEXT("account_error")) MatchStatus = TEXT("账号读取或结算恢复失败，请稍后重试");
     else MatchStatus = TEXT("无法连接匹配服务");
 }
 
