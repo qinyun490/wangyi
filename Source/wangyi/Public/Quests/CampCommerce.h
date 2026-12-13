@@ -13,19 +13,45 @@ struct FCampIngredient
     UPROPERTY(EditAnywhere, meta=(DisplayName="每次合成用量", ToolTip="每次合成的基础消耗量，会受合成台等级影响。", ClampMin="1"), Category="配方原料") int32 Count = 1;
 };
 
+UENUM(meta=(ScriptName="CampRequirementKind"))
+enum class ECampRequirement:uint8 {
+ Shop UMETA(DisplayName="商店等级"), Craft UMETA(DisplayName="合成台等级"), Storage UMETA(DisplayName="仓库等级"),
+ Quest UMETA(DisplayName="完成任务"), Stat UMETA(DisplayName="训练等级"), Escape UMETA(DisplayName="撤离次数"),
+ Reputation UMETA(DisplayName="商人信誉"), Kill UMETA(DisplayName="击杀记录"), Submitted UMETA(DisplayName="累计提交"), Blueprint UMETA(DisplayName="图纸登记") };
+USTRUCT()
+struct FCampRequirement
+{
+ GENERATED_BODY()
+ UPROPERTY(EditAnywhere,meta=(DisplayName="条件")) ECampRequirement Kind=ECampRequirement::Craft;
+ UPROPERTY(EditAnywhere,meta=(DisplayName="任务、属性、怪物或材料标识")) FName Key;
+ UPROPERTY(EditAnywhere,meta=(DisplayName="最低要求",ClampMin="1")) int32 Count=1;
+ UPROPERTY(EditAnywhere,meta=(DisplayName="提示文字")) FString Hint;
+};
+USTRUCT()
+struct FCampGate
+{
+ GENERATED_BODY()
+ UPROPERTY(EditAnywhere,meta=(DisplayName="全部满足")) TArray<FCampRequirement> All;
+ UPROPERTY(EditAnywhere,meta=(DisplayName="至少满足一项（空则忽略）")) TArray<FCampRequirement> Any;
+ FString Check(const class URuinsQuestSave* State)const;
+};
 USTRUCT(meta=(DisplayName="合成配方"))
-struct FCampRecipe
+struct FCampRecipe : public FTableRowBase
 {
     GENERATED_BODY()
+    UPROPERTY(EditAnywhere,meta=(DisplayName="解锁条件")) FCampGate Gate;
+    UPROPERTY(EditAnywhere,meta=(DisplayName="委托币",ClampMin="0")) int32 Fee=0;
     UPROPERTY(EditAnywhere, Category="合成配方", meta=(DisplayName="产物标识")) FName Product;
     UPROPERTY(EditAnywhere, meta=(DisplayName="每次产出数量", ClampMin="1"), Category="合成配方") int32 Yield = 1;
     UPROPERTY(EditAnywhere, meta=(DisplayName="所需原料", TitleProperty="Item"), Category="合成配方") TArray<FCampIngredient> Materials;
 };
 
 USTRUCT(meta=(DisplayName="商店定价"))
-struct FCampPrice
+struct FCampPrice : public FTableRowBase
 {
     GENERATED_BODY()
+    UPROPERTY(EditAnywhere,meta=(DisplayName="购买条件")) FCampGate BuyGate;
+    UPROPERTY(EditAnywhere,meta=(DisplayName="回收条件")) FCampGate SellGate;
     UPROPERTY(EditAnywhere, Category="商店定价", meta=(DisplayName="物品标识")) FName Item;
     UPROPERTY(EditAnywhere, Category="商店定价", meta=(DisplayName="仅向玩家回收", ToolTip="勾选后玩家可向商店出售此物品，但无法从商店购买。")) bool bSellOnly=false;
     UPROPERTY(EditAnywhere, meta=(DisplayName="玩家购买单价", ToolTip="玩家购买一件物品需要支付的委托币。", ClampMin="1"), Category="商店定价") int32 Buy = 1;
@@ -77,5 +103,7 @@ struct FCampQuote
     TArray<FInventoryItem> Items;
     TMap<int32,int32> Consumed;
     TMap<int32,int32> Added;
+    FName Training;
+    int32 Rank=0;
 };
 

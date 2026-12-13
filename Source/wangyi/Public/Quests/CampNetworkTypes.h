@@ -79,6 +79,7 @@ struct FCampNetworkSnapshot
     UPROPERTY() int32 DeltaBaseRevision = INDEX_NONE;
     UPROPERTY() int32 Credits = 0;
     UPROPERTY() int32 WarehouseRows = 32;
+    UPROPERTY() TArray<FName> Milestones;
     UPROPERTY() int32 ShopLevel = 1;
     UPROPERTY() int32 CraftLevel = 1;
     UPROPERTY() int32 StorageLevel = 1;

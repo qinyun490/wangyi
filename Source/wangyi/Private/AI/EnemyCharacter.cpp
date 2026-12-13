@@ -68,6 +68,7 @@ void AEnemyCharacter::Died()
 	if (!HasAuthority() || DeathStart >= 0.0) return;
     const AGameStateBase* State = GetWorld()->GetGameState();
     DeathStart = State ? State->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+    if(LastAttacker)if(auto* P=Cast<ARuinsMapCharacter>(LastAttacker->GetPawn()))++P->RaidKills.FindOrAdd(GetClass()->GetFName());
     GetDefault<URaidLootSettings>()->DropFor(this);
     AAIController* AI = Cast<AAIController>(GetController());
     if (AI)

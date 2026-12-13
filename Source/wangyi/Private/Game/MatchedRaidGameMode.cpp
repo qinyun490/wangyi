@@ -1,4 +1,5 @@
 #include "Game/MatchedRaidGameMode.h"
+#include "Gameplay/RaidDesign.h"
 #include "Game/RaidExtractionReceipt.h"
 #include "Game/RaidAccountSave.h"
 #include "Game/RuinsGridMap.h"
@@ -493,6 +494,7 @@ void AMatchedRaidGameMode::Tick(float DeltaSeconds)
             Pawn->BeginRaidRequestSession(MatchRequestSessionId);
             Pawn->SetNetworkRaidPlayerCount(RaidPlayerCount);
             Pawn->InitializeRaidSafe(Loadouts[Participant.Seat].Safe, Definitions);
+            Pawn->ApplyTraining(Loadouts[Participant.Seat].Milestones);
             if (!Pawn->GetRaidSafe())
             {
                 bInitialized = false;
@@ -643,6 +645,7 @@ void AMatchedRaidGameMode::FinishParticipant(FParticipant& Participant, EExtract
             if (auto* Pawn = Participant.Pawn.Get())
             {
                 const TArray<FInventoryItem> FinalPack = Pawn->InventoryComponent->Contents();
+                Participant.Receipt->Kills=Pawn->RaidKills;
                 Participant.Receipt->FinalPack = FinalPack;
                 if (auto* Safe = Pawn->GetRaidSafe()) Participant.Receipt->FinalSafe = Safe->Contents();
                 Participant.Receipt->bHasFinalSnapshot = true;
@@ -677,6 +680,27 @@ void AMatchedRaidGameMode::FinishParticipant(FParticipant& Participant, EExtract
     Participant.Outcome = Outcome;
     if (auto* Pawn = Participant.Pawn.Get())
     {
+        // 结算落盘后才释放战利品，保险箱不参与死亡掉落。
+        if(Outcome==EExtractionResult::Dead && Participant.Receipt.IsValid()){
+            int32 Index=0;
+            for(auto I:Participant.Receipt->FinalPack){
+                auto* Def=Pawn->InventoryComponent->GetDefinition(I.ItemID);
+                if(!Def || !Def->AllowDrop || I.IsEmpty())continue;
+                const float Angle=Index++*2.4f;
+                FVector Start=Pawn->GetActorLocation()+FVector(FMath::Cos(Angle),FMath::Sin(Angle),0)*FMath::Min(100.f,12.f*Index);
+                FHitResult Floor;
+                FCollisionQueryParams Params(SCENE_QUERY_STAT(RaidDeathLoot),false,Pawn);
+                if(GetWorld()->LineTraceTestByChannel(Pawn->GetActorLocation(),Start,ECC_Visibility,Params))Start=Pawn->GetActorLocation();
+                if(!GetWorld()->LineTraceSingleByChannel(Floor,Start,Start-FVector(0,0,300),ECC_WorldStatic,Params))continue;
+                FTransform T(Floor.ImpactPoint+FVector(0,0,8));
+                auto* Ground=GetWorld()->SpawnActorDeferred<ARaidGroundLoot>(ARaidGroundLoot::StaticClass(),T);
+                if(!Ground)continue;
+                I.Container=EContainerType::Grid;I.SlotIndex=INDEX_NONE;I.GridX=I.GridY=0;
+                Ground->PointID=FGuid::NewGuid().ToString();
+                auto& Record=GetWorld()->GetSubsystem<URaidLootState>()->Records.FindOrAdd(Ground->PointID);
+                Record.Items={I};Record.Searched=true;Ground->FinishSpawning(T);
+            }
+        }
         if (Outcome != EExtractionResult::Extracted)
             Pawn->InventoryComponent->ClearInventory();
         Pawn->SetNetworkRaidStatus(Remaining, 0.f, bExitOpen, uint8(Outcome));

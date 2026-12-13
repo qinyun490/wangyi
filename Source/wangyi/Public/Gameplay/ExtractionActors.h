@@ -57,6 +57,9 @@ private:
  UFUNCTION() void OnRep_Opened();
  void ApplyOpening(float Alpha);
  float OpeningTime=0.f;
+ float OpeningDuration=.55f;
+ TSet<TWeakObjectPtr<ARuinsMapCharacter>> Searching;
+ void FinishSearch(ARuinsMapCharacter* Player);
  TSet<TWeakObjectPtr<ARuinsMapCharacter>> Observers;
  /** 容器打开/关闭的访问代数；客户端用它拒绝关闭后迟到的旧打开消息。 */
  int32 AccessGeneration = 0;

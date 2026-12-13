@@ -1,3 +1,4 @@
+#include "Gameplay/RaidDesign.h"
 #include "Quests/RuinsQuests.h"
 #include "Quests/CampNetworkComponent.h"
 #include "Game/RaidAccountSave.h"
@@ -17,6 +18,8 @@ void URuinsQuests::InitStorage()
     Warehouse->Slots.Reset();Safe->Slots.Reset();
     Warehouse->GridWidth=8;Warehouse->GridHeight=State->WarehouseRows;
     Safe->GridWidth=3;Safe->GridHeight=3;
+    URaidDesign::Capacity(State->Milestones,CampPack,Safe);
+    if(State->GridVersion==0)if(auto* D=URaidDesign::Get())Warehouse->GridHeight=FMath::Clamp(D->Rows,4,128);
     auto* Table=NewObject<UDataTable>(this);
     Table->RowStruct=FItemDefinition::StaticStruct();
     Warehouse->ItemTable=Safe->ItemTable=CampPack->ItemTable=Table;
@@ -44,11 +47,43 @@ void URuinsQuests::InitStorage()
                 Remaining-=Stack;
             }
         }
-        Safe->AddItemAuto(TEXT("SurveyBlade"));
+        CampPack->AddItemToSlot(TEXT("SurveyBlade"),0);
+        N->PackItems=CampPack->Contents();
         Warehouse->AddItemAuto(TEXT("StoneVest"));
         N->WarehouseRows=Warehouse->GridHeight;N->WarehouseItems=Warehouse->Contents();N->SafeItems=Safe->Contents();
-        N->Stash.Reset();N->GridVersion=1;
+        N->Stash.Reset();N->GridVersion=2;
         if(!Commit(N)) {Error=TEXT("旧仓库尚未迁移，请检查存档写入权限");bWritable=false;}
+    }
+    // 旧版物品尺寸变化后重新排布，无法放回原容器的物品移至仓库。
+    if(State->GridVersion==1 && !UsesRemoteCamp()){
+        auto* N=DuplicateObject(State.Get(),this);
+        TArray<FInventoryItem> Overflow;
+        auto Repack=[&](UInventoryComponent* B,TArray<FInventoryItem>& Items,bool Expand){
+            TArray<FInventoryItem> Kept;
+            for(auto I:Items){
+                if(I.Container==EContainerType::Slot){Kept.Add(I);continue;}
+                int W=1,H=1;B->GetItemSize(I.ItemID,W,H);
+                if(!B->GetDefinition(I.ItemID) || FMath::Min(W,H)>8){Kept.Add(I);continue;}
+                bool Fit=false;
+                do {
+                    for(int R=0;R<2 && !Fit;++R)
+                    for(int Y=0;Y<B->GridHeight && !Fit;++Y)
+                    for(int X=0;X<B->GridWidth && !Fit;++X)
+                        if(B->CanPlaceInGrid(I.ItemID,R!=0,X,Y)){
+                            Fit=true;I.GridX=X;I.GridY=Y;I.bRotated=R!=0;
+                        }
+                    if(!Fit && Expand)++B->GridHeight;
+                }while(!Fit && Expand && B->GridHeight<512);
+                if(Fit || Expand){Kept.Add(I);B->LoadContents(Kept);}
+                else Overflow.Add(I);
+            }
+            Items=Kept;
+        };
+        Repack(Safe,N->SafeItems,false);Repack(CampPack,N->PackItems,false);
+        int32 Id=0;for(auto& I:N->WarehouseItems)Id=FMath::Max(Id,I.UID);
+        for(auto I:Overflow){I.UID=++Id;N->WarehouseItems.Add(I);}
+        Repack(Warehouse,N->WarehouseItems,true);N->WarehouseRows=Warehouse->GridHeight;N->GridVersion=2;
+        if(!Commit(N))bWritable=false;
     }
     Warehouse->LoadContents(State->WarehouseItems);
     Safe->LoadContents(State->SafeItems);
@@ -69,10 +104,14 @@ bool URuinsQuests::BeginRun(UInventoryComponent* Bag)
             N->ItemCatalog.RemoveAll([D](const FItemDefinition& Old){return Old.ItemID==D->ItemID;});
             N->ItemCatalog.Add(*D);
         }
+    for(const auto* Group:{&State->PackItems,&State->SafeItems})
+        for(auto& Item:*Group)if(auto* D=Warehouse->GetDefinition(Item.ItemID);D && !D->AllowRaid){Error=TEXT("请先存入禁止带入遗迹的物品");return false;}
     const auto Loadout=State->PackItems;
     if(!Commit(N))return false;
+    URaidDesign::Capacity(State->Milestones,Bag,Safe);
     Bag->ItemTable=Warehouse->ItemTable;
     if(!Loadout.IsEmpty()) Bag->LoadContents(Loadout);
+    if(auto* P=Cast<ARuinsMapCharacter>(Bag->GetOwner()))P->ApplyTraining(State->Milestones);
     CampPack->LoadContents({});RunBag=Bag;bRun=true;bSurveyed=false;
     return true;
 }
@@ -163,6 +202,8 @@ bool URuinsQuests::ApplyCampSnapshot(const FCampCommandResponse& Response)
     }
 
     RemoteCampRevision = Remote.Revision;
+    State->Milestones=Remote.Milestones;
+    URaidDesign::Capacity(State->Milestones,CampPack,Safe);
     State->Credits = Remote.Credits;
     State->WarehouseRows = Remote.WarehouseRows;
     State->ShopLevel = Remote.ShopLevel;
@@ -334,6 +375,8 @@ bool URuinsQuests::TransferItem(UInventoryComponent* From,int32 UID,UInventoryCo
         return C && (Hub() ? C==Safe || C==Warehouse || C==CampPack : bRun && (C==RunBag.Get() || C==Safe || (Player && Player->CanUseLoot(C))));
     };
     if(!Allowed(From) || !Allowed(To))return false;
+    FInventoryItem Held;
+    if(To==Safe && From->FindItem(UID,Held))if(auto* D=From->GetDefinition(Held.ItemID);D && !D->AllowSafe)return false;
     const auto Before=From->Contents(),Other=To->Contents();
     if(Cast<ARaidGroundLoot>(To->GetOwner()))return false;
     if (!To->MoveDraggedItem(From,UID,Rotated,Cell,Slot)) return false;

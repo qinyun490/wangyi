@@ -22,6 +22,7 @@ public:
     /** 最终保险箱布局；死亡时也保留。 */
     UPROPERTY() TArray<FInventoryItem> FinalSafe;
 
+    UPROPERTY() TMap<FName,int32> Kills;
     UPROPERTY() FString ClaimTicket;
 
     bool SaveOnce();

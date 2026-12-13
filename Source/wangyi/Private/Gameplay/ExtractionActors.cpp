@@ -1,4 +1,5 @@
 #include "Gameplay/ExtractionActors.h"
+#include "Gameplay/RaidDesign.h"
 #include "Gameplay/RaidLoot.h"
 #include "Gameplay/RuinsMapDoor.h"
 #include "Components/BoxComponent.h"
@@ -83,6 +84,10 @@ void AExtractionChest::BeginPlay()
  if(PointID.IsEmpty())PointID=GetPathName();
  const bool Underground=GetLevel()->GetOutermost()->GetName().EndsWith(TEXT("L_地下")) || GetActorLocation().Z < -500;
  if(LootPool.IsNone())LootPool=Underground?TEXT("Altar"):((FCrc::StrCrc32(*GetName())%3)==0?TEXT("Armory"):TEXT("Crate"));
+ if(auto* D=URaidDesign::Get())if(auto* A=D->Caches.FindRef(LootPool).Get()){
+  OpeningDuration=FMath::Max(.1f,A->OpenTime);
+  if(!A->Body.IsNull())BodyMesh->SetStaticMesh(A->Body.LoadSynchronous());
+ }
  auto* State=GetWorld()->GetSubsystem<URaidLootState>();
  if(!ChainGroup.IsNone() && State->UnlockedChains.Contains(ChainGroup))bLocked=false;
  if(auto R=State->Records.Find(PointID)){
@@ -166,7 +171,7 @@ void AExtractionChest::ApplyOpening(float Alpha)
 void AExtractionChest::OnRep_Opened()
 {
  if(!bOpened || !HasActorBegunPlay() || GetNetMode()==NM_DedicatedServer || !LidMesh->GetStaticMesh())return;
- OpeningTime=0.55f;
+ OpeningTime=OpeningDuration;
  SetActorTickEnabled(true);
 }
 void AExtractionChest::Tick(float DeltaSeconds)
@@ -175,7 +180,7 @@ void AExtractionChest::Tick(float DeltaSeconds)
  if(OpeningTime>0.f)
  {
   OpeningTime=FMath::Max(0.f,OpeningTime-DeltaSeconds);
-  ApplyOpening(1.f-OpeningTime/0.55f);
+  ApplyOpening(1.f-OpeningTime/OpeningDuration);
  }
  if(!HasAuthority()||Observers.IsEmpty())
  {
@@ -225,6 +230,7 @@ bool AExtractionChest::Open(ACombatCharacter* Player)
  {
   auto P=GetDefault<URaidLootSettings>()->Find(LootPool);
   if(!P)return false;
+  if(!P->KeyItem.IsNone() && !Explorer->InventoryComponent->ConsumeOne(P->KeyItem))return false;
   if(auto* Bag=Player->FindComponentByClass<UInventoryComponent>())Loot->ItemTable=Bag->ItemTable;
   auto Random=GetWorld()->GetSubsystem<URaidLootState>()->Stream(PointID);
   Loot->GridWidth=FMath::Clamp(P->Width,1,8);Loot->GridHeight=FMath::Clamp(P->Height,1,9);
@@ -281,6 +287,25 @@ void AExtractionChest::Interact_Implementation(AActor* Interactor)
     auto* Player = Cast<ARuinsMapCharacter>(Interactor);
     if (!HasAuthority() || !Player) return;
 
+    if(Searching.Contains(Player))return;
+    auto* Pool=GetDefault<URaidLootSettings>()->Find(LootPool);
+    if(!bOpened && Pool && Pool->SearchSeconds>0 && CanSearch(Player)){
+        const float Time=Pool->SearchSeconds/(1.f+Player->SearchBonus*.01f);
+        Searching.Add(Player);
+        Player->NotifyRaidInteraction(FString::Printf(TEXT("搜索中 · %.1f 秒，离开会中断"),Time));
+        FTimerHandle Timer;
+        TWeakObjectPtr<ARuinsMapCharacter> Weak(Player);
+        const FVector At=Player->GetActorLocation();
+        GetWorldTimerManager().SetTimer(Timer,FTimerDelegate::CreateWeakLambda(this,[this,Weak,At]{
+            Searching.Remove(Weak);
+            if(Weak.IsValid() && FVector::DistSquared(At,Weak->GetActorLocation())<6400)FinishSearch(Weak.Get());
+        }),FMath::Max(.1f,Time),false);
+        return;
+    }
+    FinishSearch(Player);
+}
+void AExtractionChest::FinishSearch(ARuinsMapCharacter* Player)
+{
     const bool bFirstSearch = !bOpened;
     if (!Open(Player))
     {

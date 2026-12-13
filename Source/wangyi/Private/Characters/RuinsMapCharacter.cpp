@@ -1,4 +1,8 @@
 #include "Characters/RuinsMapCharacter.h"
+#include "Gameplay/RaidDesign.h"
+#include "Gameplay/RuinsBossBeam.h"
+#include "EngineUtils.h"
+#include "Sound/SoundBase.h"
 #include "Abilities/RuinsAttributes.h"
 #include "Abilities/RuinsEncumbrance.h"
 #include "Abilities/RuinsItemEffects.h"
@@ -407,7 +411,7 @@ void AMyCharacter::InteractPressed()
 			const float Distance = GetDistanceTo(*It);
 			if (Distance <= BestDistance) { BestDistance = Distance; Nearest = *It; }
 		}
-		if (AExtractionChest* Chest = Cast<AExtractionChest>(Nearest)) { Chest->Open(this); return; }
+		if (AExtractionChest* Chest = Cast<AExtractionChest>(Nearest)) { IInteractable::Execute_Interact(Chest,this); return; }
 		if (AExtractionGold* GoldPickup = Cast<AExtractionGold>(Nearest)) { GoldPickup->Collect(this); return; }
 		OnInteract();
 	}
@@ -481,6 +485,8 @@ void ARuinsMapCharacter::SetupPlayerInputComponent(UInputComponent* Input)
     Input->BindKey(EKeys::SpaceBar, IE_Pressed, this, &ARuinsMapCharacter::MapJump);
     Input->BindKey(EKeys::SpaceBar, IE_Released, this, &ARuinsMapCharacter::MapStopJump);
     Input->BindKey(EKeys::E, IE_Pressed, this, &ARuinsMapCharacter::MapInteract);
+    Input->BindKey(EKeys::Q, IE_Pressed, this, &ARuinsMapCharacter::GearSkill);
+    Input->BindKey(EKeys::F, IE_Pressed, this, &ARuinsMapCharacter::ArmorSkill);
     Input->BindKey(EKeys::Tab, IE_Pressed, this, &ARuinsMapCharacter::ToggleStorage);
     Input->BindKey(EKeys::M, IE_Pressed, this, &ARuinsMapCharacter::ToggleTacticalMap);
     Input->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &ARuinsMapCharacter::MapFire);
@@ -591,7 +597,7 @@ void ARuinsMapCharacter::PostInitializeComponents()
     }
 }
 
-float ARuinsMapCharacter::GetStaminaFraction() const { return GetVitals()->GetStamina() / 100.f; }
+float ARuinsMapCharacter::GetStaminaFraction() const { return GetVitals()->GetStamina() / FMath::Max(1.f,GetVitals()->GetMaxStamina()); }
 
 void ARuinsMapCharacter::RefreshArmorEffects()
 {
@@ -617,13 +623,19 @@ void ARuinsMapCharacter::RefreshArmorEffects()
     }
 }
 
+namespace {const URaidGear* GearFor(const UInventoryComponent* Bag,FName ID);}
 bool ARuinsMapCharacter::CanUseStack(int32 UID, FInventoryItem& Stack) const
 {
     if (!CanPerformAuthorityAction() || bServerRaidInventoryOpen || !InventoryComponent->FindItem(UID, Stack)
         || Stack.Container != EContainerType::Grid || Stack.StackCount < 1) return false;
     const auto* Def = InventoryComponent->GetDefinition(Stack.ItemID);
     if (!Def || (Def->UseSeconds > 0.f && GetVelocity().SizeSquared() > 100.f)) return false;
-    return (Def->HealAmount > 0.f && Health < MaxHealth) || (Def->StaminaAmount > 0.f && GetVitals()->GetStamina() < 100.f);
+    if(Def->Recharge>0){
+        for(auto& Slot:InventoryComponent->Slots)
+            if(Slot.Item.Energy>=0)if(auto* G=GearFor(InventoryComponent,Slot.Item.ItemID);G && Slot.Item.Energy<G->MaxEnergy)return true;
+        return false;
+    }
+    return (Def->HealAmount > 0.f && Health < MaxHealth) || (Def->StaminaAmount > 0.f && GetVitals()->GetStamina() < GetVitals()->GetMaxStamina());
 }
 
 void ARuinsMapCharacter::Died()
@@ -688,12 +700,37 @@ void ARuinsMapCharacter::CancelItemUse()
 void ARuinsMapCharacter::Bandage(){ UseFirstStack("FieldWrap"); }
 void ARuinsMapCharacter::FirstAid(){ UseFirstStack("FieldKit"); }
 void ARuinsMapCharacter::Tonic(){ UseFirstStack("FocusTonic"); }
+namespace
+{
+const URaidGear* GearFor(const UInventoryComponent* Bag,FName ID)
+{
+    if(ID.IsNone())return nullptr;
+    const auto* Def=Bag?Bag->GetDefinition(ID):nullptr;
+    if(!Def || Def->Gear.IsNull())
+        if(auto* Table=GetDefault<URaidLootSettings>()->ItemDefinitions.LoadSynchronous())
+            Def=Table->FindRow<FItemDefinition>(ID,TEXT("装备表现"),false);
+    return Def?Def->Gear.LoadSynchronous():nullptr;
+}
+ERaidStrike StrikeFor(FName ID,const URaidGear* Gear)
+{
+    if(Gear && Gear->Strike!=ERaidStrike::Default)return Gear->Strike;
+    if(ID=="ScoutBow")return ERaidStrike::Bow;
+    if(ID=="SunMaul")return ERaidStrike::Hammer;
+    if(ID=="LanternCaster" || (Gear && Gear->Power==EGearPower::Beam))return ERaidStrike::Caster;
+    return ERaidStrike::Blade;
+}
+FName AmmoFor(ERaidStrike Style,const URaidGear* Gear)
+{
+    if(Gear && !Gear->Ammo.IsNone())return Gear->Ammo;
+    return Style==ERaidStrike::Bow?FName("StoneBolt"):FName("GlowRound");
+}
+}
 FName ARuinsMapCharacter::EquippedAttackItem() const
 {
     for (const auto& Slot : InventoryComponent->Slots)
     {
         const FName ID = Slot.Item.ItemID;
-        if (ID == "ScoutBow" || ID == "SurveyBlade" || ID == "LanternCaster" || ID == "SunMaul") return ID;
+        if (!ID.IsNone() && Slot.AcceptedType==EItemType::Weapon) return ID;
     }
     return NAME_None;
 }
@@ -703,6 +740,7 @@ void ARuinsMapCharacter::RefreshHandWeapon()
     if (!HasAuthority()) return;
     ++RaidInventoryVersion;
     RaidItems = InventoryComponent->Contents();
+    RaidSnapshot.Size={InventoryComponent->GridWidth,InventoryComponent->GridHeight};
     RaidSnapshot.Version = RaidInventoryVersion;
     RaidSnapshot.Items = RaidItems;
     VisibleWeapon = EquippedAttackItem();
@@ -1018,6 +1056,7 @@ void ARuinsMapCharacter::ServerTransferItem_Implementation(FRaidItemTransferRequ
         Fail(TEXT("物品已被移走"));
         return;
     }
+    if(Target==RaidSafe)if(auto* D=Source->GetDefinition(Item.ItemID);D && !D->AllowSafe){Fail(TEXT("该物品不能放入保险箱"));return;}
     if (Request.Slot < INDEX_NONE || Request.Slot >= Target->GetSlots().Num()
         || (Request.Slot == INDEX_NONE && (Request.Cell.X < 0 || Request.Cell.Y < 0
             || Request.Cell.X >= Target->GridWidth || Request.Cell.Y >= Target->GridHeight)))
@@ -1264,6 +1303,8 @@ void ARuinsMapCharacter::OnRep_RaidSnapshot()
     if (RaidSnapshot.Version < ClientRaidInventoryVersion) return;
     if (!InventoryComponent->ItemTable)
         InventoryComponent->ItemTable = GetDefault<URaidLootSettings>()->ItemDefinitions.LoadSynchronous();
+    InventoryComponent->GridWidth=RaidSnapshot.Size.X;
+    InventoryComponent->GridHeight=RaidSnapshot.Size.Y;
     InventoryComponent->LoadContents(RaidSnapshot.Items);
     RaidInventoryVersion = RaidSnapshot.Version;
     ClientRaidInventoryVersion = RaidSnapshot.Version;
@@ -1284,6 +1325,7 @@ void ARuinsMapCharacter::InitializeRaidSafe(const TArray<FInventoryItem>& Items,
 void ARuinsMapCharacter::RefreshRaidSafeSnapshot()
 {
     if (!HasAuthority() || !RaidSafe) return;
+    RaidSafeSnapshot.Size={RaidSafe->GridWidth,RaidSafe->GridHeight};
     RaidSafeSnapshot.Version = ++RaidSafeVersion;
     RaidSafeSnapshot.Items = RaidSafe->Contents();
     ForceNetUpdate();
@@ -1296,8 +1338,8 @@ void ARuinsMapCharacter::OnRep_RaidSafeSnapshot()
     if (!Quests) return;
     if (!Quests->Safe) Quests->InitStorage();
     if (!Quests->Safe) return;
-    Quests->Safe->GridWidth = 3;
-    Quests->Safe->GridHeight = 3;
+    Quests->Safe->GridWidth = RaidSafeSnapshot.Size.X;
+    Quests->Safe->GridHeight = RaidSafeSnapshot.Size.Y;
     if (!Quests->Safe->ItemTable)
         Quests->Safe->ItemTable = GetDefault<URaidLootSettings>()->ItemDefinitions.LoadSynchronous();
     Quests->Safe->LoadContents(RaidSafeSnapshot.Items);
@@ -1316,12 +1358,15 @@ void ARuinsMapCharacter::ApplyHeldWeapon(FName Next)
     Locomotion->StopAttack();
     HandWeapon->SetStaticMesh(Next == "ScoutBow" ? CrossbowModel.Get()
         : Next == "SurveyBlade" ? SwordModel.Get() : Next == "SunMaul" ? HammerModel.Get() : nullptr);
+    if(auto* G=GearFor(InventoryComponent,Next))if(auto* Model=G->Model.LoadSynchronous())HandWeapon->SetStaticMesh(Model);
     SetWeaponGrip();
 }
 
 void ARuinsMapCharacter::SetWeaponGrip()
 {
-    const bool bBow = HeldItem == "ScoutBow";
+    const auto* Gear=GearFor(InventoryComponent,HeldItem);
+    const auto Style=StrikeFor(HeldItem,Gear);
+    const bool bBow=Style==ERaidStrike::Bow || Style==ERaidStrike::Caster;
     if (!HandWeapon->GetStaticMesh()) return;
     const auto* Body = GetMesh()->GetSkeletalMeshAsset();
     const FTransform Hand(Body->GetComposedRefPoseMatrix(TEXT("hand_r")));
@@ -1332,9 +1377,9 @@ void ARuinsMapCharacter::SetWeaponGrip()
     const FQuat GripRotation = bBow ? FQuat(-.8268989, -.0492736, .2202329, .5150804)
         : FQuat(FVector::UpVector, FMath::DegreesToRadians(115.f)) * FQuat(FVector::ForwardVector, FMath::DegreesToRadians(-52.f));
     const FQuat Facing = GripRotation * WeaponAxis;
-    const FVector Grip = bBow ? FVector(-13,0,4.3) : FVector(0,0,HeldItem == "SunMaul" ? 13.f : 7.8f);
+    const FVector Grip = bBow ? FVector(-13,0,4.3) : FVector(0,0,Style==ERaidStrike::Hammer ? 13.f : 7.8f);
     const FTransform Weapon(Facing, Palm - Facing.RotateVector(Grip));
-    HandWeapon->SetRelativeTransform(Weapon.GetRelativeTransform(Hand));
+    HandWeapon->SetRelativeTransform((Gear?Gear->GripOffset:FTransform::Identity)*Weapon.GetRelativeTransform(Hand));
 }
 
 void ARuinsMapCharacter::MapFire()
@@ -1366,38 +1411,38 @@ void ARuinsMapCharacter::MulticastAttackMotion_Implementation(bool bBow)
 
 void ARuinsMapCharacter::StartAuthorityAttack()
 {
-    if (!CanResolveAttack() || Locomotion->IsAttacking()) return;
+    if (!CanResolveAttack() || bServerRaidInventoryOpen || Locomotion->IsAttacking()) return;
     CancelItemUse();
     const FName ID = EquippedAttackItem();
     if (ID.IsNone()) { ShowNotice(TEXT("请先装备武器")); return; }
     const float Now = GetWorld()->GetTimeSeconds();
-    if (ID == "SurveyBlade" || ID == "SunMaul")
+    if(Now<ShotReady)return;
+    auto* Gear=GearFor(InventoryComponent,ID);
+    const auto Style=StrikeFor(ID,Gear);
+    const float Interval=Gear?FMath::Clamp(Gear->Interval,0.f,60.f):0.f;
+    if (Style==ERaidStrike::Blade || Style==ERaidStrike::Hammer)
     {
         SwingHits.Reset();
         if (Locomotion->PlayAttack(SwordSlash, FSimpleDelegate(),
-            TDelegate<void(float, float)>::CreateUObject(this, &ARuinsMapCharacter::SweepMeleeWindow)))
+            TDelegate<void(float, float)>::CreateUObject(this, &ARuinsMapCharacter::SweepMeleeWindow))){
+            ShotReady=Now+Interval;
             MulticastAttackMotion(false);
+        }
         return;
     }
-    if (ID == "ScoutBow")
+    if(Style==ERaidStrike::Bow)
     {
-        const bool bBow = ID == "ScoutBow";
-        if (bBow && Now < ShotReady) return;
-        if (bBow && !InventoryComponent->GetGridItems().ContainsByPredicate([](const FInventoryItem& Item)
-            { return Item.ItemID == "StoneBolt" && Item.StackCount > 0; }))
-        {
-            ShowNotice(TEXT("背包弹药不足"));
-            return;
+        const FName Ammo=AmmoFor(Style,Gear);
+        if(!InventoryComponent->GetGridItems().ContainsByPredicate([Ammo](const FInventoryItem& Item)
+            {return Item.ItemID==Ammo && Item.StackCount>0;})){
+            NotifyRaidInteraction(TEXT("背包弹药不足"));return;
         }
-        if (Locomotion->PlayAttack(bBow ? CrossbowShot : SwordSlash,
-            FSimpleDelegate::CreateUObject(this, &ARuinsMapCharacter::ReleaseAttack, ID)) && bBow)
-        {
-            ShotReady = Now + .85f;
+        if(Locomotion->PlayAttack(CrossbowShot,FSimpleDelegate::CreateUObject(this,&ARuinsMapCharacter::ReleaseAttack,ID))){
+            ShotReady=Now+(Interval>0?Interval:.85f);
             MulticastAttackMotion(true);
         }
         return;
     }
-    if (ID == "LanternCaster" && Now < ShotReady) return;
     ReleaseAttack(ID);
 }
 
@@ -1409,15 +1454,17 @@ void ARuinsMapCharacter::ReleaseAttack(FName ID)
     if (const auto* PC = Cast<APlayerController>(GetController())) PC->GetPlayerViewPoint(Eye, Aim);
     else GetActorEyesViewPoint(Eye, Aim);
     const FVector Direction = Aim.Vector();
-    if (ID == "ScoutBow" || ID == "LanternCaster")
+    auto* Gear=GearFor(InventoryComponent,ID);
+    const auto Style=StrikeFor(ID,Gear);
+    if (Style==ERaidStrike::Bow || Style==ERaidStrike::Caster)
     {
-        const bool bBow = ID == "ScoutBow";
-        if (!InventoryComponent->ConsumeOne(bBow ? FName("StoneBolt") : FName("GlowRound")))
+        const bool bBow = Style==ERaidStrike::Bow;
+        if (!InventoryComponent->ConsumeOne(AmmoFor(Style,Gear)))
         {
             ShowNotice(TEXT("背包弹药不足"));
             return;
         }
-        if (!bBow) ShotReady = GetWorld()->GetTimeSeconds() + .55f;
+        if (!bBow) ShotReady=GetWorld()->GetTimeSeconds()+(Gear && Gear->Interval>0?FMath::Clamp(Gear->Interval,.15f,60.f):.55f);
         const FCollisionQueryParams Params(SCENE_QUERY_STAT(RuinsRanged), false, this);
         FVector Target = Eye + Direction * 6500.f;
         FHitResult AimHit;
@@ -1437,7 +1484,17 @@ void ARuinsMapCharacter::ReleaseAttack(FName ID)
 
 void ARuinsMapCharacter::ApplyWeaponDamage(AActor* Target, float Damage)
 {
-    if (!IsValid(Target) || (HasNetworkRaidStatus() && Target->IsA<ARuinsMapCharacter>())) return;
+    if(!HasAuthority() || !IsValid(Target) || Target==this)return;
+    const auto* Rules=URaidDesign::Get();
+    auto* G=GearFor(InventoryComponent,EquippedAttackItem());
+    if(G && !bPowerHit)Damage=G->BaseDamage;
+    if(auto* Other=Cast<ARuinsMapCharacter>(Target)){
+        if(!Rules || !Rules->EnablePvP || !HasNetworkRaidStatus() || !Other->HasNetworkRaidStatus() || !Other->CanPerformAuthorityAction())return;
+        Damage=FMath::Min(Rules->PlayerDamageCap,Damage*(G?G->PvP:.45f));
+    }else if(G){
+        const auto Path=Target->GetClass()->GetPathName();
+        Damage*=Path.Contains(TEXT("首领"))?G->Boss:G->PvE;
+    }
     const float Applied = UGameplayStatics::ApplyDamage(Target, Damage, GetController(), this, nullptr);
     if (Applied <= 0.f) return;
 
@@ -1459,7 +1516,8 @@ float ARuinsMapCharacter::GetHitFeedback(float& OutDamage) const
 bool ARuinsMapCharacter::ShowsRangedReticle() const
 {
     const FName Weapon = EquippedAttackItem();
-    return CanControl() && (Weapon == "ScoutBow" || Weapon == "LanternCaster");
+    const auto Style=StrikeFor(Weapon,GearFor(InventoryComponent,Weapon));
+    return CanControl() && (Style==ERaidStrike::Bow || Style==ERaidStrike::Caster);
 }
 
 void ARuinsMapCharacter::SweepMeleeWindow(float From, float To)
@@ -1469,7 +1527,7 @@ void ARuinsMapCharacter::SweepMeleeWindow(float From, float To)
     const int32 HandIndex = Skeleton.FindBoneIndex(TEXT("hand_r"));
     if (HandIndex == INDEX_NONE) return;
 
-    const bool bHammer = HeldItem == "SunMaul";
+    const bool bHammer=StrikeFor(HeldItem,GearFor(InventoryComponent,HeldItem))==ERaidStrike::Hammer;
     const FBox Bounds = HandWeapon->GetStaticMesh()->GetBoundingBox();
     auto WeaponAt = [&](float Time)
     {
@@ -1735,7 +1793,10 @@ void ARuinsMapCharacter::PickupGround(ARaidGroundLoot* Ground)
     // 逐摞接收，部分接收后保留剩余；不能因为第一摞取空就清掉后面尚未拾取的物品。
     for(int32 Index=0; Index<Contents.Num();)
     {
-        const int32 Count=InventoryComponent->ReceiveLoot(Contents[Index].ItemID,Contents[Index].StackCount);
+        const auto* Def=InventoryComponent->GetDefinition(Contents[Index].ItemID);
+        const int32 Count=Def && !Def->Gear.IsNull()?
+            (InventoryComponent->AutoTransfer(Ground->Items,Contents[Index].UID)?Contents[Index].StackCount:0):
+            InventoryComponent->ReceiveLoot(Contents[Index].ItemID,Contents[Index].StackCount);
         if(Count>0){TakenTotal+=Count;Contents[Index].StackCount-=Count;}
         if(Contents[Index].StackCount<=0)Contents.RemoveAt(Index);
         else ++Index;
@@ -1752,6 +1813,7 @@ bool ARuinsMapCharacter::DropAtFeet(UInventoryComponent* From,int32 UID)
     if(!Q || (From!=InventoryComponent && From!=Q->Safe))return false;
     FInventoryItem Check;
     if(!From->FindItem(UID,Check))return false;
+    if(auto* D=From->GetDefinition(Check.ItemID);D && !D->AllowDrop)return false;
 
     FHitResult Floor;
     if(!GetWorld()->LineTraceSingleByChannel(Floor,GetActorLocation(),GetActorLocation()-FVector(0,0,230),ECC_Visibility,FCollisionQueryParams(SCENE_QUERY_STAT(DropFloor),false,this)))return false;
@@ -1876,4 +1938,110 @@ void ARuinsMapCharacter::RemoveMapWidgets()
         MinimapPanel.Reset();
     }
     ChartOwner.Reset();
+}
+
+void ARuinsMapCharacter::ApplyTraining(const TArray<FName>& Marks)
+{
+ if(!HasAuthority() || bTrained)return;
+ bTrained=true;
+ URaidDesign::Capacity(Marks,InventoryComponent,RaidSafe);
+ auto Value=[&](FName Id,float Max){return FMath::Clamp(URaidDesign::Bonus(Marks,Id),0.f,Max);};
+ SearchBonus=Value("Search",100);HealBonus=Value("Heal",100);CarryBonus=Value("Carry",30);
+ ChangeHealthCapacity(Value("Life",30),Value("Life",30));
+ auto* ASC=GetAbilitySystemComponent();
+ const float Cap=100+Value("Stamina",80);
+ ASC->SetNumericAttributeBase(URuinsAttributes::GetMaxStaminaAttribute(),Cap);
+ ASC->SetNumericAttributeBase(URuinsAttributes::GetStaminaAttribute(),Cap);
+ ASC->SetNumericAttributeBase(URuinsAttributes::GetStaminaRegenAttribute(),10+Value("Regen",10));
+ InventoryComponent->OnInventoryChanged.Broadcast();
+ RefreshRaidSafeSnapshot();
+}
+bool ARuinsMapCharacter::ChargeGear(int32 Amount)
+{
+ for(auto& Slot:InventoryComponent->Slots){
+  auto& I=Slot.Item;
+  if(I.IsEmpty() || I.Energy<0)continue;
+  auto* D=InventoryComponent->GetDefinition(I.ItemID);
+  auto* G=D?D->Gear.LoadSynchronous():nullptr;
+  if(!G || I.Energy>=G->MaxEnergy)continue;
+  if(Amount>0){
+   I.Energy=FMath::Min<int64>(G->MaxEnergy,int64(I.Energy)+Amount);
+   RefreshHandWeapon();
+  }
+  return true;
+ }
+ return false;
+}
+void ARuinsMapCharacter::GearSkill(){if(CanControl()&&!bInventoryOpen)ServerGearSkill(false);}
+void ARuinsMapCharacter::ArmorSkill(){if(CanControl()&&!bInventoryOpen)ServerGearSkill(true);}
+URuinsPowerAbility::URuinsPowerAbility(){
+ InstancingPolicy=EGameplayAbilityInstancingPolicy::InstancedPerExecution;
+ NetExecutionPolicy=EGameplayAbilityNetExecutionPolicy::ServerOnly;
+}
+void URuinsPowerAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle,const FGameplayAbilityActorInfo* Info,
+ const FGameplayAbilityActivationInfo Activation,const FGameplayEventData* Event){
+ auto* Player=Cast<ARuinsMapCharacter>(Info->AvatarActor.Get());
+ bool Ok=Player && Player->ExecuteGearSkill(GetAbilityLevel()==2);
+ EndAbility(Handle,Info,Activation,true,!Ok);
+}
+void ARuinsMapCharacter::ServerGearSkill_Implementation(bool Armor)
+{
+ if(!CanResolveAttack() || bServerRaidInventoryOpen || Locomotion->IsAttacking() || !CanPerformAuthorityAction())return;
+ FGameplayAbilitySpec Spec(URuinsPowerAbility::StaticClass(),Armor?2:1);
+ GetAbilitySystemComponent()->GiveAbilityAndActivateOnce(Spec);
+}
+bool ARuinsMapCharacter::ExecuteGearSkill(bool Armor)
+{
+ if(!CanResolveAttack())return false;
+ float& Ready=Armor?ArmorReady:GearReady;
+ const float Now=GetWorld()->GetTimeSeconds();
+ if(Now<Ready){NotifyRaidInteraction(TEXT("装备冷却中"));return false;}
+ for(auto& Slot:InventoryComponent->Slots){
+  auto& I=Slot.Item;
+  if(I.IsEmpty() || (Armor?Slot.SlotName!="Armor":I.ItemID!=EquippedAttackItem()))continue;
+  const auto* Def=InventoryComponent->GetDefinition(I.ItemID);
+  auto* G=Def?Def->Gear.LoadSynchronous():nullptr;
+  if(!G || G->MaxEnergy<=0 || G->Cost<=0 || G->Magnitude<0 || G->Range<=0)break;
+  int32 Energy=I.Energy<0?G->MaxEnergy:FMath::Min(I.Energy,G->MaxEnergy);
+  int32 Life=I.Durability<0?G->Life:I.Durability;
+  if(Energy<G->Cost || Life<=0){NotifyRaidInteraction(TEXT("能量或耐久不足，请充能或维护"));return false;}
+  if(G->Power==EGearPower::Restore && Health>=MaxHealth)return false;
+  CancelItemUse();
+  Ready=Now+FMath::Max(1.f,G->Cooldown);
+  if(!I.InstanceId.IsValid())I.InstanceId=FGuid::NewGuid();
+  I.Energy=Energy-G->Cost;I.Durability=Life-1;
+  NotifyRaidInteraction(FString::Printf(TEXT("能量 %d/%d · 耐久 %d"),I.Energy,G->MaxEnergy,I.Durability));
+  RefreshHandWeapon();
+  if(auto* Sound=G->Sound.LoadSynchronous())UGameplayStatics::PlaySoundAtLocation(this,Sound,GetActorLocation());
+  if(auto* Custom=G->Ability.LoadSynchronous()){
+   FGameplayAbilitySpec Spec(Custom);
+   GetAbilitySystemComponent()->GiveAbilityAndActivateOnce(Spec);
+   return true;
+  }
+  TGuardValue<bool> Power(bPowerHit,true);
+  FVector Eye;FRotator Aim;GetActorEyesViewPoint(Eye,Aim);
+  FCollisionQueryParams Params(SCENE_QUERY_STAT(GearSkill),false,this);
+  if(G->Power==EGearPower::Restore)URuinsResourceEffect::Apply(*GetAbilitySystemComponent(),G->Magnitude,0);
+  else if(G->Power==EGearPower::Beam){
+   FHitResult Hit;
+   const FVector End=Eye+Aim.Vector()*G->Range;
+   GetWorld()->LineTraceSingleByChannel(Hit,Eye,End,ECC_Visibility,Params);
+   const FVector Delta=(Hit.bBlockingHit?Hit.ImpactPoint:End)-Eye;
+   FActorSpawnParameters Spawn;Spawn.Owner=this;
+   if(auto* Beam=GetWorld()->SpawnActor<ARuinsBossBeam>(Eye,Aim,Spawn)){
+    Beam->Aim(Delta.GetSafeNormal(),Delta.Size(),7,G->Tint);
+    Beam->Pulse(.35f);Beam->UpdateBeam(nullptr,0,0);Beam->SetLifeSpan(.4f);
+   }
+   ApplyWeaponDamage(Hit.GetActor(),G->Magnitude);
+  }else{
+   for(TActorIterator<ACombatCharacter> It(GetWorld());It;++It){
+    if(*It==this || GetDistanceTo(*It)>G->Range)continue;
+    FHitResult Hit;
+    if(!GetWorld()->LineTraceSingleByChannel(Hit,Eye,It->GetActorLocation(),ECC_Visibility,Params)||Hit.GetActor()==*It)
+        ApplyWeaponDamage(*It,G->Magnitude);
+   }
+  }
+  return true;
+ }
+ NotifyRaidInteraction(TEXT("未装备对应主动技能"));return false;
 }

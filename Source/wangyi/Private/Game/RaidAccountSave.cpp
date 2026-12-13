@@ -1,4 +1,5 @@
 #include "Game/RaidAccountSave.h"
+#include "Gameplay/RaidDesign.h"
 #include "Game/RaidExtractionReceipt.h"
 #include "Game/RuinsMapGameMode.h"
 #include "Engine/GameInstance.h"
@@ -67,6 +68,13 @@ bool URaidAccountSave::ApplyResult(const FGuid& Credential, const URaidExtractio
         Camp->PackItems = Receipt.Outcome == uint8(EExtractionResult::Extracted)
             ? Receipt.FinalPack : TArray<FInventoryItem>();
         Camp->SafeItems = Receipt.FinalSafe;
+        if(Receipt.Outcome==uint8(EExtractionResult::Extracted))URaidDesign::Award(Camp->Milestones,"Escape");
+        if(!Camp->Active.IsNone()){
+            auto* List=LoadObject<URuinsQuestList>(nullptr,TEXT("/Game/任务/DA_遗迹任务列表.DA_遗迹任务列表"));
+            if(auto* Q=List?List->Find(Camp->Active):nullptr;Q && Q->Goal==EQuestGoal::Kill)
+                Camp->Progress=FMath::Min(Q->Count,Camp->Progress+Receipt.Kills.FindRef(FName(*Q->Enemy.GetAssetName())));
+        }
+        for(auto& Pair:Receipt.Kills)URaidDesign::Award(Camp->Milestones,FName(*(TEXT("Kill.")+Pair.Key.ToString())),Pair.Value);
         if (!UGameplayStatics::SaveGameToMemory(Camp, Next->CampData)) return false;
         for (const FInventoryItem& Item : Receipt.ExtractedItems)
         {
@@ -196,6 +204,9 @@ bool URaidAccountSave::LockPack(const FGuid& Credential, UGameInstance* Instance
     if (!Profile) return false;
 
     auto* Next = DuplicateObject(this, GetTransientPackage());
+    if(auto* Table=GetDefault<URaidLootSettings>()->ItemDefinitions.LoadSynchronous())
+        for(auto* Bag:{&Snapshot.Pack,&Snapshot.Safe})for(auto& I:*Bag)
+            if(auto* Def=Table->FindRow<FItemDefinition>(I.ItemID,TEXT("出战"),false);Def && !Def->AllowRaid)return false;
     Next->LockedRaid = Raid;
     Next->LockedSeat = Seat;
     Next->LockedTicket = Ticket;
@@ -251,7 +262,7 @@ static void BuildCampItemDelta(const TArray<FInventoryItem>& Before, TArray<FInv
         OldByUid.Remove(Item.UID);
         return Old && Old->ItemID == Item.ItemID && Old->Container == Item.Container &&
             Old->GridX == Item.GridX && Old->GridY == Item.GridY && Old->SlotIndex == Item.SlotIndex &&
-            Old->StackCount == Item.StackCount && Old->bRotated == Item.bRotated;
+            Old->Energy==Item.Energy && Old->InstanceId==Item.InstanceId && Old->Durability==Item.Durability && Old->StackCount == Item.StackCount && Old->bRotated == Item.bRotated;
     });
     OldByUid.GenerateKeyArray(Removed);
 }
@@ -266,6 +277,7 @@ bool URaidAccountSave::RunCampCommand(const FGuid& Credential, UGameInstance* In
     Camp->State = CampData.IsEmpty() ? NewObject<URuinsQuestSave>(Camp) :
         Cast<URuinsQuestSave>(UGameplayStatics::LoadGameFromMemory(CampData));
     if (!Camp->State) return false;
+    const int32 PriorVersion=Camp->State->GridVersion;
     Camp->InitStorage();
 
     const FString& Operation = Command[0];
@@ -340,7 +352,7 @@ bool URaidAccountSave::RunCampCommand(const FGuid& Credential, UGameInstance* In
             bCommitted = true;
         }
     }
-    if (CampData.IsEmpty() || bCommitted)
+    if (PriorVersion!=Camp->State->GridVersion || CampData.IsEmpty() || bCommitted)
     {
         auto* Next = DuplicateObject(this, GetTransientPackage());
         if (!UGameplayStatics::SaveGameToMemory(Camp->State.Get(), Next->CampData)) return false;
@@ -354,6 +366,7 @@ bool URaidAccountSave::RunCampCommand(const FGuid& Credential, UGameInstance* In
 
     const auto* Profile = Camp->State.Get();
     Snapshot.Revision = CampRevision;
+    Snapshot.Milestones=Profile->Milestones;
     Snapshot.Credits = Profile->Credits;
     Snapshot.WarehouseRows = Profile->WarehouseRows;
     Snapshot.ShopLevel = Profile->ShopLevel;

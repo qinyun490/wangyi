@@ -276,6 +276,15 @@ public:
     /** 把本地组件映射成服务器可验证的容器标识；非法容器返回 None。 */
     FRaidContainerRef MakeRaidContainerRef(UInventoryComponent* Container) const;
     bool CanPerformAuthorityAction() const;
+    float SearchBonus=0, HealBonus=0, CarryBonus=0;
+    TMap<FName,int32> RaidKills;
+    void ApplyTraining(const TArray<FName>& Marks);
+    bool ChargeGear(int32 Amount);
+    void GearSkill();
+    void ArmorSkill();
+    UFUNCTION(Server,Reliable) void ServerGearSkill(bool Armor);
+    bool ExecuteGearSkill(bool Armor);
+    float GearReady=0, ArmorReady=0;
     bool CanContinueItemUse() const;
     void CloseRaidContainerAuthority(AExtractionChest* Chest = nullptr);
     void SetRaidInventoryOpenAuthority(bool bOpen);
@@ -359,6 +368,8 @@ private:
     void SweepMeleeWindow(float From, float To);
     TSet<TWeakObjectPtr<AActor>> SwingHits;
     UPROPERTY() TObjectPtr<class UStaticMesh> HammerModel;
+    bool bPowerHit=false;
+    bool bTrained=false;
     float ShotReady=0.f;
     FGameplayAbilitySpecHandle UseAbility;
     int32 RequestedStackUID = INDEX_NONE;

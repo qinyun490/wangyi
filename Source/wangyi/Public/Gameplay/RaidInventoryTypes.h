@@ -122,6 +122,7 @@ USTRUCT()
 struct FRaidInventorySnapshot
 {
     GENERATED_BODY()
+    UPROPERTY() FIntPoint Size=FIntPoint(6,6);
 
     UPROPERTY() int32 Version = 0;
     UPROPERTY() TArray<FInventoryItem> Items;

@@ -303,7 +303,8 @@ bool UInventoryComponent::FitsGrid(FName ItemID,bool bRotated,int32 X,int32 Y,in
 	int32 H = bRotated ? Def->SizeX : Def->SizeY;
 
 	// 边界检查
-	if (W <= 0 || H <= 0 || X < 0 || Y < 0 || X > GridWidth-W || Y > GridHeight-H)
+	if (bRotated && !Def->AllowRotate)return false;
+    if (W <= 0 || H <= 0 || X < 0 || Y < 0 || X > GridWidth-W || Y > GridHeight-H)
 	{
 		return false;
 	}
@@ -663,6 +664,7 @@ bool UInventoryComponent::CanTransfer(const UInventoryComponent* Source,int32 UI
 {
     FInventoryItem I;
     if(!Source || !Source->FindItem(UID,I) || !GetDefinition(I.ItemID)) return false;
+    if(Rotated && !GetDefinition(I.ItemID)->AllowRotate)return false;
     int32 Ignore=Source==this ? UID : INDEX_NONE;
     if(Slot!=INDEX_NONE)
         return DoesFitSlot(I.ItemID,Rotated,Slot) && (Slots[Slot].Item.IsEmpty() || Slots[Slot].Item.UID==Ignore);

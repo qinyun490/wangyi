@@ -8,6 +8,7 @@ void CampSnapshotToNetwork(const FRaidCampSnapshot& Source, FCampNetworkSnapshot
     Target.DeltaBaseRevision = Source.DeltaBaseRevision;
     Target.Credits = Source.Credits;
     Target.WarehouseRows = Source.WarehouseRows;
+    Target.Milestones=Source.Milestones;
     Target.ShopLevel = Source.ShopLevel;
     Target.CraftLevel = Source.CraftLevel;
     Target.StorageLevel = Source.StorageLevel;
@@ -30,6 +31,7 @@ void CampSnapshotFromNetwork(const FCampNetworkSnapshot& Source, FRaidCampSnapsh
     Target.DeltaBaseRevision = Source.DeltaBaseRevision;
     Target.Credits = Source.Credits;
     Target.WarehouseRows = Source.WarehouseRows;
+    Target.Milestones=Source.Milestones;
     Target.ShopLevel = Source.ShopLevel;
     Target.CraftLevel = Source.CraftLevel;
     Target.StorageLevel = Source.StorageLevel;

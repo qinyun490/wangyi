@@ -16,3 +16,13 @@ private:
     FName ItemID;
     int32 StackUID = INDEX_NONE;
 };
+
+UCLASS(meta=(DisplayName="遗迹装备主动技能"))
+class WANGYI_API URuinsPowerAbility:public UGameplayAbility
+{
+ GENERATED_BODY()
+public:
+ URuinsPowerAbility();
+ virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle,const FGameplayAbilityActorInfo* Info,
+    const FGameplayAbilityActivationInfo Activation,const FGameplayEventData* Event)override;
+};

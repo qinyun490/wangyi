@@ -2,13 +2,13 @@
 #include "Net/UnrealNetwork.h"
 
 URuinsAttributes::URuinsAttributes()
-    : Health(100.f), MaxHealth(100.f), Stamina(100.f), DamageScale(1.f), StaminaRegen(10.f),
+    : Health(100.f), MaxHealth(100.f), MaxStamina(100.f), Stamina(100.f), DamageScale(1.f), StaminaRegen(10.f),
       CarriedWeight(0.f), MoveSpeedMultiplier(1.f), StaminaDrainMultiplier(1.f) {}
 
 void URuinsAttributes::Clamp(const FGameplayAttribute& A, float& Value) const
 {
     if (A == GetHealthAttribute()) Value = FMath::Clamp(Value, 0.f, GetMaxHealth());
-    else if (A == GetStaminaAttribute()) Value = FMath::Clamp(Value, 0.f, 100.f);
+    else if (A == GetStaminaAttribute()) Value = FMath::Clamp(Value, 0.f, GetMaxStamina());
     else if (A == GetDamageScaleAttribute()) Value = FMath::Clamp(Value, 0.f, 1.f);
     else if (A == GetMaxHealthAttribute()) Value = FMath::Max(1.f, Value);
     else if (A == GetStaminaRegenAttribute()) Value = FMath::Max(0.f, Value);
@@ -31,6 +31,7 @@ void URuinsAttributes::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME_CONDITION_NOTIFY(URuinsAttributes, Health, COND_None, REPNOTIFY_Always);
     DOREPLIFETIME_CONDITION_NOTIFY(URuinsAttributes, MaxHealth, COND_None, REPNOTIFY_Always);
+    DOREPLIFETIME_CONDITION_NOTIFY(URuinsAttributes, MaxStamina, COND_None, REPNOTIFY_Always);
     DOREPLIFETIME_CONDITION_NOTIFY(URuinsAttributes, Stamina, COND_None, REPNOTIFY_Always);
     DOREPLIFETIME_CONDITION_NOTIFY(URuinsAttributes, DamageScale, COND_None, REPNOTIFY_Always);
     DOREPLIFETIME_CONDITION_NOTIFY(URuinsAttributes, StaminaRegen, COND_None, REPNOTIFY_Always);
@@ -78,3 +79,5 @@ void URuinsAttributes::OnRep_StaminaDrainMultiplier(const FGameplayAttributeData
 {
     GAMEPLAYATTRIBUTE_REPNOTIFY(URuinsAttributes, StaminaDrainMultiplier, Old);
 }
+
+void URuinsAttributes::OnRep_MaxStamina(const FGameplayAttributeData& Old){GAMEPLAYATTRIBUTE_REPNOTIFY(URuinsAttributes, MaxStamina, Old);}
