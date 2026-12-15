@@ -1446,6 +1446,14 @@ void ARuinsMapCharacter::StartAuthorityAttack()
     ReleaseAttack(ID);
 }
 
+// RaidAttack 在 DefaultEngine.ini 中注册。Pawn 默认忽略 Visibility，
+// 单独走攻击通道，避免让其他玩家遮挡拾取、宝箱交互和地面查询。
+static ECollisionChannel RaidAttackChannel(const ARuinsMapCharacter& Attacker)
+{
+    const URaidDesign* Rules = Attacker.HasNetworkRaidStatus() ? URaidDesign::Get() : nullptr;
+    return Rules && Rules->EnablePvP ? ECC_GameTraceChannel1 : ECC_Visibility;
+}
+
 void ARuinsMapCharacter::ReleaseAttack(FName ID)
 {
     if (!CanResolveAttack() || EquippedAttackItem() != ID) return;
@@ -1466,9 +1474,10 @@ void ARuinsMapCharacter::ReleaseAttack(FName ID)
         }
         if (!bBow) ShotReady=GetWorld()->GetTimeSeconds()+(Gear && Gear->Interval>0?FMath::Clamp(Gear->Interval,.15f,60.f):.55f);
         const FCollisionQueryParams Params(SCENE_QUERY_STAT(RuinsRanged), false, this);
+        const ECollisionChannel Channel = RaidAttackChannel(*this);
         FVector Target = Eye + Direction * 6500.f;
         FHitResult AimHit;
-        if (GetWorld()->LineTraceSingleByChannel(AimHit, Eye, Target, ECC_Visibility, Params))
+        if (GetWorld()->LineTraceSingleByChannel(AimHit, Eye, Target, Channel, Params))
             Target = AimHit.ImpactPoint;
         const FVector Origin = bBow && HandWeapon->GetStaticMesh()
             ? HandWeapon->GetComponentTransform().TransformPosition(FVector(15,0,4))
@@ -1476,7 +1485,7 @@ void ARuinsMapCharacter::ReleaseAttack(FName ID)
         if (FVector::DotProduct(Target-Origin, Direction) <= 0.f) return;
         FHitResult Impact;
         if (GetWorld()->LineTraceSingleByChannel(Impact, Origin,
-            Target + (Target-Origin).GetSafeNormal()*2.f, ECC_Visibility, Params))
+            Target + (Target-Origin).GetSafeNormal()*2.f, Channel, Params))
             ApplyWeaponDamage(Impact.GetActor(), bBow ? 30.f : 45.f);
         return;
     }
@@ -1542,6 +1551,7 @@ void ARuinsMapCharacter::SweepMeleeWindow(float From, float To)
         return HandWeapon->GetRelativeTransform() * Hand * GetMesh()->GetComponentTransform();
     };
 
+    const ECollisionChannel Channel = RaidAttackChannel(*this);
     const FCollisionQueryParams Params(SCENE_QUERY_STAT(RuinsMelee), false, this);
     const int32 Steps = FMath::Max(1, FMath::CeilToInt((To-From)*120.f));
     FTransform Previous = WeaponAt(From);
@@ -1554,7 +1564,7 @@ void ARuinsMapCharacter::SweepMeleeWindow(float From, float To)
             const FVector Start = Previous.TransformPosition(Local);
             const FVector End = Current.TransformPosition(Local);
             TArray<FHitResult> Hits;
-            GetWorld()->SweepMultiByChannel(Hits, Start, End, FQuat::Identity, ECC_Visibility,
+            GetWorld()->SweepMultiByChannel(Hits, Start, End, FQuat::Identity, Channel,
                 FCollisionShape::MakeSphere(bHammer ? 13.f : 6.f), Params);
             for (const FHitResult& Hit : Hits)
             {
@@ -2048,7 +2058,7 @@ bool ARuinsMapCharacter::ExecuteGearSkill(bool Armor)
   else if(G->Power==EGearPower::Beam){
    FHitResult Hit;
    const FVector End=Eye+Aim.Vector()*G->Range;
-   GetWorld()->LineTraceSingleByChannel(Hit,Eye,End,ECC_Visibility,Params);
+   GetWorld()->LineTraceSingleByChannel(Hit,Eye,End,RaidAttackChannel(*this),Params);
    const FVector Delta=(Hit.bBlockingHit?Hit.ImpactPoint:End)-Eye;
    FActorSpawnParameters Spawn;Spawn.Owner=this;
    if(auto* Beam=GetWorld()->SpawnActor<ARuinsBossBeam>(Eye,Aim,Spawn)){
