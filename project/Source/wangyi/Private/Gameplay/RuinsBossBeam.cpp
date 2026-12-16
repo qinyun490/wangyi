@@ -4,9 +4,12 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Kismet/GameplayStatics.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Net/UnrealNetwork.h"
 
 ARuinsBossBeam::ARuinsBossBeam()
 {
+    bReplicates = true;
+    PrimaryActorTick.bCanEverTick = true;
     SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Origin")));
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Tube(TEXT("/Engine/BasicShapes/Cylinder"));
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere"));
@@ -29,7 +32,7 @@ ARuinsBossBeam::ARuinsBossBeam()
     ImpactFlare = MakePart(TEXT("ImpactFlare"), Sphere.Object);
 }
 
-void ARuinsBossBeam::Aim(FVector Direction, float Range, float Radius, FLinearColor Tint)
+void ARuinsBossBeam::ApplyAim(FVector Direction, float Range, float Radius, FLinearColor Tint)
 {
     Axis = Direction.GetSafeNormal();
     Reach = FMath::Max(1.f, Range);
@@ -46,11 +49,39 @@ void ARuinsBossBeam::Aim(FVector Direction, float Range, float Radius, FLinearCo
     UpdateBeam(nullptr, 0, 0);
 }
 
+void ARuinsBossBeam::Aim(FVector Direction, float Range, float Radius, FLinearColor Tint)
+{
+    ApplyAim(Direction, Range, Radius, Tint);
+    if (HasAuthority()) MulticastAim(Direction, Range, Radius, Tint);
+}
+
+void ARuinsBossBeam::MulticastAim_Implementation(FVector Direction, float Range, float Radius, FLinearColor Tint)
+{
+    if (!HasAuthority()) ApplyAim(Direction, Range, Radius, Tint);
+}
+
 void ARuinsBossBeam::Pulse(float Duration)
 {
     bFired = true;
     bHitThisPulse = false;
     PulseLength = PulseTime = FMath::Max(.04f, Duration);
+    if (HasAuthority()) MulticastPulse(Duration);
+}
+
+void ARuinsBossBeam::MulticastPulse_Implementation(float Duration)
+{
+    if (!HasAuthority())
+    {
+        bFired = true;
+        bHitThisPulse = false;
+        PulseLength = PulseTime = FMath::Max(.04f, Duration);
+    }
+}
+
+void ARuinsBossBeam::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+    if (!HasAuthority()) UpdateBeam(nullptr, 0.f, DeltaSeconds);
 }
 
 void ARuinsBossBeam::UpdateBeam(ACombatCharacter* Target, float Damage, float DeltaSeconds)

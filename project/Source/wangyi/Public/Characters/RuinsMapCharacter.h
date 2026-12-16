@@ -51,6 +51,8 @@ public:
     UFUNCTION(Client, Reliable) void ClientCloseRaidContainer(AExtractionChest* Chest);
     bool HasNetworkRaidStatus() const { return NetworkRaidOutcome != 0; }
     uint8 GetNetworkRaidOutcome() const { return NetworkRaidOutcome; }
+    int32 GetNetworkRaidPlayerCount() const { return NetworkRaidPlayerCount; }
+    void SetNetworkRaidPlayerCount(int32 Count) { if (HasAuthority()) NetworkRaidPlayerCount = FMath::Clamp(Count, 1, 3); }
     float GetNetworkRaidSeconds() const { return NetworkRaidSeconds; }
     float GetNetworkExtraction() const { return NetworkExtraction; }
     bool IsNetworkExitAvailable() const { return bNetworkExitAvailable; }
@@ -75,6 +77,15 @@ public:
     /** 把本地组件映射成服务器可验证的容器标识；非法容器返回 None。 */
     FRaidContainerRef MakeRaidContainerRef(UInventoryComponent* Container) const;
     bool CanPerformAuthorityAction() const;
+    float SearchBonus=0, HealBonus=0, CarryBonus=0;
+    TMap<FName,int32> RaidKills;
+    void ApplyTraining(const TArray<FName>& Marks);
+    bool ChargeGear(int32 Amount);
+    void GearSkill();
+    void ArmorSkill();
+    UFUNCTION(Server,Reliable) void ServerGearSkill(bool Armor);
+    bool ExecuteGearSkill(bool Armor);
+    float GearReady=0, ArmorReady=0;
     bool CanContinueItemUse() const;
     void CloseRaidContainerAuthority(AExtractionChest* Chest = nullptr);
     void SetRaidInventoryOpenAuthority(bool bOpen);
@@ -157,6 +168,8 @@ private:
     void SweepMeleeWindow(float From, float To);
     TSet<TWeakObjectPtr<AActor>> SwingHits;
     UPROPERTY() TObjectPtr<class UStaticMesh> HammerModel;
+    bool bPowerHit=false;
+    bool bTrained=false;
     float ShotReady=0.f;
     FGameplayAbilitySpecHandle UseAbility;
     int32 RequestedStackUID = INDEX_NONE;
@@ -194,8 +207,22 @@ private:
     UPROPERTY() FRaidItemTransferResult LastTransferResult;
     int32 LastDropRequestId = 0;
     UPROPERTY() FRaidDropResult LastDropResult;
+    UPROPERTY() FRaidRequestCache RequestCache;
+    /** 服务端分配的请求会话；SetNetworkRaidStatus 不再清空缓存。 */
+    UPROPERTY(ReplicatedUsing=OnRep_RequestSession) int32 RaidRequestSessionId = 0;
+    UFUNCTION() void OnRep_RequestSession();
+public:
+    void BeginRaidRequestSession(int32 SessionId);
+    int32 GetRaidRequestSessionId() const { return RaidRequestSessionId; }
+    bool HasCachedTransferResult(int32 RequestId) const
+    {
+        FRaidItemTransferResult Ignored;
+        return RequestCache.FindTransfer(RequestId, Ignored);
+    }
+private:
     UPROPERTY(ReplicatedUsing=OnRep_RaidItems) TArray<FInventoryItem> RaidItems;
     UPROPERTY(ReplicatedUsing=OnRep_VisibleWeapon) FName VisibleWeapon;
+    UPROPERTY(Replicated) int32 NetworkRaidPlayerCount = 1;
     UPROPERTY(Replicated) uint8 NetworkRaidOutcome = 0;
     UPROPERTY(Replicated) float NetworkRaidSeconds = 0.f;
     UPROPERTY(Replicated) float NetworkExtraction = 0.f;

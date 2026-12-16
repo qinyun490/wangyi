@@ -301,8 +301,17 @@ void ARuinsMapCharacter::ServerTransferItem_Implementation(FRaidItemTransferRequ
     bool bMoved = false;
     if (Source == Target)
     {
-        bMoved = InventoryComponent->MoveDraggedItem(InventoryComponent, Request.UID,
-            Request.bRotated, Request.Cell, Request.Slot);
+        if (Request.Slot != INDEX_NONE && Target->Slots.IsValidIndex(Request.Slot)
+            && !Target->Slots[Request.Slot].Item.IsEmpty())
+            bMoved = Target->PlaceItemInSlot(Request.UID, Request.Slot);
+        else
+            bMoved = Source->MoveDraggedItem(Source, Request.UID,
+                Request.bRotated, Request.Cell, Request.Slot);
+    }
+    else if (Target == InventoryComponent && Request.Slot != INDEX_NONE
+        && Target->Slots.IsValidIndex(Request.Slot) && !Target->Slots[Request.Slot].Item.IsEmpty())
+    {
+        bMoved = Target->TransferWithSlotSwap(Source, Request.UID, Request.bRotated, Request.Slot);
     }
     else if (Target->CanTransfer(Source, Request.UID, Request.bRotated, Request.Cell, Request.Slot))
     {

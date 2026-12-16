@@ -6,11 +6,26 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
+#include "Net/UnrealNetwork.h"
 
 ARuinsMapDoor::ARuinsMapDoor()
 {
     PrimaryActorTick.bCanEverTick = true;
+    bReplicates = true;
     SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("DoorRoot")));
+}
+
+void ARuinsMapDoor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(ARuinsMapDoor, bOpen);
+    DOREPLIFETIME(ARuinsMapDoor, bLocked);
+    DOREPLIFETIME(ARuinsMapDoor, AuthoritativeFraction);
+}
+
+void ARuinsMapDoor::OnRep_DoorState()
+{
+    // 客户端由 Tick 插值到复制目标；这里不直接瞬移门扇，避免跳变。
 }
 
 void ARuinsMapDoor::BeginPlay()
@@ -55,6 +70,7 @@ void ARuinsMapDoor::InitializeLeaves()
     bInitialized = true;
     OpenFraction = bLocked ? 0.f : FMath::Clamp(InitialOpenFraction, 0.f, 1.f);
     bOpen = OpenFraction > .5f;
+    if (HasAuthority()) AuthoritativeFraction = OpenFraction;
     ApplyFraction(OpenFraction);
 }
 
@@ -90,7 +106,18 @@ bool ARuinsMapDoor::IsBlockedByPawn(float Fraction) const
 void ARuinsMapDoor::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
-    if (!HasAuthority() || !bInitialized) return;
+    if (!bInitialized) return;
+    if (!HasAuthority())
+    {
+        // 跟随服务器权威比例；服务器因玩家阻挡停下时客户端也停下。
+        if (!FMath::IsNearlyEqual(OpenFraction, AuthoritativeFraction))
+        {
+            OpenFraction = FMath::FInterpConstantTo(OpenFraction, AuthoritativeFraction, DeltaSeconds,
+                1.f / FMath::Max(.1f, OpenSeconds));
+            ApplyFraction(OpenFraction);
+        }
+        return;
+    }
     const float Target = bOpen ? 1.f : 0.f;
     const float Next = FMath::FInterpConstantTo(OpenFraction, Target, DeltaSeconds, 1.f / FMath::Max(.1f, OpenSeconds));
     if (FMath::IsNearlyEqual(Next, OpenFraction)) return;
@@ -104,6 +131,11 @@ void ARuinsMapDoor::Tick(float DeltaSeconds)
         if (IsBlockedByPawn(Candidate)) break;
         OpenFraction = Candidate;
         ApplyFraction(OpenFraction);
+    }
+    if (!FMath::IsNearlyEqual(AuthoritativeFraction, OpenFraction))
+    {
+        AuthoritativeFraction = OpenFraction;
+        ForceNetUpdate();
     }
 }
 

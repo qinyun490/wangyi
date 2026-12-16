@@ -13,6 +13,9 @@ class UGridPanel;
 class UVerticalBox;
 class USpinBox;
 class URuinsQuests;
+class UInventoryComponent;
+class UStorageScreen;
+class UScrollBox;
 
 UCLASS(Abstract,Blueprintable, meta=(DisplayName="交易条目控件"))
 class WANGYI_API UCampCommerceEntry : public UUserWidget
@@ -27,12 +30,19 @@ public:
     FSimpleDelegate SelectAction;
     void Display(const FString& Label,UTexture2D* Icon,int32 Delta=0);
     void MarkSelected(bool bSelected);
+    void DisplayStack(UInventoryComponent* Bag, UStorageScreen* Style, const FInventoryItem& Item, int32 Delta);
+    virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect& Clip,
+        FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle& WidgetStyle, bool bEnabled) const override;
     int32 CatalogIndex=INDEX_NONE;
     int32 StackUID=INDEX_NONE;
 protected:
     virtual void NativeOnInitialized() override;
     UFUNCTION() void Choose(){SelectAction.ExecuteIfBound();}
 private:
+    TWeakObjectPtr<UInventoryComponent> StackBag;
+    TWeakObjectPtr<UStorageScreen> StackStyle;
+    FInventoryItem Stack;
+    int32 StackDelta = 0;
     FSlateBrush IdleBrush;
     bool bMarked=false;
 };
@@ -68,6 +78,10 @@ protected:
     UPROPERTY(meta=(DisplayName="切换买卖按钮", BindWidgetOptional)) TObjectPtr<UButton> ModeButton;
 private:
     UPROPERTY() TObjectPtr<URuinsQuests> Profile;
+    UPROPERTY(Transient) TObjectPtr<UStorageScreen> WarehouseStyle;
+    UPROPERTY(meta=(DisplayName="仓库滚动框", BindWidget)) TObjectPtr<UScrollBox> WarehouseScroll;
+    UFUNCTION() void UpdateWarehouseCaption(float Offset);
+    bool bShowingPreview = false;
     FSimpleDelegate ReturnAction;
     FCampOrder Order;
     FCampQuote Quote;

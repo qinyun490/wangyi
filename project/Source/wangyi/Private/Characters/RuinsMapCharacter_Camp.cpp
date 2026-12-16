@@ -110,7 +110,10 @@ void ARuinsMapCharacter::PickupGround(ARaidGroundLoot* Ground)
     auto Contents=Ground->Items->GetGridItems();
     if(Contents.IsEmpty())return;
     auto& Stack=Contents[0];
-    int32 Count=InventoryComponent->ReceiveLoot(Stack.ItemID,Stack.StackCount);
+    const auto* Def=InventoryComponent->GetDefinition(Stack.ItemID);
+    int32 Count=Def && !Def->Gear.IsNull()
+        ? (InventoryComponent->AutoTransfer(Ground->Items,Stack.UID)?Stack.StackCount:0)
+        : InventoryComponent->ReceiveLoot(Stack.ItemID,Stack.StackCount);
     if(!Count){ShowNotice(TEXT("背包空间不足 · Tab 整理"));return;}
     Stack.StackCount-=Count;if(!Stack.StackCount)Contents.Reset();
     Ground->Items->LoadContents(Contents);Ground->Sync();
@@ -121,6 +124,7 @@ bool ARuinsMapCharacter::DropAtFeet(UInventoryComponent* From,int32 UID)
     auto* Q=GetGameInstance()->GetSubsystem<URuinsQuests>();
     FInventoryItem I;
     if(!bInventoryOpen || (From!=InventoryComponent && From!=Q->Safe) || !From->FindItem(UID,I))return false;
+    if(auto* D=From->GetDefinition(I.ItemID); D && !D->AllowDrop)return false;
     FHitResult Floor;
     if(!GetWorld()->LineTraceSingleByChannel(Floor,GetActorLocation(),GetActorLocation()-FVector(0,0,230),ECC_Visibility,FCollisionQueryParams(SCENE_QUERY_STAT(DropFloor),false,this)))return false;
     FTransform T(Floor.ImpactPoint+FVector(0,0,14));

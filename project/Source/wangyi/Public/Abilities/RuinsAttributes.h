@@ -26,6 +26,11 @@ public:
     GAMEPLAYATTRIBUTE_VALUE_GETTER(MaxHealth)
     UFUNCTION() void OnRep_MaxHealth(const FGameplayAttributeData& Old);
 
+    UPROPERTY(BlueprintReadOnly, ReplicatedUsing=OnRep_MaxStamina, Category="属性", meta=(DisplayName="体力上限"))
+    FGameplayAttributeData MaxStamina;
+    GAMEPLAYATTRIBUTE_PROPERTY_GETTER(URuinsAttributes, MaxStamina)
+    GAMEPLAYATTRIBUTE_VALUE_GETTER(MaxStamina)
+    UFUNCTION() void OnRep_MaxStamina(const FGameplayAttributeData& Old);
     UPROPERTY(BlueprintReadOnly, ReplicatedUsing=OnRep_Stamina, Category="属性", meta=(DisplayName="体力"))
     FGameplayAttributeData Stamina;
     GAMEPLAYATTRIBUTE_PROPERTY_GETTER(URuinsAttributes, Stamina)

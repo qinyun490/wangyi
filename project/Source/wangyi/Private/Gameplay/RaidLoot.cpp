@@ -1,4 +1,5 @@
 #include "Gameplay/RaidLoot.h"
+#include "Gameplay/RaidDesign.h"
 #include "Net/UnrealNetwork.h"
 #include "Inventory/InventoryComponent.h"
 #include "Quests/RuinsQuests.h"
@@ -9,6 +10,7 @@
 
 const FRaidLootPool* URaidLootSettings::Find(FName ID)const
 {
+    if(auto* D=URaidDesign::Get())if(auto* A=D->Caches.FindRef(ID).Get())return &A->Pool;
     return Pools.FindByPredicate([ID](const auto& P){return P.ID==ID;});
 }
 void FRaidLootPool::Roll(UInventoryComponent* Grid,FRandomStream& Random,bool Single)const
@@ -94,6 +96,8 @@ void ARaidGroundLoot::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 
 void ARaidGroundLoot::OnRep_GroundItems()
 {
+    // RPC 结果可能已经应用了更高版本；迟到的旧数组不能覆盖新快照。
+    if (LootVersion < SnapshotVersion) return;
     if (!Items->ItemTable)
         Items->ItemTable = GetDefault<URaidLootSettings>()->ItemDefinitions.LoadSynchronous();
     Items->LoadContents(GroundItems);
@@ -176,7 +180,12 @@ void URaidLootSettings::DropFor(AActor* Enemy) const
 {
     if (!IsValid(Enemy) || !Enemy->HasAuthority()) return;
     const FMonsterLootProfile* Profile=nullptr;
-    for (auto* Class=Enemy->GetClass(); Class && !Profile; Class=Class->GetSuperClass())
+    auto* D=URaidDesign::Get();
+    if(D && D->Monsters){
+        D->Monsters->ForeachRow<FMonsterLootProfile>(TEXT("掉落"),[&](FName,const FMonsterLootProfile& Row){
+            for(auto* C=Enemy->GetClass();C;C=C->GetSuperClass())if(Row.Monster.ToSoftObjectPath()==FSoftObjectPath(C))Profile=&Row;
+        });
+    }else for (auto* Class=Enemy->GetClass(); Class && !Profile; Class=Class->GetSuperClass())
         Profile=MonsterDrops.FindByPredicate([Class](const auto& P){return P.Monster.ToSoftObjectPath()==FSoftObjectPath(Class);});
     if (!Profile) return;
     UE_LOG(LogTemp,Verbose,TEXT("MaterialDrops %s: %d entries"),*Enemy->GetName(),Profile->Materials.Num());
@@ -188,11 +197,18 @@ void URaidLootSettings::DropFor(AActor* Enemy) const
     auto Random=State->Stream(FGuid::NewGuid().ToString());
     const FVector Origin=Enemy->GetActorLocation();
     FCollisionQueryParams Query(SCENE_QUERY_STAT(MaterialDrop),false,Enemy);
+    TSet<FName> Groups;
     for (const auto& Row:Profile->Materials)
     {
-        if (Row.MinCount<1 || Row.MinCount>99 || Row.MaxCount<Row.MinCount || !Quest->Warehouse->GetDefinition(Row.Item)
-            || Random.FRand()>=FMath::Clamp(Row.Chance,0.f,1.f)) continue;
+        if(Groups.Contains(Row.Group))continue;
+        int32& CountSoFar=State->DropCounts.FindOrAdd(Row.Item);
+        if(Row.Limit>0 && CountSoFar>=Row.Limit)continue;
+        int32& Miss=State->Misses.FindOrAdd(Row.Item);
+        const float Rate=FMath::Clamp(Row.Chance*(D?D->DropScale:1.f),0.f,1.f);
+        if(Rate<=0 || ((++Miss<Row.Guarantee || Row.Guarantee<=0) && Random.FRand()>=Rate))continue;
+        if (Row.MinCount<1 || Row.MinCount>99 || Row.MaxCount<Row.MinCount || !Quest->Warehouse->GetDefinition(Row.Item)) continue;
         int32 Left=Random.RandRange(Row.MinCount,FMath::Min(Row.MaxCount,99));
+        if(Row.Limit>0)Left=FMath::Min(Left,Row.Limit-CountSoFar);
         while (Left>0)
         {
             const int32 Count=FMath::Min(Left,FMath::Max(1,Quest->Warehouse->GetItemMaxStack(Row.Item)));
@@ -212,6 +228,8 @@ void URaidLootSettings::DropFor(AActor* Enemy) const
             FInventoryItem Item; Item.UID=1; Item.ItemID=Row.Item; Item.StackCount=Count;
             Record.Items={Item};Record.Searched=true;
             Ground->FinishSpawning(T);
+            Miss=0;CountSoFar+=Count;
+            if(!Row.Group.IsNone())Groups.Add(Row.Group);
         }
     }
 }

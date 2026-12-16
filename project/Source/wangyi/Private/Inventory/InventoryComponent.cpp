@@ -354,6 +354,10 @@ bool UInventoryComponent::FitsGrid(FName ItemID,bool bRotated,int32 X,int32 Y,in
 	{
 		return false;
 	}
+	if (bRotated && !Def->AllowRotate)
+	{
+		return false;
+	}
 	int32 W = bRotated ? Def->SizeY : Def->SizeX;
 	int32 H = bRotated ? Def->SizeX : Def->SizeY;
 

@@ -118,6 +118,8 @@ void ARuinsMapCharacter::SetupPlayerInputComponent(UInputComponent* Input)
     Input->BindKey(EKeys::SpaceBar, IE_Pressed, this, &ARuinsMapCharacter::MapJump);
     Input->BindKey(EKeys::SpaceBar, IE_Released, this, &ARuinsMapCharacter::MapStopJump);
     Input->BindKey(EKeys::E, IE_Pressed, this, &ARuinsMapCharacter::MapInteract);
+    Input->BindKey(EKeys::Q, IE_Pressed, this, &ARuinsMapCharacter::GearSkill);
+    Input->BindKey(EKeys::F, IE_Pressed, this, &ARuinsMapCharacter::ArmorSkill);
     Input->BindKey(EKeys::Tab, IE_Pressed, this, &ARuinsMapCharacter::ToggleStorage);
     Input->BindKey(EKeys::M, IE_Pressed, this, &ARuinsMapCharacter::ToggleTacticalMap);
     Input->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &ARuinsMapCharacter::MapFire);
@@ -222,40 +224,7 @@ void ARuinsMapCharacter::Tick(float DeltaSeconds)
     }
 }
 
-float ARuinsMapCharacter::GetStaminaFraction() const { return GetVitals()->GetStamina() / 100.f; }
-
-void ARuinsMapCharacter::RefreshArmorEffects()
-{
-    auto* ASC = GetAbilitySystemComponent();
-    for (auto It = EquippedEffects.CreateIterator(); It; ++It)
-    {
-        const int32 Slot = It.Key();
-        if (!InventoryComponent->Slots.IsValidIndex(Slot) || InventoryComponent->Slots[Slot].Item.ItemID != It.Value().ItemID)
-        {
-            ASC->RemoveActiveGameplayEffect(It.Value().Handle);
-            It.RemoveCurrent();
-        }
-    }
-    for (int32 Slot = 0; Slot < InventoryComponent->Slots.Num(); ++Slot)
-    {
-        const auto& Item = InventoryComponent->Slots[Slot].Item;
-        if (Item.IsEmpty() || EquippedEffects.Contains(Slot)) continue;
-        const auto* Def = InventoryComponent->GetDefinition(Item.ItemID);
-        if (!Def || Def->Type != EItemType::Equipment) continue;
-        if (Def->DamageTakenScale == 1.f && Def->StaminaRegenBonus == 0.f) continue;
-        const auto Handle = URuinsArmorEffect::Equip(*ASC, Def->DamageTakenScale, Def->StaminaRegenBonus);
-        if (Handle.IsValid()) EquippedEffects.Add(Slot, {Item.ItemID, Handle});
-    }
-}
-
-bool ARuinsMapCharacter::CanUseStack(int32 UID, FInventoryItem& Stack) const
-{
-    if (!CanPerformAuthorityAction() || bServerRaidInventoryOpen || !InventoryComponent->FindItem(UID, Stack)
-        || Stack.Container != EContainerType::Grid || Stack.StackCount < 1) return false;
-    const auto* Def = InventoryComponent->GetDefinition(Stack.ItemID);
-    if (!Def || (Def->UseSeconds > 0.f && GetVelocity().SizeSquared() > 100.f)) return false;
-    return (Def->HealAmount > 0.f && Health < MaxHealth) || (Def->StaminaAmount > 0.f && GetVitals()->GetStamina() < 100.f);
-}
+float ARuinsMapCharacter::GetStaminaFraction() const { return GetVitals()->GetStamina() / FMath::Max(1.f, GetVitals()->GetMaxStamina()); }
 
 void ARuinsMapCharacter::Died()
 {
@@ -325,7 +294,7 @@ FName ARuinsMapCharacter::EquippedAttackItem() const
     for (const auto& Slot : InventoryComponent->Slots)
     {
         const FName ID = Slot.Item.ItemID;
-        if (ID == "ScoutBow" || ID == "SurveyBlade" || ID == "LanternCaster" || ID == "SunMaul") return ID;
+        if (!ID.IsNone() && Slot.AcceptedType == EItemType::Weapon) return ID;
     }
     return NAME_None;
 }

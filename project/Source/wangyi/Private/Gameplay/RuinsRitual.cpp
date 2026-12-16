@@ -7,6 +7,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Inventory/InventoryComponent.h"
 #include "Gameplay/RaidLoot.h"
+#include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Engine/StaticMesh.h"
 
@@ -34,6 +35,8 @@ FLinearColor RitualColor(bool Dungeon)
 ARuinsSpellBolt::ARuinsSpellBolt()
 {
     PrimaryActorTick.bCanEverTick=true;
+    bReplicates = true;
+    SetReplicateMovement(true);
     Orb=CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Bolt"));
     SetRootComponent(Orb);
     Shape(Orb,TEXT("/Engine/BasicShapes/Sphere.Sphere"),FVector(.55,.16,.16));
@@ -50,14 +53,27 @@ void ARuinsSpellBolt::Launch(AActor* Caster,ACombatCharacter* Victim,FVector Dir
     Velocity=Direction.GetSafeNormal()*1250;
     SetActorRotation(Direction.Rotation());
     Color=Tint;
+    ReplicatedColor=Tint;
     Paint(Orb,Tint);
     Glow->SetLightColor(Tint);
     Damage=InDamage;
     SetLifeSpan(2.f);
 }
+void ARuinsSpellBolt::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(ARuinsSpellBolt, ReplicatedColor);
+}
+void ARuinsSpellBolt::OnRep_BoltColor()
+{
+    Paint(Orb, ReplicatedColor);
+    if (Glow) Glow->SetLightColor(ReplicatedColor);
+}
 void ARuinsSpellBolt::Tick(float Dt)
 {
     Super::Tick(Dt);
+    // 客户端只显示复制后的飞行轨迹，绝不执行权威伤害/销毁判定。
+    if (!HasAuthority()) return;
     auto* Mode=GetWorld()->GetAuthGameMode<ASurvivalGameMode>();
     if(!Mode || !Mode->IsRunning() || !Target.IsValid()){Destroy();return;}
     const FVector Start=GetActorLocation(), End=Start+Velocity*Dt;
@@ -78,6 +94,7 @@ void ARuinsSpellBolt::Tick(float Dt)
 ARuinsMagicFlash::ARuinsMagicFlash()
 {
     PrimaryActorTick.bCanEverTick=true;
+    bReplicates = true;
     Ring=CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Pulse"));
     SetRootComponent(Ring);
     Shape(Ring,TEXT("/Engine/BasicShapes/Sphere.Sphere"),FVector(.1));
@@ -88,10 +105,32 @@ ARuinsMagicFlash::ARuinsMagicFlash()
 void ARuinsMagicFlash::Ignite(FLinearColor Tint,float Size)
 {
     Radius=Size;
+    ReplicatedColor=Tint;
+    ReplicatedSize=Size;
+    bReplicatedIgnited=true;
     Paint(Ring,Tint);
     Glow->SetLightColor(Tint);
     Glow->SetAttenuationRadius(Size*2.5f);
-    SetLifeSpan(.3f);
+    // 给短生命周期 Actor 留出复制到客户端的窗口；视觉仍在前 0.3 秒衰减。
+    SetLifeSpan(.6f);
+}
+void ARuinsMagicFlash::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(ARuinsMagicFlash, ReplicatedColor);
+    DOREPLIFETIME(ARuinsMagicFlash, ReplicatedSize);
+    DOREPLIFETIME(ARuinsMagicFlash, bReplicatedIgnited);
+}
+void ARuinsMagicFlash::OnRep_Flash()
+{
+    if (!bReplicatedIgnited) return;
+    Radius=ReplicatedSize;
+    Paint(Ring,ReplicatedColor);
+    if (Glow)
+    {
+        Glow->SetLightColor(ReplicatedColor);
+        Glow->SetAttenuationRadius(ReplicatedSize*2.5f);
+    }
 }
 void ARuinsMagicFlash::Tick(float Dt)
 {
@@ -104,6 +143,7 @@ void ARuinsMagicFlash::Tick(float Dt)
 }
 ARuinsCoreAltar::ARuinsCoreAltar()
 {
+    bReplicates = true;
     static ConstructorHelpers::FObjectFinder<UStaticMesh> SunStone(TEXT("/Game/地图/交互设施/祭坛/SM_日轮供奉台"));
     static ConstructorHelpers::FObjectFinder<UStaticMesh> VaultStone(TEXT("/Game/地图/交互设施/祭坛/SM_地牢供奉台"));
     static ConstructorHelpers::FObjectFinder<UStaticMesh> SunCore(TEXT("/Game/物品/怪物掉落/模型/SM_日轮圣卫核心"));
@@ -145,10 +185,21 @@ ARuinsCoreAltar::ARuinsCoreAltar()
     Glow->SetAttenuationRadius(480);
     Glow->SetCastShadows(false);
 }
+void ARuinsCoreAltar::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+    DOREPLIFETIME(ARuinsCoreAltar, bDungeon);
+    DOREPLIFETIME(ARuinsCoreAltar, bLit);
+}
+
+void ARuinsCoreAltar::OnRep_Configure()
+{
+    Configure(bDungeon, bLit);
+}
+
 void ARuinsCoreAltar::Configure(bool Dungeon,bool Lit)
 {
-    bDungeon=Dungeon;
-    bLit=Lit;
+    bDungeon=Dungeon;    bLit=Lit;
     const auto Tint=RitualColor(Dungeon);
     const int32 Region=Dungeon?1:0;
     if(OfferingStone->GetStaticMesh()!=PedestalMeshes[Region]){

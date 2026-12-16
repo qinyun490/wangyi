@@ -1,5 +1,6 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 #include "Quests/RuinsQuests.h"
+#include "Gameplay/RaidDesign.h"
 #include "Inventory/InventoryComponent.h"
 #include "Editor.h"
 #include "UI/CampCommerceScreen.h"
@@ -30,7 +31,7 @@ bool FVerifyCampCommerce::Update()
     const FString Slot=TEXT("CommerceTest_")+FGuid::NewGuid().ToString();
     FindFProperty<FStrProperty>(Q->GetClass(),TEXT("ProfileSlot"))->SetPropertyValue_InContainer(Q,Slot);
 
-    auto* Settings=GetMutableDefault<UCampCommerceSettings>();
+    auto* Settings=const_cast<UCampCommerceSettings*>(URaidDesign::Catalog());
     TGuardValue<TArray<FCampRecipe>> Recipes(Settings->Recipes, {});
     TGuardValue<TArray<FCampPrice>> Prices(Settings->Prices, {});
     FCampRecipe Recipe;Recipe.Product=TEXT("SurveyBlade");

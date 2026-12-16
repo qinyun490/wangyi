@@ -1,6 +1,7 @@
 // 绯荤粺锛氳鑹?/ 鑱岃矗锛氱澧冨湴鍥炬帰绱㈣鑹茬殑寮€鐏风瀯鍑喡疯繎鎴樹笌姝﹀櫒琛ㄧ幇锛堜粠 RuinsMapCharacter.cpp 鎸夎亴璐ｆ媶鍑猴級 / 淇″彿锛氭棤 / 鏂规硶锛歁apFire, MapReload, MapAimStart, RefreshHandWeapon, SweepMeleeWindow 绛?/ 渚濊禆锛欳haracters/RuinsMapCharacter.h
 // 鎸傝浇鍦烘櫙锛氳 RuinsMapCharacter.h
 #include "Characters/RuinsMapCharacter.h"
+#include "Characters/RuinsGearRuntime.h"
 #include "Abilities/RuinsAttributes.h"
 #include "Abilities/RuinsEncumbrance.h"
 #include "Abilities/RuinsItemEffects.h"
@@ -91,12 +92,16 @@ void ARuinsMapCharacter::ApplyHeldWeapon(FName Next)
     Locomotion->StopAttack();
     HandWeapon->SetStaticMesh(Next == "ScoutBow" ? CrossbowModel.Get()
         : Next == "SurveyBlade" ? SwordModel.Get() : Next == "SunMaul" ? HammerModel.Get() : nullptr);
+    if (auto* G = RuinsGear::GearFor(InventoryComponent, Next))
+        if (auto* Model = G->Model.LoadSynchronous()) HandWeapon->SetStaticMesh(Model);
     SetWeaponGrip();
 }
 
 void ARuinsMapCharacter::SetWeaponGrip()
 {
-    const bool bBow = HeldItem == "ScoutBow";
+    const auto* Gear = RuinsGear::GearFor(InventoryComponent, HeldItem);
+    const auto Style = RuinsGear::StrikeFor(HeldItem, Gear);
+    const bool bBow = Style == ERaidStrike::Bow || Style == ERaidStrike::Caster;
     if (!HandWeapon->GetStaticMesh()) return;
     const auto* Body = GetMesh()->GetSkeletalMeshAsset();
     const FTransform Hand(Body->GetComposedRefPoseMatrix(TEXT("hand_r")));
@@ -107,9 +112,9 @@ void ARuinsMapCharacter::SetWeaponGrip()
     const FQuat GripRotation = bBow ? FQuat(-.8268989, -.0492736, .2202329, .5150804)
         : FQuat(FVector::UpVector, FMath::DegreesToRadians(115.f)) * FQuat(FVector::ForwardVector, FMath::DegreesToRadians(-52.f));
     const FQuat Facing = GripRotation * WeaponAxis;
-    const FVector Grip = bBow ? FVector(-13,0,4.3) : FVector(0,0,HeldItem == "SunMaul" ? 13.f : 7.8f);
+    const FVector Grip = bBow ? FVector(-13,0,4.3) : FVector(0,0,Style == ERaidStrike::Hammer ? 13.f : 7.8f);
     const FTransform Weapon(Facing, Palm - Facing.RotateVector(Grip));
-    HandWeapon->SetRelativeTransform(Weapon.GetRelativeTransform(Hand));
+    HandWeapon->SetRelativeTransform((Gear ? Gear->GripOffset : FTransform::Identity) * Weapon.GetRelativeTransform(Hand));
 }
 
 void ARuinsMapCharacter::MapFire()
@@ -136,38 +141,42 @@ void ARuinsMapCharacter::MulticastAttackMotion_Implementation(bool bBow)
 
 void ARuinsMapCharacter::StartAuthorityAttack()
 {
-    if (!CanResolveAttack() || Locomotion->IsAttacking()) return;
+    if (!CanResolveAttack() || bServerRaidInventoryOpen || Locomotion->IsAttacking()) return;
     CancelItemUse();
     const FName ID = EquippedAttackItem();
     if (ID.IsNone()) { ShowNotice(TEXT("请先装备武器")); return; }
     const float Now = GetWorld()->GetTimeSeconds();
-    if (ID == "SurveyBlade" || ID == "SunMaul")
+    if (Now < ShotReady) return;
+    auto* Gear = RuinsGear::GearFor(InventoryComponent, ID);
+    const auto Style = RuinsGear::StrikeFor(ID, Gear);
+    const float Interval = Gear ? FMath::Clamp(Gear->Interval, 0.f, 60.f) : 0.f;
+    if (Style == ERaidStrike::Blade || Style == ERaidStrike::Hammer)
     {
         SwingHits.Reset();
         if (Locomotion->PlayAttack(SwordSlash, FSimpleDelegate(),
             TDelegate<void(float, float)>::CreateUObject(this, &ARuinsMapCharacter::SweepMeleeWindow)))
+        {
+            ShotReady = Now + Interval;
             MulticastAttackMotion(false);
+        }
         return;
     }
-    if (ID == "ScoutBow")
+    if (Style == ERaidStrike::Bow)
     {
-        const bool bBow = ID == "ScoutBow";
-        if (bBow && Now < ShotReady) return;
-        if (bBow && !InventoryComponent->GetGridItems().ContainsByPredicate([](const FInventoryItem& Item)
-            { return Item.ItemID == "StoneBolt" && Item.StackCount > 0; }))
+        const FName Ammo = RuinsGear::AmmoFor(Style, Gear);
+        if (!InventoryComponent->GetGridItems().ContainsByPredicate([Ammo](const FInventoryItem& Item)
+            { return Item.ItemID == Ammo && Item.StackCount > 0; }))
         {
-            ShowNotice(TEXT("背包弹药不足"));
+            NotifyRaidInteraction(TEXT("背包弹药不足"));
             return;
         }
-        if (Locomotion->PlayAttack(bBow ? CrossbowShot : SwordSlash,
-            FSimpleDelegate::CreateUObject(this, &ARuinsMapCharacter::ReleaseAttack, ID)) && bBow)
+        if (Locomotion->PlayAttack(CrossbowShot, FSimpleDelegate::CreateUObject(this, &ARuinsMapCharacter::ReleaseAttack, ID)))
         {
-            ShotReady = Now + .85f;
+            ShotReady = Now + (Interval > 0 ? Interval : .85f);
             MulticastAttackMotion(true);
         }
         return;
     }
-    if (ID == "LanternCaster" && Now < ShotReady) return;
     ReleaseAttack(ID);
 }
 
@@ -179,19 +188,23 @@ void ARuinsMapCharacter::ReleaseAttack(FName ID)
     if (const auto* PC = Cast<APlayerController>(GetController())) PC->GetPlayerViewPoint(Eye, Aim);
     else GetActorEyesViewPoint(Eye, Aim);
     const FVector Direction = Aim.Vector();
-    if (ID == "ScoutBow" || ID == "LanternCaster")
+    auto* Gear = RuinsGear::GearFor(InventoryComponent, ID);
+    const auto Style = RuinsGear::StrikeFor(ID, Gear);
+    if (Style == ERaidStrike::Bow || Style == ERaidStrike::Caster)
     {
-        const bool bBow = ID == "ScoutBow";
-        if (!InventoryComponent->ConsumeOne(bBow ? FName("StoneBolt") : FName("GlowRound")))
+        const bool bBow = Style == ERaidStrike::Bow;
+        if (!InventoryComponent->ConsumeOne(RuinsGear::AmmoFor(Style, Gear)))
         {
             ShowNotice(TEXT("背包弹药不足"));
             return;
         }
-        if (!bBow) ShotReady = GetWorld()->GetTimeSeconds() + .55f;
+        if (!bBow) ShotReady = GetWorld()->GetTimeSeconds()
+            + (Gear && Gear->Interval > 0 ? FMath::Clamp(Gear->Interval, .15f, 60.f) : .55f);
         const FCollisionQueryParams Params(SCENE_QUERY_STAT(RuinsRanged), false, this);
+        const ECollisionChannel Channel = RuinsGear::RaidAttackChannel(*this);
         FVector Target = Eye + Direction * 6500.f;
         FHitResult AimHit;
-        if (GetWorld()->LineTraceSingleByChannel(AimHit, Eye, Target, ECC_Visibility, Params))
+        if (GetWorld()->LineTraceSingleByChannel(AimHit, Eye, Target, Channel, Params))
             Target = AimHit.ImpactPoint;
         const FVector Origin = bBow && HandWeapon->GetStaticMesh()
             ? HandWeapon->GetComponentTransform().TransformPosition(FVector(15,0,4))
@@ -199,7 +212,7 @@ void ARuinsMapCharacter::ReleaseAttack(FName ID)
         if (FVector::DotProduct(Target-Origin, Direction) <= 0.f) return;
         FHitResult Impact;
         if (GetWorld()->LineTraceSingleByChannel(Impact, Origin,
-            Target + (Target-Origin).GetSafeNormal()*2.f, ECC_Visibility, Params))
+            Target + (Target-Origin).GetSafeNormal()*2.f, Channel, Params))
             ApplyWeaponDamage(Impact.GetActor(), bBow ? 30.f : 45.f);
         return;
     }
@@ -207,7 +220,21 @@ void ARuinsMapCharacter::ReleaseAttack(FName ID)
 
 void ARuinsMapCharacter::ApplyWeaponDamage(AActor* Target, float Damage)
 {
-    if (!IsValid(Target) || (HasNetworkRaidStatus() && Target->IsA<ARuinsMapCharacter>())) return;
+    if (!HasAuthority() || !IsValid(Target) || Target == this) return;
+    const auto* Rules = URaidDesign::Get();
+    auto* G = RuinsGear::GearFor(InventoryComponent, EquippedAttackItem());
+    if (G && !bPowerHit) Damage = G->BaseDamage;
+    if (auto* Other = Cast<ARuinsMapCharacter>(Target))
+    {
+        if (!Rules || !Rules->EnablePvP || !HasNetworkRaidStatus() || !Other->HasNetworkRaidStatus()
+            || !Other->CanPerformAuthorityAction()) return;
+        Damage = FMath::Min(Rules->PlayerDamageCap, Damage * (G ? G->PvP : .45f));
+    }
+    else if (G)
+    {
+        const auto Path = Target->GetClass()->GetPathName();
+        Damage *= Path.Contains(TEXT("首领")) ? G->Boss : G->PvE;
+    }
     const float Applied = UGameplayStatics::ApplyDamage(Target, Damage, GetController(), this, nullptr);
     if (Applied <= 0.f) return;
 
@@ -217,7 +244,8 @@ void ARuinsMapCharacter::ApplyWeaponDamage(AActor* Target, float Damage)
 bool ARuinsMapCharacter::ShowsRangedReticle() const
 {
     const FName Weapon = EquippedAttackItem();
-    return CanControl() && (Weapon == "ScoutBow" || Weapon == "LanternCaster");
+    const auto Style = RuinsGear::StrikeFor(Weapon, RuinsGear::GearFor(InventoryComponent, Weapon));
+    return CanControl() && (Style == ERaidStrike::Bow || Style == ERaidStrike::Caster);
 }
 
 void ARuinsMapCharacter::SweepMeleeWindow(float From, float To)
@@ -227,7 +255,7 @@ void ARuinsMapCharacter::SweepMeleeWindow(float From, float To)
     const int32 HandIndex = Skeleton.FindBoneIndex(TEXT("hand_r"));
     if (HandIndex == INDEX_NONE) return;
 
-    const bool bHammer = HeldItem == "SunMaul";
+    const bool bHammer = RuinsGear::StrikeFor(HeldItem, RuinsGear::GearFor(InventoryComponent, HeldItem)) == ERaidStrike::Hammer;
     const FBox Bounds = HandWeapon->GetStaticMesh()->GetBoundingBox();
     auto WeaponAt = [&](float Time)
     {
@@ -242,6 +270,7 @@ void ARuinsMapCharacter::SweepMeleeWindow(float From, float To)
         return HandWeapon->GetRelativeTransform() * Hand * GetMesh()->GetComponentTransform();
     };
 
+    const ECollisionChannel Channel = RuinsGear::RaidAttackChannel(*this);
     const FCollisionQueryParams Params(SCENE_QUERY_STAT(RuinsMelee), false, this);
     const int32 Steps = FMath::Max(1, FMath::CeilToInt((To-From)*120.f));
     FTransform Previous = WeaponAt(From);
@@ -254,7 +283,7 @@ void ARuinsMapCharacter::SweepMeleeWindow(float From, float To)
             const FVector Start = Previous.TransformPosition(Local);
             const FVector End = Current.TransformPosition(Local);
             TArray<FHitResult> Hits;
-            GetWorld()->SweepMultiByChannel(Hits, Start, End, FQuat::Identity, ECC_Visibility,
+            GetWorld()->SweepMultiByChannel(Hits, Start, End, FQuat::Identity, Channel,
                 FCollisionShape::MakeSphere(bHammer ? 13.f : 6.f), Params);
             for (const FHitResult& Hit : Hits)
             {

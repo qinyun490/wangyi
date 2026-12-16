@@ -59,6 +59,8 @@ void ARuinsMapCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
     DOREPLIFETIME_CONDITION(ARuinsMapCharacter, RaidInventoryVersion, COND_OwnerOnly);
     DOREPLIFETIME(ARuinsMapCharacter, VisibleWeapon);
     DOREPLIFETIME_CONDITION(ARuinsMapCharacter, NetworkRaidOutcome, COND_OwnerOnly);
+    DOREPLIFETIME_CONDITION(ARuinsMapCharacter, NetworkRaidPlayerCount, COND_OwnerOnly);
+    DOREPLIFETIME_CONDITION(ARuinsMapCharacter, RaidRequestSessionId, COND_OwnerOnly);
     DOREPLIFETIME_CONDITION(ARuinsMapCharacter, NetworkRaidSeconds, COND_OwnerOnly);
     DOREPLIFETIME_CONDITION(ARuinsMapCharacter, NetworkExtraction, COND_OwnerOnly);
     DOREPLIFETIME_CONDITION(ARuinsMapCharacter, bNetworkExitAvailable, COND_OwnerOnly);
@@ -71,11 +73,31 @@ void ARuinsMapCharacter::SetNetworkRaidStatus(float Seconds, float Extraction, b
     NetworkExtraction = Extraction;
     bNetworkExitAvailable = bExitAvailable;
     NetworkRaidOutcome = Outcome;
-    // 重连/重新开始时清掉旧请求去重状态，避免新客户端从 1 开始被当成过期请求。
+    // 这里只更新对局状态；请求缓存/会话只在新对局或重连会话切换时重置。
+}
+
+void ARuinsMapCharacter::BeginRaidRequestSession(int32 SessionId)
+{
+    if (!HasAuthority()) return;
+    RaidRequestSessionId = FMath::Max(1, SessionId);
+    RequestCache.Reset();
+    NextTransferRequestId = 1;
+    NextDropRequestId = 1;
     LastTransferRequestId = 0;
     LastDropRequestId = 0;
     LastTransferResult = FRaidItemTransferResult();
     LastDropResult = FRaidDropResult();
+    ForceNetUpdate();
+}
+
+void ARuinsMapCharacter::OnRep_RequestSession()
+{
+    // 新会话：客户端本地 RequestId 从头开始，旧会话已处理结果不能复用。
+    RequestCache.Reset();
+    NextTransferRequestId = 1;
+    NextDropRequestId = 1;
+    LastTransferRequestId = 0;
+    LastDropRequestId = 0;
 }
 
 void ARuinsMapCharacter::ServerDropRaidItem_Implementation(FRaidDropRequest Request)

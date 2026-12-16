@@ -79,7 +79,14 @@ struct FItemDefinition : public FTableRowBase
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="装备", meta=(DisplayName="体力每秒恢复修正"))
     float StaminaRegenBonus = 0.f;
 
-    bool IsUsable() const { return HealAmount > 0.f || StaminaAmount > 0.f; }
+    UPROPERTY(EditAnywhere,Category="物品",meta=(DisplayName="品质（白绿蓝紫金红）",ClampMin="0",ClampMax="5")) int32 Quality=0;
+    UPROPERTY(EditAnywhere,Category="物品",meta=(DisplayName="允许旋转")) bool AllowRotate=true;
+    UPROPERTY(EditAnywhere,Category="物品",meta=(DisplayName="允许放入保险箱")) bool AllowSafe=true;
+    UPROPERTY(EditAnywhere,Category="物品",meta=(DisplayName="允许丢弃")) bool AllowDrop=true;
+    UPROPERTY(EditAnywhere,Category="物品",meta=(DisplayName="允许带入遗迹")) bool AllowRaid=true;
+    UPROPERTY(EditAnywhere,Category="物品",meta=(DisplayName="补充装备能量",ClampMin="0")) int32 Recharge=0;
+    UPROPERTY(EditAnywhere,Category="物品",meta=(DisplayName="装备配置")) TSoftObjectPtr<class URaidGear> Gear;
+    bool IsUsable() const { return Recharge>0 || HealAmount > 0.f || StaminaAmount > 0.f; }
 
 	// 占格尺寸（宽 x 高）
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="物品", meta=(DisplayName="占格宽度", ToolTip="物品未旋转时横向占用的格数。"))
@@ -139,7 +146,11 @@ struct FInventoryItem
 	UPROPERTY(BlueprintReadOnly, Category="物品", meta=(DisplayName="已旋转"))
 	bool bRotated = false;
 
-	bool IsEmpty() const { return ItemID == NAME_None; }
+	UPROPERTY() FGuid InstanceId;
+    UPROPERTY() int32 Energy=-1;
+    UPROPERTY() int32 Durability=-1;
+
+    bool IsEmpty() const { return ItemID == NAME_None; }
 };
 
 // 专用槽位定义：武器槽 / 装备槽

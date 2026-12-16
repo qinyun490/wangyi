@@ -1,4 +1,6 @@
 #include "UI/RuinsStorageView.h"
+#include "StorageItemPaint.h"
+#include "Gameplay/RaidDesign.h"
 #include "RuinsItemTooltip.h"
 #include "UI/RuinsMenuFrame.h"
 #include "UI/StorageScreen.h"
@@ -44,6 +46,10 @@ FItemInk InkFor(EItemType Type)
     }
 }
 
+const FRaidGrade* QualityOf(const FItemDefinition* Def){
+ auto* D=URaidDesign::Get();
+ return D && D->Grades && Def?D->Grades->FindRow<FRaidGrade>(FName(*FString::FromInt(Def->Quality)),TEXT("品质"),false):nullptr;
+}
 FString UsageInfo(const FItemDefinition& Def)
 {
     TArray<FString> Parts;
@@ -61,8 +67,10 @@ FString UsageInfo(const FItemDefinition& Def)
 
 TSharedRef<SToolTip> ItemToolTip(const FString& Name, const FItemDefinition* Def, int32 Count, FIntPoint Size)
 {
-    const auto Ink=InkFor(Def?Def->Type:EItemType::Other);
+    auto Ink=InkFor(Def?Def->Type:EItemType::Other);
+    if(auto* G=QualityOf(Def))Ink.Color=G->Tint;
     FString Details=FString::Printf(TEXT("%s    %d × %d 格"),Ink.Category,Size.X,Size.Y);
+    if(auto* G=QualityOf(Def))Details=G->Label+TEXT(" · ")+Details;
     if(Def && Def->MaxStackSize>1) Details+=FString::Printf(TEXT("    堆叠 %d / %d"),Count,Def->MaxStackSize);
     if (Def && !UsageInfo(*Def).IsEmpty()) Details += TEXT("\n") + UsageInfo(*Def);
     if (Def && !Def->Describe().IsEmpty()) Details += TEXT("\n\n") + Def->Describe();
@@ -85,6 +93,92 @@ TSharedRef<SToolTip> ItemToolTip(const FString& Name, const FItemDefinition* Def
         ]
     ];
 }
+void FStorageItemPaint::Draw(const FGeometry& G, FSlateWindowElementList& Out, int32 L,
+    UInventoryComponent* Bag, const FInventoryItem& I, FVector2D Position, FVector2D Size, bool R) const
+{
+    auto Geo=[&](FVector2D P,FVector2D S){return G.ToPaintGeometry(FVector2f(S),FSlateLayoutTransform(FVector2f(P)));};
+    auto Box=[&](FVector2D P,FVector2D S,FLinearColor C,int Layer){FSlateDrawElement::MakeBox(Out,L+Layer,Geo(P,S),FCoreStyle::Get().GetBrush("WhiteBrush"),ESlateDrawEffect::None,C);};
+    auto Label=[&](FVector2D P,const FString& S,int Font,int Layer,FLinearColor Ink)
+    {
+        FSlateDrawElement::MakeText(Out,L+Layer,Geo(P,{850,48}),S,FCoreStyle::GetDefaultFontStyle("Regular",Font),ESlateDrawEffect::None,Ink);
+    };
+    const FLinearColor Ivory=Style?Style->ItemTextColor:FLinearColor(.93,.88,.74);
+    auto Text=[&](FVector2D P,const FString& S,int Font,int Layer){Label(P,S,Font,Layer,Ivory);};
+    auto Gradient=[&](FVector2D P,FVector2D S,FLinearColor Top,FLinearColor Base,int Layer)
+    {
+        FSlateDrawElement::MakeGradient(Out,L+Layer,Geo(P,S),
+            {{FVector2f::ZeroVector,Top},{FVector2f(S),Base}},Orient_Vertical);
+    };
+    const auto P=Position;
+    const auto S=Size;
+    const auto* D=Bag->GetDefinition(I.ItemID);
+    const auto* Grade=QualityOf(D);
+    const auto Accent=Grade?Grade->Tint:InkFor(D?D->Type:EItemType::Other).Color;
+    const FLinearColor ValidInk=Style?Style->ValidColor:FLinearColor(.09,.42,.27);
+    const FLinearColor InvalidInk=Style?Style->InvalidColor:FLinearColor(.52,.12,.11);
+    FLinearColor Base=Style?Style->ItemColor:FLinearColor(.075,.087,.083);
+    FLinearColor Edge=Accent;
+    if(Ghost && OverTarget)
+    {
+        Base=Valid?ValidInk:InvalidInk;
+        Edge=Valid?FLinearColor(.50,.94,.67):FLinearColor(1,.42,.32);
+    }
+    Gradient(P+FVector2D(1),S-FVector2D(2),FMath::Lerp(Base,Edge,Hovered?.23f:.10f),Base*.66f,0);
+    Box(P+FVector2D(1,S.Y-3),{S.X-2,2},Edge,2);
+    if(Ghost || Hovered || Selected)
+    {
+        Box(P+FVector2D(1,1),{S.X-2,1},Edge,2);
+        Box(P+FVector2D(1,1),{1,S.Y-2},Edge,2);
+        Box(P+FVector2D(S.X-2,1),{1,S.Y-2},Edge,2);
+    }
+    Out.PushClip(FSlateClippingZone(G.MakeChild(FVector2f(S),FSlateLayoutTransform(FVector2f(P)))));
+    if(D && D->Icon){
+      FSlateBrush Brush;Brush.SetResourceObject(D->Icon);Brush.DrawAs=ESlateBrushDrawType::Image;
+      const bool LongItem=D->SizeX>=D->SizeY*2 || D->SizeY>=D->SizeX*2;
+      const FVector2D ImageSize((Equipped?S.Y:LongItem?FMath::Max(S.X,S.Y):FMath::Min(S.X,S.Y))*.90);
+      const FVector2D ImageArea=Equipped?FVector2D(S.Y):S;
+      FSlateDrawElement::MakeRotatedBox(Out,L+1,Geo(P+(ImageArea-ImageSize)*.5,ImageSize),&Brush,ESlateDrawEffect::None,R?HALF_PI:0.f);
+    }
+    else
+    {
+        TArray<FVector2f> Shape;
+        if(I.ItemID==TEXT("SurveyBlade")) Shape={{.5f,.05f},{.68f,.22f},{.56f,.69f},{.81f,.70f},{.81f,.75f},{.56f,.75f},{.56f,.94f},{.44f,.94f},{.44f,.75f},{.19f,.75f},{.19f,.70f},{.44f,.69f},{.32f,.22f},{.5f,.05f}};
+        else if(I.ItemID==TEXT("StoneVest")) Shape={{.2f,.18f},{.36f,.1f},{.45f,.23f},{.55f,.23f},{.64f,.1f},{.8f,.18f},{.79f,.4f},{.7f,.45f},{.72f,.82f},{.5f,.94f},{.28f,.82f},{.3f,.45f},{.21f,.4f},{.2f,.18f}};
+        else Shape={{.5f,.12f},{.78f,.4f},{.55f,.88f},{.24f,.61f},{.5f,.12f}};
+        for(auto& V:Shape){
+            if(R)V={1.f-V.Y,V.X};
+            V=FVector2f(P)+V*FVector2f(S);
+        }
+        FSlateDrawElement::MakeLines(Out,L+1,G.ToPaintGeometry(),Shape,ESlateDrawEffect::None,Style?Style->IconColor:FLinearColor(.71,.64,.39),true,2.f);
+    }
+    const FString Name=D?D->DisplayName.ToString():I.ItemID.ToString();
+    const int32 FontSize=Style?Style->ItemFontSize:9;
+    if(Equipped)
+    {
+        Text(P+FVector2D(S.Y+2,(S.Y-15)*.5),Name,FontSize,3);
+    }
+    else if(S.X>=(Name.Len()*FontSize*1.5+6)){
+        Box(P+FVector2D(1,S.Y-18),{S.X-2,15},FLinearColor(.018,.024,.024,.86),2);
+        Text(P+FVector2D(4,S.Y-18),Name,FontSize,3);
+    }
+    if(I.StackCount>1){
+        const FString Count=FString::Printf(TEXT("×%d"),I.StackCount);
+        const float Width=8.f+Count.Len()*8.f;
+        Box(P+FVector2D(S.X-Width-2,2),{Width,15},FLinearColor(.026,.035,.033,.95),2);
+        Text(P+FVector2D(S.X-Width,2),Count,9,3);
+    }
+    if (Delta != 0)
+    {
+        const FString Change=FString::Printf(TEXT("%+d"),Delta);
+        const FLinearColor Tint=Delta>0?FLinearColor(.37f,1.f,.72f):FLinearColor(1.f,.54f,.32f);
+        const float Width=6.f+Change.Len()*7.f;
+        const float Top=I.StackCount>1 && Width+34>S.X ? 18.f : 2.f;
+        Box(P+FVector2D(2,Top),{Width,15},FLinearColor(.009f,.024f,.026f,.97f),4);
+        Label(P+FVector2D(4,Top),Change,9,5,Tint);
+    }
+    Out.PopClip();
+}
+
 namespace {
 struct FGridArea
 {
@@ -291,6 +385,8 @@ public:
  bool Fits()const
  {
     if(Last.Bag && Last.Slot==INDEX_NONE && Source.IsValid() && Last.Bag->StackRoom(Source.Get(),Item.UID,Last.Cell-Grip)>0)return true;
+    if(Last.Bag && Last.Slot!=INDEX_NONE && Source.IsValid() &&
+        Last.Bag->CanTransferWithSlotSwap(Source.Get(),Item.UID,Rotated,Last.Slot))return true;
     return Last.Bag && Last.Bag->CanTransfer(Source.Get(),Item.UID,Rotated,Last.Slot==-1?Last.Cell-Grip:FIntPoint::ZeroValue,Last.Slot);
  }
  void Preview(bool Auto)
@@ -370,10 +466,14 @@ public:
         FString Caption;
         if(FindAt(H,Hover)){
             const auto* D=H.Bag->GetDefinition(Hover.ItemID);
-            Caption=FString::Printf(TEXT("%s:%d:%d"),*Hover.ItemID.ToString(),Hover.StackCount,Hover.bRotated);
+            Caption=FString::Printf(TEXT("%s:%d:%d:%d:%d"),*Hover.ItemID.ToString(),Hover.StackCount,Hover.bRotated,Hover.Energy,Hover.Durability);
             Inspect(H.Bag,Hover);
-            if(!InspectionRegion.IsValid() && Caption!=HoverText)
-                SetToolTip(ItemToolTip(D?D->DisplayName.ToString():Hover.ItemID.ToString(),D,Hover.StackCount,Extent(H.Bag,Hover,Hover.bRotated)));
+            if(!InspectionRegion.IsValid() && Caption!=HoverText){
+                FString Name=D?D->DisplayName.ToString():Hover.ItemID.ToString();
+                if(D)if(auto* Gear=D->Gear.LoadSynchronous();Gear && Gear->MaxEnergy>0)
+                    Name+=FString::Printf(TEXT("  能量 %d/%d · 耐久 %d"),Hover.Energy<0?Gear->MaxEnergy:Hover.Energy,Gear->MaxEnergy,Hover.Durability<0?Gear->Life:Hover.Durability);
+                SetToolTip(ItemToolTip(Name,D,Hover.StackCount,Extent(H.Bag,Hover,Hover.bRotated)));
+            }
         }
         else if(!HoverText.IsEmpty()) SetToolTip(nullptr);
         HoverText=Caption;
@@ -585,7 +685,7 @@ public:
                 auto Items=Ground->Items->GetGridItems();if(Items.IsEmpty())continue;
                 auto& I=Items[0];auto D=Pack->GetDefinition(I.ItemID);
                 FVector2D P=Right.Origin+FVector2D(0,Row*RowHeight);
-                const auto Accent=InkFor(D?D->Type:EItemType::Other).Color;
+                const auto Accent=QualityOf(D)?QualityOf(D)->Tint:InkFor(D?D->Type:EItemType::Other).Color;
                 const bool Hovered=IsHovered() && !Source.IsValid() && Inside(Pointer,P,{Right.Extent.X,RowHeight});
                 Gradient(P,{Right.Extent.X,FMath::Max(1.,RowHeight-2)},Hovered?FLinearColor(.105,.14,.13):FLinearColor(.052,.073,.072),FLinearColor(.032,.051,.052),1);
                 Box(P,{2,FMath::Max(1.,RowHeight-2)},Accent,2);
@@ -609,63 +709,14 @@ public:
     }
     if(!Design.IsValid())Text({24,555},Message.IsEmpty()?TEXT("左键拖拽　 R 旋转　 Esc 取消或关闭"):Message,12,1);
     auto DrawItem=[&](UInventoryComponent* Bag,const FInventoryItem& I,FVector2D P,FVector2D S,bool R,int Layer,bool Ghost,bool Equipped=false){
-        const auto* D=Bag->GetDefinition(I.ItemID);
-        const auto Accent=InkFor(D?D->Type:EItemType::Other).Color;
-        const FLinearColor ValidInk=Design.IsValid()?Design->ValidColor:FLinearColor(.09,.42,.27);
-        const FLinearColor InvalidInk=Design.IsValid()?Design->InvalidColor:FLinearColor(.52,.12,.11);
-        const bool Hovered=!Source.IsValid() && IsHovered() && Inside(Pointer,P,S);
-        FLinearColor Base=Design.IsValid()?Design->ItemColor:FLinearColor(.075,.087,.083);
-        FLinearColor Edge=Accent;
-        if(Ghost && Last.Bag)
-        {
-            Base=Valid?ValidInk:InvalidInk;
-            Edge=Valid?FLinearColor(.50,.94,.67):FLinearColor(1,.42,.32);
-        }
-        Gradient(P+FVector2D(1),S-FVector2D(2),FMath::Lerp(Base,Edge,Hovered?.23f:.10f),Base*.66f,Layer);
-        Box(P+FVector2D(1,S.Y-3),{S.X-2,2},Edge,Layer+2);
-        if(Ghost || Hovered)
-        {
-            Box(P+FVector2D(1,1),{S.X-2,1},Edge,Layer+2);
-            Box(P+FVector2D(1,1),{1,S.Y-2},Edge,Layer+2);
-            Box(P+FVector2D(S.X-2,1),{1,S.Y-2},Edge,Layer+2);
-        }
-        Out.PushClip(FSlateClippingZone(G.MakeChild(FVector2f(S),FSlateLayoutTransform(FVector2f(P)))));
-        if(D && D->Icon){
-          FSlateBrush Brush;Brush.SetResourceObject(D->Icon);Brush.DrawAs=ESlateBrushDrawType::Image;
-          const bool LongItem=D->SizeX>=D->SizeY*2 || D->SizeY>=D->SizeX*2;
-          const FVector2D ImageSize((Equipped?S.Y:LongItem?FMath::Max(S.X,S.Y):FMath::Min(S.X,S.Y))*.90);
-          const FVector2D ImageArea=Equipped?FVector2D(S.Y):S;
-          FSlateDrawElement::MakeRotatedBox(Out,L+Layer+1,Geo(P+(ImageArea-ImageSize)*.5,ImageSize),&Brush,ESlateDrawEffect::None,R?HALF_PI:0.f);
-        }
-        else
-        {
-            TArray<FVector2f> Shape;
-            if(I.ItemID==TEXT("SurveyBlade")) Shape={{.5f,.05f},{.68f,.22f},{.56f,.69f},{.81f,.70f},{.81f,.75f},{.56f,.75f},{.56f,.94f},{.44f,.94f},{.44f,.75f},{.19f,.75f},{.19f,.70f},{.44f,.69f},{.32f,.22f},{.5f,.05f}};
-            else if(I.ItemID==TEXT("StoneVest")) Shape={{.2f,.18f},{.36f,.1f},{.45f,.23f},{.55f,.23f},{.64f,.1f},{.8f,.18f},{.79f,.4f},{.7f,.45f},{.72f,.82f},{.5f,.94f},{.28f,.82f},{.3f,.45f},{.21f,.4f},{.2f,.18f}};
-            else Shape={{.5f,.12f},{.78f,.4f},{.55f,.88f},{.24f,.61f},{.5f,.12f}};
-            for(auto& V:Shape){
-                if(R)V={1.f-V.Y,V.X};
-                V=FVector2f(P)+V*FVector2f(S);
-            }
-            FSlateDrawElement::MakeLines(Out,L+Layer+1,G.ToPaintGeometry(),Shape,ESlateDrawEffect::None,Design.IsValid()?Design->IconColor:FLinearColor(.71,.64,.39),true,2.f);
-        }
-        const FString Name=D?D->DisplayName.ToString():I.ItemID.ToString();
-        const int32 FontSize=Design.IsValid()?Design->ItemFontSize:9;
-        if(Equipped)
-        {
-            Text(P+FVector2D(S.Y+2,(S.Y-15)*.5),Name,FontSize,Layer+3);
-        }
-        else if(S.X>=(Name.Len()*FontSize*1.5+6)){
-            Box(P+FVector2D(1,S.Y-18),{S.X-2,15},FLinearColor(.018,.024,.024,.86),Layer+2);
-            Text(P+FVector2D(4,S.Y-18),Name,FontSize,Layer+3);
-        }
-        if(I.StackCount>1){
-            const FString Count=FString::Printf(TEXT("×%d"),I.StackCount);
-            const float Width=8.f+Count.Len()*8.f;
-            Box(P+FVector2D(S.X-Width-2,2),{Width,15},FLinearColor(.026,.035,.033,.95),Layer+2);
-            Text(P+FVector2D(S.X-Width,2),Count,9,Layer+3);
-        }
-        Out.PopClip();
+        FStorageItemPaint Paint;
+        Paint.Style=Design.Get();
+        Paint.Hovered=!Source.IsValid() && IsHovered() && Inside(Pointer,P,S);
+        Paint.Equipped=Equipped;
+        Paint.Ghost=Ghost;
+        Paint.OverTarget=Last.Bag!=nullptr;
+        Paint.Valid=Valid;
+        Paint.Draw(G,Out,L+Layer,Bag,I,P,S,R);
     };
     for(const auto& A:Areas()){
         Out.PushClip(FSlateClippingZone(G.MakeChild(FVector2f(Size(A)),FSlateLayoutTransform(FVector2f(A.Origin)))));

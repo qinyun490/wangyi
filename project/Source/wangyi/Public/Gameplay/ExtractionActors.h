@@ -27,6 +27,12 @@ class WANGYI_API AExtractionChest : public AActor, public IInteractableInterface
  GENERATED_BODY()
 public:
  AExtractionChest();
+ // 旧地图里有与家具合并的宝箱，未指定独立模型时继续使用原场景外观。
+ UPROPERTY(VisibleAnywhere, Category="搜刮", meta=(DisplayName="容器主体")) TObjectPtr<UStaticMeshComponent> BodyMesh;
+ UPROPERTY(VisibleAnywhere, Category="搜刮", meta=(DisplayName="活动盖板或柜门")) TObjectPtr<UStaticMeshComponent> LidMesh;
+ UPROPERTY(EditAnywhere, Category="搜刮", meta=(DisplayName="开启转轴（局部坐标）")) FVector OpenPivot=FVector::ZeroVector;
+ UPROPERTY(EditAnywhere, Category="搜刮", meta=(DisplayName="开启角度")) FRotator OpenRotation=FRotator::ZeroRotator;
+ UPROPERTY(EditAnywhere, Category="搜刮", meta=(DisplayName="开启位移")) FVector OpenOffset=FVector::ZeroVector;
  virtual void BeginPlay() override;
  virtual void Tick(float DeltaSeconds) override;
  virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -48,15 +54,24 @@ public:
  void RemoveObserver(ARuinsMapCharacter* Player);
  bool IsObserver(const ARuinsMapCharacter* Player) const;
  void NotifyObservers();
+ int32 GetAccessGeneration() const { return AccessGeneration; }
 private:
+ UFUNCTION() void OnRep_Opened();
+ void ApplyOpening(float Alpha);
+ float OpeningTime=0.f;
+ float OpeningDuration=.55f;
+ TSet<TWeakObjectPtr<ARuinsMapCharacter>> Searching;
+ void FinishSearch(ARuinsMapCharacter* Player);
  TSet<TWeakObjectPtr<ARuinsMapCharacter>> Observers;
+ /** 容器打开/关闭的访问代数；客户端用它拒绝关闭后迟到的旧打开消息。 */
+ int32 AccessGeneration = 0;
 public:
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="容器", meta=(DisplayName="金币奖励")) int32 GoldReward=20;
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="容器", meta=(DisplayName="联动组标识")) FName ChainGroup;
- UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="容器", meta=(DisplayName="已上锁")) bool bLocked=false;
+ UPROPERTY(Replicated, EditAnywhere, BlueprintReadWrite, Category="容器", meta=(DisplayName="已上锁")) bool bLocked=false;
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="容器", meta=(DisplayName="触发联动解锁")) bool bTriggersChain=false;
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="容器", meta=(DisplayName="遗物标识")) FName RelicID;
- UPROPERTY(BlueprintReadOnly, Category="容器", meta=(DisplayName="已开启")) bool bOpened=false;
+ UPROPERTY(ReplicatedUsing=OnRep_Opened, BlueprintReadOnly, Category="容器", meta=(DisplayName="已开启")) bool bOpened=false;
  UFUNCTION(BlueprintCallable, Category="容器", meta=(DisplayName="开启容器")) bool Open(UPARAM(DisplayName="玩家") ACombatCharacter* Player);
  UFUNCTION(BlueprintImplementableEvent, Category="容器", meta=(DisplayName="容器开启时")) void OnOpened();
  UFUNCTION(BlueprintImplementableEvent, Category="容器", meta=(DisplayName="容器解锁时")) void OnUnlocked();
@@ -89,13 +104,16 @@ class WANGYI_API AExtractionFogZone : public AExtractionZone
 public:
  AExtractionFogZone();
  virtual void Tick(float DeltaSeconds) override;
+ virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="毒雾", meta=(DisplayName="启动时间")) float ActivateAt=180.f;
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="毒雾", meta=(DisplayName="预警时长（秒）")) float WarningSeconds=15.f;
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="毒雾", meta=(DisplayName="每秒伤害")) float DamagePerSecond=3.f;
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="毒雾", meta=(DisplayName="宝物类")) TSubclassOf<AExtractionChest> TreasureClass;
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="毒雾", meta=(DisplayName="宝物出现时间")) float TreasureAt=240.f;
- UPROPERTY(BlueprintReadOnly, Category="毒雾", meta=(DisplayName="已激活")) bool bActive=false;
- UPROPERTY(BlueprintReadOnly, Category="毒雾", meta=(DisplayName="正在预警")) bool bWarning=false;
+ UPROPERTY(ReplicatedUsing=OnRep_FogState, BlueprintReadOnly, Category="毒雾", meta=(DisplayName="已激活")) bool bActive=false;
+ UPROPERTY(ReplicatedUsing=OnRep_FogState, BlueprintReadOnly, Category="毒雾", meta=(DisplayName="正在预警")) bool bWarning=false;
+ /** 服务端对局时间；客户端用它显示真实倒计时，不用本地时间伪造。 */
+ UPROPERTY(Replicated, BlueprintReadOnly, Category="毒雾", meta=(DisplayName="对局已进行时间")) float FogElapsed=0.f;
  // 视觉：自动跟随区域范围尺寸的半透明体积盒（无碰撞、不投影、不影响导航）
  UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="毒雾|视觉", meta=(DisplayName="雾体积")) UStaticMeshComponent* FogVolume;
  UPROPERTY(BlueprintReadOnly, Category="毒雾|视觉", meta=(DisplayName="雾材质实例")) UMaterialInstanceDynamic* FogMID;
@@ -109,5 +127,6 @@ protected:
  virtual void OnConstruction(const FTransform& Transform) override;
 private:
  void EnsureFogMID();
+ UFUNCTION() void OnRep_FogState();
  bool bTreasureSpawned=false;
 };

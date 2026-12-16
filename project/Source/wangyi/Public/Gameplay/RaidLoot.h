@@ -12,7 +12,7 @@
 class UInventoryComponent;
 
 UENUM(meta=(DisplayName="掉落稀有度"))
-enum class ELootTier:uint8 { Common UMETA(DisplayName="普通"), Fine UMETA(DisplayName="精良"), Rare UMETA(DisplayName="稀有"), Epic UMETA(DisplayName="史诗") };
+enum class ELootTier:uint8 { Common UMETA(DisplayName="普通"), Fine UMETA(DisplayName="精良"), Rare UMETA(DisplayName="稀有"), Epic UMETA(DisplayName="史诗"), Gold UMETA(DisplayName="传说"), Myth UMETA(DisplayName="至宝") };
 USTRUCT(meta=(DisplayName="候选掉落物"))
 struct FLootChoice
 {
@@ -35,6 +35,8 @@ struct FRaidLootPool
     UPROPERTY(EditAnywhere, Category="搜刮物品池", meta=(DisplayName="各稀有度权重", ToolTip="先按相对权重抽选稀有度，再从这一档的候选物品中抽选。")) TMap<ELootTier,float> TierWeights;
     UPROPERTY(EditAnywhere,meta=(DisplayName="逐份追加概率", ToolTip="第一个值是追加第二份物品的概率，后续值依次对应下一份。判定失败即停止，取值为 0 到 1。", ClampMin="0",ClampMax="1"), Category="搜刮物品池") TArray<float> ContinueChances;
     UPROPERTY(EditAnywhere,meta=(DisplayName="候选物品", TitleProperty="Item"), Category="搜刮物品池") TArray<FLootChoice> Choices;
+    UPROPERTY(EditAnywhere,Category="搜索",meta=(DisplayName="首次搜索秒数",ClampMin="0")) float SearchSeconds=0;
+    UPROPERTY(EditAnywhere,Category="搜索",meta=(DisplayName="消耗钥匙物品")) FName KeyItem;
     void Roll(UInventoryComponent* Grid,FRandomStream& Random,bool Single=false) const;
 };
 USTRUCT(meta=(DisplayName="怪物材料掉落项"))
@@ -42,12 +44,15 @@ struct FMonsterMaterialDrop
 {
     GENERATED_BODY()
     UPROPERTY(EditAnywhere, Category="怪物材料掉落项", meta=(DisplayName="物品标识")) FName Item;
+    UPROPERTY(EditAnywhere,Category="掉落",meta=(DisplayName="本局保底击杀数（零关闭）",ClampMin="0")) int32 Guarantee=0;
+    UPROPERTY(EditAnywhere,Category="掉落",meta=(DisplayName="本局最多掉落件数（零不限）",ClampMin="0")) int32 Limit=0;
+    UPROPERTY(EditAnywhere,Category="掉落",meta=(DisplayName="互斥组（留空独立）")) FName Group;
     UPROPERTY(EditAnywhere,meta=(DisplayName="掉落概率", ToolTip="每种材料独立判定。0.4 表示有 40% 的概率掉落该项。", ClampMin="0",ClampMax="1"), Category="怪物材料掉落项") float Chance=1;
     UPROPERTY(EditAnywhere,meta=(DisplayName="最少数量", ToolTip="此项判定成功后，随机掉落数量的下限。", ClampMin="1",ClampMax="99"), Category="怪物材料掉落项") int32 MinCount=1;
     UPROPERTY(EditAnywhere,meta=(DisplayName="最多数量", ToolTip="此项判定成功后，随机掉落数量的上限。", ClampMin="1",ClampMax="99"), Category="怪物材料掉落项") int32 MaxCount=1;
 };
 USTRUCT(meta=(DisplayName="怪物掉落配置"))
-struct FMonsterLootProfile
+struct FMonsterLootProfile : public FTableRowBase
 {
     GENERATED_BODY()
     UPROPERTY(EditAnywhere, Category="怪物掉落配置", meta=(DisplayName="怪物类")) TSoftClassPtr<AActor> Monster;
@@ -87,6 +92,7 @@ public:
     int32 Seed=FMath::Rand();
     TMap<FString,FLootRecord> Records;
     // Group state survives unloading a streamed level for the duration of this run.
+    TMap<FName,int32> Misses, DropCounts;
     TSet<FName> UnlockedChains;
     FRandomStream Stream(const FString& Key)const{return FRandomStream(HashCombine(Seed,GetTypeHash(Key)));}
 };

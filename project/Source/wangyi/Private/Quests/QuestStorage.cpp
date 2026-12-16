@@ -71,10 +71,13 @@ bool URuinsQuests::BeginRun(UInventoryComponent* Bag)
             N->ItemCatalog.RemoveAll([D](const FItemDefinition& Old){return Old.ItemID==D->ItemID;});
             N->ItemCatalog.Add(*D);
         }
+    for(const auto* Group:{&State->PackItems,&State->SafeItems})
+        for(auto& Item:*Group)if(auto* D=Warehouse->GetDefinition(Item.ItemID);D && !D->AllowRaid){Error=TEXT("请先存入禁止带入遗迹的物品");return false;}
     const auto Loadout=State->PackItems;
     if(!Commit(N))return false;
     Bag->ItemTable=Warehouse->ItemTable;
     if(!Loadout.IsEmpty()) Bag->LoadContents(Loadout);
+    if(auto* P=Cast<ARuinsMapCharacter>(Bag->GetOwner()))P->ApplyTraining(State->Milestones);
     CampPack->LoadContents({});RunBag=Bag;bRun=true;bSurveyed=false;
     return true;
 }
@@ -93,6 +96,8 @@ bool URuinsQuests::TransferItem(UInventoryComponent* From,int32 UID,UInventoryCo
         return C && (Hub() ? C==Safe || C==Warehouse || C==CampPack : bRun && (C==RunBag.Get() || C==Safe || (Player && Player->CanUseLoot(C))));
     };
     if(!Allowed(From) || !Allowed(To))return false;
+    FInventoryItem Held;
+    if(To==Safe && From->FindItem(UID,Held))if(auto* D=From->GetDefinition(Held.ItemID);D && !D->AllowSafe)return false;
     const auto Before=From->Contents(),Other=To->Contents();
     if(Cast<ARaidGroundLoot>(To->GetOwner()))return false;
     if (!To->MoveDraggedItem(From,UID,Rotated,Cell,Slot)) return false;

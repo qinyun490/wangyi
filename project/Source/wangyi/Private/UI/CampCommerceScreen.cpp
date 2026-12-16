@@ -1,4 +1,13 @@
 #include "UI/CampCommerceScreen.h"
+#include "StorageItemPaint.h"
+#include "Brushes/SlateNoResource.h"
+#include "Styling/AppStyle.h"
+#include "UI/StorageScreen.h"
+#include "Components/ScrollBox.h"
+#include "Components/Border.h"
+#include "Gameplay/RaidDesign.h"
+#include "RuinsItemTooltip.h"
+#include "Widgets/SToolTip.h"
 #include "Quests/RuinsQuests.h"
 #include "Inventory/InventoryComponent.h"
 #include "Components/Button.h"
@@ -26,6 +35,35 @@ void UCampCommerceEntry::Display(const FString& Label,UTexture2D* Icon,int32 Del
     if(AddedMark)AddedMark->SetVisibility(Delta>0?ESlateVisibility::HitTestInvisible:ESlateVisibility::Collapsed);
     if(SpentMark)SpentMark->SetVisibility(Delta<0?ESlateVisibility::HitTestInvisible:ESlateVisibility::Collapsed);
 }
+void UCampCommerceEntry::DisplayStack(UInventoryComponent* Bag, UStorageScreen* Style, const FInventoryItem& Item, int32 Delta)
+{
+    StackBag=Bag;
+    StackStyle=Style;
+    Stack=Item;
+    StackDelta=Delta;
+    // 保留 UMG 按钮的焦点与点击行为，所有可见物品内容由仓库绘制器提供。
+    FButtonStyle Transparent;
+    Transparent.SetNormal(FSlateNoResource()).SetHovered(FSlateNoResource()).SetPressed(FSlateNoResource());
+    EntryButton->SetStyle(Transparent);
+    if (auto* Content=EntryButton->GetContent()) Content->SetVisibility(ESlateVisibility::Collapsed);
+    if (AddedMark) AddedMark->SetVisibility(ESlateVisibility::Collapsed);
+    if (SpentMark) SpentMark->SetVisibility(ESlateVisibility::Collapsed);
+}
+
+int32 UCampCommerceEntry::NativePaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect& Clip,
+    FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle& WidgetStyle, bool bEnabled) const
+{
+    const int32 Base=Super::NativePaint(Args,Geometry,Clip,Out,Layer,WidgetStyle,bEnabled);
+    if (!StackBag.IsValid()) return Base;
+    FStorageItemPaint Paint;
+    Paint.Style=StackStyle.Get();
+    Paint.Hovered=IsHovered();
+    Paint.Selected=bMarked;
+    Paint.Delta=StackDelta;
+    Paint.Draw(Geometry,Out,Base+1,StackBag.Get(),Stack,FVector2D::ZeroVector,Geometry.GetLocalSize(),Stack.bRotated);
+    return Base+6;
+}
+
 void UCampCommerceEntry::MarkSelected(bool bSelected)
 {
     if(bSelected==bMarked)return;
@@ -48,6 +86,13 @@ void UCampCommerceScreen::NativeOnInitialized()
 {
     Super::NativeOnInitialized();
     SetIsFocusable(true);
+    if (UClass* Class=LoadClass<UStorageScreen>(nullptr,TEXT("/Game/界面/营地/WBP_仓库.WBP_仓库_C")))
+        WarehouseStyle=Class->GetDefaultObject<UStorageScreen>();
+    // 与仓库 SScrollBar 使用相同的主题、滑块宽度和内边距。
+    WarehouseScroll->SetWidgetBarStyle(FAppStyle::Get().GetWidgetStyle<FScrollBarStyle>("Scrollbar"));
+    WarehouseScroll->SetScrollbarThickness(FVector2D(8,8));
+    WarehouseScroll->SetScrollbarPadding(FMargin(7,2,2,2));
+    WarehouseScroll->OnUserScrolled.AddDynamic(this,&UCampCommerceScreen::UpdateWarehouseCaption);
     if(auto* UpgradeButton=Cast<UButton>(GetWidgetFromName(TEXT("UpgradeButton")))) UpgradeButton->OnClicked.AddDynamic(this,&UCampCommerceScreen::Upgrade);
     CloseButton->OnClicked.AddDynamic(this,&UCampCommerceScreen::Back);
     ConfirmButton->OnClicked.AddDynamic(this,&UCampCommerceScreen::Confirm);
@@ -73,18 +118,22 @@ FString UCampCommerceScreen::NameFor(FName ID)const
 void UCampCommerceScreen::ChangeMode(ECampAction Action)
 {
     Order={};Order.Action=Action;After=Action!=ECampAction::Sell;
-    const auto* Settings=GetDefault<UCampCommerceSettings>();
+    const auto* Settings=URaidDesign::Catalog();
     CatalogList->ClearChildren();
     const bool Craft=Action==ECampAction::Craft;
     if(Action!=ECampAction::Sell){
         int32 Count=Craft?Settings->Recipes.Num():Settings->Prices.Num();
         for(int32 I=0;I<Count;++I){
+            auto* Lesson=Craft?URaidDesign::Lesson(I):nullptr;
+            if(Lesson && Lesson->Rank!=URaidDesign::Level(Profile->State->Milestones,Lesson->Stat)+1)continue;
             if(!Craft && Settings->Prices[I].bSellOnly)continue;
             if(Order.Index==INDEX_NONE)Order.Index=I;
             auto* Entry=CreateWidget<UCampCommerceEntry>(this,ListEntryClass);
             if(!Entry)continue;
             FString Label=Craft?FString::Printf(TEXT("%s × %d"),*NameFor(Settings->Recipes[I].Product),Settings->Recipes[I].Yield)
                               :FString::Printf(TEXT("%s   %d 币"),*NameFor(Settings->Prices[I].Item),Settings->Prices[I].Buy);
+            if(Craft && Settings->Recipes[I].Product=="ServiceGear")Label=TEXT("装备维护 · 补满能量和耐久");
+            if(Lesson)Label=FString::Printf(TEXT("训练 · %s Lv.%d"),*Lesson->Label,Lesson->Rank);
             const auto* Item=Profile->Warehouse->GetDefinition(Craft?Settings->Recipes[I].Product:Settings->Prices[I].Item);
             Entry->Display(Label,Item?Item->Icon:nullptr);
             Entry->CatalogIndex=I;
@@ -135,7 +184,7 @@ void UCampCommerceScreen::PreviewLayout(){After=!After;UpdateQuote();}
 void UCampCommerceScreen::Confirm()
 {
     const bool Saved=Profile->ConfirmCamp(Order,Quote);
-    if(Saved && Order.Action==ECampAction::Sell)ChangeMode(ECampAction::Sell);
+    if(Saved)ChangeMode(Order.Action);
     NoticeText->SetText(FText::FromString(Saved?TEXT("已结算并保存"):Profile->Error));
     UpdateQuote();
 }
@@ -151,19 +200,33 @@ void UCampCommerceScreen::UpdateQuote()
     if(auto* Label=Cast<UTextBlock>(GetWidgetFromName(TEXT("UpgradeText"))))Label->SetText(FText::FromString(Profile->UpgradeLabel(Facility)));
     if(auto* Button=Cast<UButton>(GetWidgetFromName(TEXT("UpgradeButton")))){Button->SetIsEnabled(Profile->FacilityLevel(Facility)<3); Button->SetToolTipText(FText::FromString(Profile->UpgradeRequirements(Facility)));}
     Quote=Profile->QuoteCamp(Order);
-    const auto* Settings=GetDefault<UCampCommerceSettings>();
+    const auto* Settings=URaidDesign::Catalog();
     FString Detail;
     FName CurrentItem;
     if(Order.Action==ECampAction::Craft && Settings->Recipes.IsValidIndex(Order.Index)){
         const auto& R=Settings->Recipes[Order.Index];
         CurrentItem=R.Product;
         Detail=FString::Printf(TEXT("%s  ×%lld"),*NameFor(R.Product),int64(R.Yield)*Order.Quantity);
+        const auto* Lesson=URaidDesign::Lesson(Order.Index);
+        if(Lesson)Detail=FString::Printf(TEXT("%s Lv.%d · 累计 +%.0f"),*Lesson->Label,Lesson->Rank,Lesson->Value);
+        if(R.Fee>0)Detail+=FString::Printf(TEXT("\n需 %lld 委托币"),int64(R.Fee)*Order.Quantity);
         const auto Stock=Profile->Warehouse->GetGridItems();
+        if(R.Product=="ServiceGear"){
+            Detail=TEXT("将需维护的装备放入仓库");
+            for(auto& I:Stock){
+                auto* V=Profile->Warehouse->GetDefinition(I.ItemID);auto* G=V?V->Gear.LoadSynchronous():nullptr;
+                if(G && ((I.Energy>=0 && I.Energy<G->MaxEnergy) || (I.Durability>=0 && I.Durability<G->Life))){
+                    CurrentItem=I.ItemID;
+                    Detail=FString::Printf(TEXT("维护 %s #%d\n%s ×1 · %d 币"),*NameFor(I.ItemID),I.UID,*NameFor(G->Fuel),G->Fee);
+                    break;
+                }
+            }
+        }
         for(const auto& Cost:R.Materials)
         {
             int64 Owned=0;
             for(const auto& Stack:Stock)if(Stack.ItemID==Cost.Item)Owned+=Stack.StackCount;
-            Detail+=FString::Printf(TEXT("\n%s   %lld / %lld"),*NameFor(Cost.Item),Owned,int64(Profile->IngredientCount(Cost.Count))*Order.Quantity);
+            Detail+=FString::Printf(TEXT("\n%s   %lld / %lld"),*NameFor(Cost.Item),Owned,int64(Lesson?Cost.Count:Profile->IngredientCount(Cost.Count))*Order.Quantity);
         }
     }else if(Settings->Prices.IsValidIndex(Order.Index) && Order.Action!=ECampAction::Craft){
         const auto& P=Settings->Prices[Order.Index];bool Sell=Order.Action==ECampAction::Sell;
@@ -186,7 +249,7 @@ void UCampCommerceScreen::UpdateQuote()
     const bool Valid=Quote.Issue.IsEmpty(),Preview=Valid && After;
     StatusText->SetText(FText::FromString(Valid?FString::Printf(TEXT("结算后余额：%d"),Quote.Credits):Quote.Issue));
     StatusText->SetColorAndOpacity(FSlateColor(Valid?FLinearColor(.50f,.83f,.70f):FLinearColor(.96f,.51f,.28f)));
-    LayoutText->SetText(FText::FromString(Preview?TEXT("结算预览"):TEXT("当前仓库")));
+    bShowingPreview=Preview;
     if(auto* Caption=Cast<UTextBlock>(GetWidgetFromName(TEXT("PreviewCaption"))))
         Caption->SetText(FText::FromString(Preview?TEXT("查看当前仓库"):TEXT("查看结算预览")));
     ConfirmButton->SetIsEnabled(Valid);PreviewButton->SetIsEnabled(Valid);
@@ -199,6 +262,18 @@ void UCampCommerceScreen::UpdateQuote()
     if(Available)SmallerText->SetText(FText::FromString(FString::Printf(TEXT("改为可完成的 %d 份"),Available)));
     PaintGrid(Preview);
 }
+void UCampCommerceScreen::UpdateWarehouseCaption(float Offset)
+{
+    if (!Profile || !Profile->Warehouse) return;
+    const int32 Rows=Profile->Warehouse->GridHeight;
+    const float Step=WarehouseGrid->GetDesiredSize().Y/FMath::Max(1,Rows);
+    const float Height=WarehouseScroll->GetCachedGeometry().GetLocalSize().Y;
+    const int32 Visible=Step>0 && Height>0 ? FMath::Max(1,FMath::RoundToInt(Height/Step)) : 9;
+    const int32 First=Step>0 ? FMath::Clamp(FMath::RoundToInt(Offset/Step),0,FMath::Max(0,Rows-Visible)) : 0;
+    LayoutText->SetText(FText::FromString(FString::Printf(TEXT("%s   %d–%d / %d"),
+        bShowingPreview?TEXT("结算预览"):TEXT("仓库"),First+1,FMath::Min(Rows,First+Visible),Rows)));
+}
+
 void UCampCommerceScreen::PaintGrid(bool Preview)
 {
     auto* Bag=Profile->Warehouse.Get();
@@ -206,12 +281,16 @@ void UCampCommerceScreen::PaintGrid(bool Preview)
     if(Size!=GridSize){
         WarehouseGrid->ClearChildren();ItemWidgets.Reset();GridSize=Size;
         for(int Y=0;Y<Size.Y;++Y)for(int X=0;X<Size.X;++X)
-            if(auto* Cell=CreateWidget<UUserWidget>(this,EmptyCellClass))WarehouseGrid->AddChildToGrid(Cell,Y,X);
+            if(auto* Cell=CreateWidget<UUserWidget>(this,EmptyCellClass)){
+                if(auto* Fill=Cast<UBorder>(Cell->GetWidgetFromName(TEXT("CellFill")));Fill && WarehouseStyle)
+                    Fill->SetBrushColor(WarehouseStyle->CellColor);
+                WarehouseGrid->AddChildToGrid(Cell,Y,X);
+            }
     }
     for(auto Weak:ItemWidgets)if(auto* W=Weak.Get())W->RemoveFromParent();
     ItemWidgets.Reset();
     const auto Items=Preview?Quote.Items:Bag->GetGridItems();
-    const auto& Prices=GetDefault<UCampCommerceSettings>()->Prices;
+    const auto& Prices=URaidDesign::Catalog()->Prices;
     for(const auto& I:Items){
         auto* Entry=CreateWidget<UCampCommerceEntry>(this,WarehouseItemClass);if(!Entry)continue;
         int W,H;Bag->GetItemSize(I.ItemID,W,H);if(I.bRotated)Swap(W,H);
@@ -236,6 +315,7 @@ void UCampCommerceScreen::PaintGrid(bool Preview)
         }
         ItemWidgets.Add(Footprint);
     }
+    UpdateWarehouseCaption(WarehouseScroll->GetScrollOffset());
 }
 
 

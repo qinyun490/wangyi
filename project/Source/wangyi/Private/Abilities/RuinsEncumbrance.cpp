@@ -134,7 +134,10 @@ void URuinsEncumbranceComponent::RemoveEffect(FActiveGameplayEffectHandle& Handl
 void URuinsEncumbranceComponent::RefreshCarriedWeight()
 {
     if (const UInventoryComponent* Inventory = GetOwner() ? GetOwner()->FindComponentByClass<UInventoryComponent>() : nullptr)
-        ApplyCarriedWeight(Inventory->GetCarriedWeight());
+    {
+        auto* Player=Cast<ARuinsMapCharacter>(GetOwner());
+        ApplyCarriedWeight(FMath::Max(0.f,Inventory->GetCarriedWeight()-(Player?Player->CarryBonus:0.f)));
+    }
 }
 
 void URuinsEncumbranceComponent::ApplyCarriedWeight(float WeightKg)
@@ -233,7 +236,7 @@ void URuinsStaminaRegenExecution::Execute_Implementation(
     if (!Encumbrance) return;
     const AMyCharacter* Character = Cast<AMyCharacter>(Encumbrance->GetOwner());
     const URuinsAttributes* Vitals = Character ? Character->GetVitals() : nullptr;
-    if (!Vitals || Vitals->GetStamina() >= 100.f) return;
+    if (!Vitals || Vitals->GetStamina() >= Vitals->GetMaxStamina()) return;
     if (Character->IsSprinting() && !Encumbrance->bAllowRegenWhileSprinting) return;
     if (Encumbrance->IsHeavy() && !Encumbrance->bAllowRegenWhileHeavy) return;
 

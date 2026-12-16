@@ -1,5 +1,6 @@
 #include "Quests/CampCommerce.h"
 #include "Quests/RuinsQuests.h"
+#include "Gameplay/RaidDesign.h"
 #include "Inventory/InventoryComponent.h"
 
 namespace
@@ -19,7 +20,7 @@ FCampQuote URuinsQuests::QuoteCamp(const FCampOrder& Order) const
     auto Fail=[&](FString Reason){Q.Issue=MoveTemp(Reason);return Q;};
     if(!Hub() || !Warehouse || !State) return Fail(TEXT("请返回营地"));
     if(Order.Quantity<1 || Order.Quantity>99) return Fail(TEXT("每次可选 1 至 99 份"));
-    const auto* Catalog=GetDefault<UCampCommerceSettings>();
+    const auto* Catalog=URaidDesign::Catalog();
     Q.Credits=State->Credits;
     Q.Items=Warehouse->GetGridItems();
     FName Product;
@@ -29,13 +30,40 @@ FCampQuote URuinsQuests::QuoteCamp(const FCampOrder& Order) const
         if(!Catalog->Recipes.IsValidIndex(Order.Index)) return Fail(TEXT("请选择配方"));
         const auto& Recipe=Catalog->Recipes[Order.Index];
         Product=Recipe.Product;
+        if(auto Reason=Recipe.Gate.Check(State);!Reason.IsEmpty())return Fail(Reason);
+        if(Recipe.Product=="ServiceGear"){
+            if(Order.Quantity!=1)return Fail(TEXT("每次维护一件"));
+            auto* Worn=Q.Items.FindByPredicate([&](auto& I){
+                auto* V=Warehouse->GetDefinition(I.ItemID);
+                auto* G=V?V->Gear.LoadSynchronous():nullptr;
+                return G && ((I.Energy>=0 && I.Energy<G->MaxEnergy) || (I.Durability>=0 && I.Durability<G->Life));
+            });
+            if(!Worn)return Fail(TEXT("请先将需要维护的装备存入仓库"));
+            auto* Gear=Warehouse->GetDefinition(Worn->ItemID)->Gear.LoadSynchronous();
+            if(Gear->Fee<0 || Q.Credits<Gear->Fee)return Fail(TEXT("维护费用不足"));
+            auto* Fuel=Q.Items.FindByPredicate([&](auto& I){return I.ItemID==Gear->Fuel && I.StackCount>0 && I.UID!=Worn->UID;});
+            if(!Fuel)return Fail(TEXT("缺少充能材料"));
+            Worn->Energy=Gear->MaxEnergy;Worn->Durability=Gear->Life;
+            Q.Added.Add(Worn->UID,0);Q.Consumed.Add(Fuel->UID,1);
+            --Fuel->StackCount; Q.Credits-=Gear->Fee;
+            Q.Items.RemoveAll([](const auto& I){return I.StackCount<=0;});
+            return Q;
+        }
+        if(auto* L=URaidDesign::Lesson(Order.Index)){
+            if(L->Stat.IsNone() || L->Rank!=URaidDesign::Level(State->Milestones,L->Stat)+1 || Order.Quantity!=1)
+                return Fail(TEXT("仅能逐级训练，一次一级"));
+            Q.Training=L->Stat;Q.Rank=L->Rank;
+        }
+        const int64 Fee=int64(Recipe.Fee)*Order.Quantity;
+        if(Fee<0 || Fee>Q.Credits)return Fail(TEXT("委托币不足"));
+        Q.Credits-=Fee;
         if(Recipe.Yield<1 || Recipe.Materials.IsEmpty()) return Fail(TEXT("配方缺少有效的产量或材料"));
         Output*=Recipe.Yield;
         for(const auto& Cost:Recipe.Materials)
         {
             const auto* Material=Warehouse->GetDefinition(Cost.Item);
             if(Cost.Count<1 || !Material) return Fail(TEXT("配方材料配置无效"));
-            int64 Need=int64(IngredientCount(Cost.Count))*Order.Quantity;
+            int64 Need=int64(Q.Training.IsNone()?IngredientCount(Cost.Count):Cost.Count)*Order.Quantity;
             TArray<int32> Candidates;
             for(int32 I=0;I<Q.Items.Num();++I)
                 if(Q.Items[I].ItemID==Cost.Item && Q.Items[I].StackCount>0) Candidates.Add(I);
@@ -62,6 +90,7 @@ FCampQuote URuinsQuests::QuoteCamp(const FCampOrder& Order) const
         const auto& Price=Catalog->Prices[Order.Index];
         if(Price.bSellOnly && Order.Action==ECampAction::Buy)return Fail(TEXT("仅回收"));
         Product=Price.Item;
+        if(auto Reason=(Order.Action==ECampAction::Sell?Price.SellGate:Price.BuyGate).Check(State);!Reason.IsEmpty())return Fail(Reason);
         if(Price.Buy<1 || Price.Sell<1 || !Warehouse->GetDefinition(Product)) return Fail(TEXT("商品配置无效"));
         if(Order.Action==ECampAction::Sell)
         {
@@ -83,6 +112,7 @@ FCampQuote URuinsQuests::QuoteCamp(const FCampOrder& Order) const
     }
     Q.Items.RemoveAll([](const auto& I){return I.StackCount==0;});
     if(!Output) return Q;
+    if(!Q.Training.IsNone())return Q;
     if(!Warehouse->GetDefinition(Product)) return Fail(TEXT("找不到产物的物品定义"));
     const int32 Limit=FMath::Max(1,Warehouse->GetItemMaxStack(Product));
     for(auto& Stack:Q.Items)
@@ -119,13 +149,18 @@ bool URuinsQuests::ConfirmCamp(const FCampOrder& Order,const FCampQuote& Display
 {
     const FCampQuote Actual=QuoteCamp(Order);
     if(!Actual.Issue.IsEmpty()){Error=Actual.Issue;return false;}
-    if(!Displayed.Issue.IsEmpty() || Actual.Credits!=Displayed.Credits || !SameItems(Actual.Items,Displayed.Items)
+    if(Displayed.Training!=Actual.Training || Displayed.Rank!=Actual.Rank || !Displayed.Issue.IsEmpty() || Actual.Credits!=Displayed.Credits || !SameItems(Actual.Items,Displayed.Items)
        || !Actual.Consumed.OrderIndependentCompareEqual(Displayed.Consumed) || !Actual.Added.OrderIndependentCompareEqual(Displayed.Added))
     {Error=TEXT("仓库或报价已变化，请查看新预览再确认");return false;}
     auto* Next=DuplicateObject(State.Get(),this);
+    if(!Actual.Training.IsNone())URaidDesign::Award(Next->Milestones,Actual.Training);
+    if(Order.Action==ECampAction::Sell)URaidDesign::Award(Next->Milestones,"Reputation",Actual.Credits-State->Credits);
+    if(Order.Action==ECampAction::Craft)for(auto& I:Warehouse->GetGridItems())
+        if(int32 Count=Actual.Consumed.FindRef(I.UID))URaidDesign::Award(Next->Milestones,FName(*(TEXT("Give.")+I.ItemID.ToString())),Count);
     Next->Credits=Actual.Credits;
     Next->WarehouseItems=Actual.Items;
     if(!Commit(Next)) return false;
+    URaidDesign::Capacity(State->Milestones,CampPack,Safe);
     Warehouse->LoadContents(Actual.Items);
     return true;
 }
@@ -162,7 +197,7 @@ FString URuinsQuests::UpgradeRequirements(ECampFacility Facility) const
 {
     const int32 Level=FacilityLevel(Facility);
     if(Level>=3)return UpgradeLabel(Facility);
-    const auto& Costs=GetDefault<UCampCommerceSettings>()->UpgradeMaterials(Facility,Level);
+    const auto& Costs=URaidDesign::Catalog()->UpgradeMaterials(Facility,Level);
     TArray<FString> Lines{UpgradeLabel(Facility),TEXT("仓库材料（持有 / 需要）")};
     TArray<FName> Keys;
     Costs.GetKeys(Keys);
@@ -184,7 +219,7 @@ bool URuinsQuests::UpgradeFacility(ECampFacility Facility)
     const int32 Level=FacilityLevel(Facility);
     if (Level>=3) { Error=TEXT("设施已满级"); return false; }
     if (State->Credits<100*Level) { Error=TEXT("委托币不足"); return false; }
-    const auto& Costs=GetDefault<UCampCommerceSettings>()->UpgradeMaterials(Facility,Level);
+    const auto& Costs=URaidDesign::Catalog()->UpgradeMaterials(Facility,Level);
     if(Costs.IsEmpty()){Error=TEXT("尚未配置升级材料");return false;}
     auto Items=Warehouse->Contents();
     for(const auto& Cost:Costs){

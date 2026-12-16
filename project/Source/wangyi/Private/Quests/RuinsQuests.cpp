@@ -1,4 +1,5 @@
 #include "Quests/RuinsQuests.h"
+#include "Gameplay/RaidDesign.h"
 #include "Inventory/InventoryComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Engine/World.h"
@@ -121,6 +122,9 @@ bool URuinsQuests::Claim()
 }
 void URuinsQuests::Kill(APawn* Pawn)
 {
+ if(bRun && Pawn && State){
+  auto* S=DuplicateObject(State.Get(),this);URaidDesign::Award(S->Milestones,FName(*(TEXT("Kill.")+Pawn->GetClass()->GetName())));Commit(S);
+ }
  const auto* Q=Active();
  if (!bRun || !Pawn || !Q || Q->Goal!=EQuestGoal::Kill || State->Progress>=Q->Count) return;
  const UClass* Target=Q->Enemy.LoadSynchronous();
@@ -143,6 +147,7 @@ bool URuinsQuests::Finish(bool Success,const UInventoryComponent* Inv)
  if (Success)
  {
   auto* N=DuplicateObject(State.Get(),this);
+  URaidDesign::Award(N->Milestones,"Escape");
   if (Inv) N->PackItems=Inv->Contents();
   N->SafeItems=Safe->Contents();
   if (bSurveyed) N->Progress=1;

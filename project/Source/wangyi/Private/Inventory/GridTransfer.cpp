@@ -21,6 +21,7 @@ bool UInventoryComponent::CanTransfer(const UInventoryComponent* Source,int32 UI
 {
     FInventoryItem I;
     if(!Source || !Source->FindItem(UID,I) || !GetDefinition(I.ItemID)) return false;
+    if(Rotated && !GetDefinition(I.ItemID)->AllowRotate)return false;
     int32 Ignore=Source==this ? UID : INDEX_NONE;
     if(Slot!=INDEX_NONE)
         return DoesFitSlot(I.ItemID,Rotated,Slot) && (Slots[Slot].Item.IsEmpty() || Slots[Slot].Item.UID==Ignore);
@@ -133,6 +134,78 @@ bool UInventoryComponent::AutoTransfer(UInventoryComponent* Source,int32 UID)
         if(!FindFirstFit(I,X,Y))return false;
     }
     return Transfer(Source,UID,I.bRotated,{X,Y},INDEX_NONE);
+}
+bool UInventoryComponent::PlaceItemAt(const FInventoryItem& Item,int32 X,int32 Y)
+{
+    if (!CanPlaceInGrid(Item.ItemID,Item.bRotated,X,Y)) return false;
+    FInventoryItem Copy=Item;
+    Copy.Container=EContainerType::Grid;
+    Copy.GridX=X;Copy.GridY=Y;Copy.SlotIndex=INDEX_NONE;
+    GridItems.Add(Copy);
+    OnInventoryChanged.Broadcast();
+    return true;
+}
+
+bool UInventoryComponent::CanTransferWithSlotSwap(const UInventoryComponent* Source,int32 UID,bool Rotated,int32 Slot) const
+{
+    if (!Source || !Slots.IsValidIndex(Slot)) return false;
+    FInventoryItem Src;
+    if (!Source->FindItem(UID,Src) || !DoesFitSlot(Src.ItemID,Rotated,Slot)) return false;
+    if (Slots[Slot].Item.IsEmpty()) return true;
+    const FInventoryItem Old=Slots[Slot].Item;
+    if (Source==this) return true;
+    if (Src.Container==EContainerType::Slot) return Source->DoesFitSlot(Old.ItemID,Old.bRotated,Src.SlotIndex);
+    int32 X=0,Y=0;
+    return Source->FindFirstFit(Old,X,Y);
+}
+
+bool UInventoryComponent::TransferWithSlotSwap(UInventoryComponent* Source,int32 UID,bool Rotated,int32 Slot)
+{
+    if (!Source || Source==this || !Slots.IsValidIndex(Slot)) return false;
+    FInventoryItem Src;
+    if (!Source->FindItem(UID,Src) || !DoesFitSlot(Src.ItemID,Rotated,Slot)) return false;
+    FInventoryItem Old;
+    if (Slots[Slot].Item.IsEmpty()) return Transfer(Source,UID,Rotated,FIntPoint::ZeroValue,Slot);
+    Old=Slots[Slot].Item;
+    if (!Source->RemoveItemByUID(UID,Src)) return false;
+    Slots[Slot].Item=FInventoryItem();
+    FInventoryItem NewEquip=Src;
+    NewEquip.bRotated=Rotated;
+    if (!TryAddToSlot(NewEquip,Slot))
+    {
+        Slots[Slot].Item=Old;
+        Source->RestoreItem(Src);
+        return false;
+    }
+    bool bOldPlaced=false;
+    if (Src.Container==EContainerType::Slot && Source->DoesFitSlot(Old.ItemID,Old.bRotated,Src.SlotIndex))
+    {
+        FInventoryItem OldSlot=Old;
+        OldSlot.Container=EContainerType::Slot;OldSlot.SlotIndex=Src.SlotIndex;
+        OldSlot.GridX=0;OldSlot.GridY=0;
+        Source->RestoreItem(OldSlot);
+        bOldPlaced=Source->Slots.IsValidIndex(Src.SlotIndex) && Source->Slots[Src.SlotIndex].Item.UID==Old.UID;
+    }
+    else if (Src.Container==EContainerType::Grid)
+    {
+        bOldPlaced=Source->PlaceItemAt(Old,Src.GridX,Src.GridY);
+        if (!bOldPlaced)
+        {
+            int32 X=0,Y=0;
+            if (Source->FindFirstFit(Old,X,Y)) bOldPlaced=Source->PlaceItemAt(Old,X,Y);
+        }
+    }
+    if (!bOldPlaced)
+    {
+        FInventoryItem Dummy;
+        RemoveItemByUID(Src.UID,Dummy);
+        Slots[Slot].Item=Old;
+        Source->RestoreItem(Src);
+        return false;
+    }
+    OnInventoryChanged.Broadcast();
+    Source->OnInventoryChanged.Broadcast();
+    return true;
 }
 bool UInventoryComponent::ConsumeOne(FName ID, int32 StackUID)
 {

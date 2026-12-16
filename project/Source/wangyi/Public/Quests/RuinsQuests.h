@@ -65,6 +65,7 @@ public:
  UPROPERTY(BlueprintReadOnly,Category="任务", meta=(DisplayName="已完成任务")) TSet<FName> Completed;
  UPROPERTY(BlueprintReadOnly,Category="任务", meta=(DisplayName="旧版仓库记录")) TMap<FName,int32> Stash; // 旧存档仅记录数量，转换为格子仓库后清空。
  UPROPERTY() int32 GridVersion=0;
+ UPROPERTY() TArray<FName> Milestones;
  UPROPERTY() int32 ShopLevel=1;
  UPROPERTY() int32 CraftLevel=1;
  UPROPERTY() int32 StorageLevel=1;
@@ -105,6 +106,8 @@ public:
  FCampQuote QuoteCamp(const FCampOrder& Order) const;
  bool ConfirmCamp(const FCampOrder& Order, const FCampQuote& Displayed);
  private:
+ friend class URaidDesignLibrary;
+ bool bServerCampTransaction = false;
  void InitStorage();
  friend class ARuinsMapCharacter;
  bool SaveStorage();

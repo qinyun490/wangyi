@@ -253,7 +253,15 @@ void ARuinsMapHUD::DrawHUD()
         D.Fill(X+30,Y+78,BarW,6,HudEdge);
         D.Fill(X+30,Y+78,BarW*(Total>0?FMath::Clamp(float(Loaded)/float(Total),0.f,1.f):0.f),6,HudJade);
         if (Total>0 && Loaded>=Total)
-            D.Text(TEXT("等待其他玩家准备完成"),Mid,Y+96,13,HudBrass,true,true);
+        {
+            const int32 Expected = Player ? Player->GetNetworkRaidPlayerCount() : 0;
+            if (Expected == 1)
+                D.Text(TEXT("准备完成，即将开始"),Mid,Y+96,13,HudBrass,true,true);
+            else if (Expected > 1)
+                D.Text(TEXT("等待其他玩家准备完成"),Mid,Y+96,13,HudBrass,true,true);
+            else
+                D.Text(TEXT("出生区域加载完成，等待服务器开始"),Mid,Y+96,13,HudBrass,true,true);
+        }
         else
             D.Text(TEXT("出生点及相邻网格加载完成后自动开始"),Mid,Y+96,11,HudMuted,false,true);
         return;

@@ -45,6 +45,22 @@ enum class ERuinsGuardState : uint8 { Patrol UMETA(DisplayName="巡逻"), Dorman
 UENUM(BlueprintType, meta=(DisplayName="怪物战斗风格"))
 enum class ERuinsCombatStyle : uint8 { Stone UMETA(DisplayName="苔石守卫"), Caster UMETA(DisplayName="幽蓝墓卫"), Sentinel UMETA(DisplayName="日轮圣卫"), Warden UMETA(DisplayName="深庭典狱长"), King UMETA(DisplayName="无冕之王") };
 
+/** 怪物攻击表现的单一权威状态；一次复制同时提供序号/阶段/时间，避免多属性组合不一致。 */
+USTRUCT()
+struct FRuinsAttackPlaybackState
+{
+    GENERATED_BODY()
+
+    UPROPERTY() int32 Sequence = 0;
+    UPROPERTY() bool bAttacking = false;
+    UPROPERTY() bool bSpecial = false;
+    UPROPERTY() bool bCasting = false;
+    /** 0 无，1 前摇，2 攻击生效，3 恢复。 */
+    UPROPERTY() uint8 CastPhase = 0;
+    UPROPERTY() double StartTime = -1.0;
+    UPROPERTY() float Rate = 1.f;
+};
+
 UCLASS(Blueprintable)
 class WANGYI_API ARuinsPatrolGuard : public AEnemyCharacter
 {
@@ -66,6 +82,7 @@ public:
     virtual void Tick(float DeltaSeconds) override;
     virtual void BeginPlay() override;
     virtual void Died() override;
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
     virtual float TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent,
         AController* EventInstigator, AActor* DamageCauser) override;
     virtual void PossessedBy(AController* NewController) override;
@@ -146,6 +163,12 @@ public:
     UPROPERTY(BlueprintReadOnly, Category="Encounter", meta=(DisplayName="脱困次数")) int32 RecoveryCount = 0;
     UPROPERTY(BlueprintReadOnly, Category="Encounter", meta=(DisplayName="已唤醒")) bool bAwakened = false;
     UPROPERTY(BlueprintReadOnly, Category="Encounter", meta=(DisplayName="刷新位置标识")) FString SpawnSlot;
+    /** 权威攻击表现状态；客户端用 RepNotify 播放，不参与伤害。 */
+    UPROPERTY(ReplicatedUsing=OnRep_AttackPlayback) FRuinsAttackPlaybackState AttackPlayback;
+    /** 服务端复制移动速度，客户端据此播放/暂停行走动画。 */
+    UPROPERTY(ReplicatedUsing=OnRep_Locomotion) float ReplicatedMoveSpeed = 0.f;
+    UFUNCTION() void OnRep_AttackPlayback();
+    UFUNCTION() void OnRep_Locomotion();
     UFUNCTION(BlueprintImplementableEvent, Category="Encounter", meta=(DisplayName="攻击开始时")) void OnAttackStarted();
     UFUNCTION(BlueprintImplementableEvent, Category="Encounter", meta=(DisplayName="唤醒时")) void OnAwakened();
 
@@ -191,6 +214,8 @@ private:
     UPROPERTY() TObjectPtr<class ARuinsBossBeam> Beam;
     UPROPERTY() TObjectPtr<class UPointLightComponent> CastLight;
     void ClearBeam();
+    void StartReplicatedAttack();
+    void StopReplicatedAttack();
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
     TArray<float> ImpactTimes;
     void BeginStrike(ACombatCharacter* Player);

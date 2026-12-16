@@ -20,7 +20,10 @@ public:
     ARuinsSpellBolt();
     void Launch(AActor* Caster, ACombatCharacter* Victim, FVector Direction, float InDamage, FLinearColor Tint);
     virtual void Tick(float Dt) override;
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 private:
+    UFUNCTION() void OnRep_BoltColor();
+    UPROPERTY(ReplicatedUsing=OnRep_BoltColor) FLinearColor ReplicatedColor = FLinearColor::White;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Orb;
     UPROPERTY() TObjectPtr<UPointLightComponent> Glow;
     TWeakObjectPtr<ACombatCharacter> Target;
@@ -37,7 +40,12 @@ public:
     ARuinsMagicFlash();
     void Ignite(FLinearColor Tint, float Size);
     virtual void Tick(float Dt) override;
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 private:
+    UFUNCTION() void OnRep_Flash();
+    UPROPERTY(ReplicatedUsing=OnRep_Flash) FLinearColor ReplicatedColor = FLinearColor::White;
+    UPROPERTY(ReplicatedUsing=OnRep_Flash) float ReplicatedSize = 1.f;
+    UPROPERTY(Replicated) bool bReplicatedIgnited = false;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Ring;
     UPROPERTY() TObjectPtr<UPointLightComponent> Glow;
     float Radius = 1;
@@ -50,7 +58,9 @@ class WANGYI_API ARuinsCoreAltar : public AActor, public IInteractable
     GENERATED_BODY()
 public:
     ARuinsCoreAltar();
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
     void Configure(bool Dungeon, bool Lit);
+    UFUNCTION() void OnRep_Configure();
     bool IsDungeon() const { return bDungeon; }
     FString Prompt() const;
     void Offer(class ARuinsMapCharacter* Player);
@@ -73,6 +83,7 @@ private:
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> InlayFinish;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> Crystal;
     UPROPERTY() TObjectPtr<UPointLightComponent> Glow;
-    bool bDungeon = false;
-    bool bLit = false;
+    UPROPERTY(ReplicatedUsing=OnRep_Configure) bool bDungeon = false;
+    UPROPERTY(ReplicatedUsing=OnRep_Configure) bool bLit = false;
 };
+

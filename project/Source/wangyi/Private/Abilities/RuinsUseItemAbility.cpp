@@ -24,7 +24,7 @@ void URuinsUseItemAbility::ActivateAbility(const FGameplayAbilitySpecHandle Hand
     }
     ItemID = Stack.ItemID;
     StackUID = Stack.UID;
-    const float Seconds = Player->InventoryComponent->GetDefinition(ItemID)->UseSeconds;
+    const float Seconds = Player->InventoryComponent->GetDefinition(ItemID)->UseSeconds/(1.f+FMath::Clamp(Player->HealBonus,0.f,100.f)*.01f);
     if (Seconds <= 0.f)
     {
         FinishUse();
@@ -50,6 +50,7 @@ void URuinsUseItemAbility::FinishUse()
         const float Stamina = Def->StaminaAmount;
         if (Player->InventoryComponent->ConsumeOne(ItemID, StackUID))
         {
+            if(Def->Recharge>0)Player->ChargeGear(Def->Recharge);
             URuinsResourceEffect::Apply(*Player->GetAbilitySystemComponent(), Heal, Stamina);
             Player->NotifyRaidInteraction(TEXT("物品使用成功"));
             bApplied = true;

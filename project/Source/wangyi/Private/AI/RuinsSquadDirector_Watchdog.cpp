@@ -39,10 +39,6 @@ namespace
     constexpr float StallSpeedCmPerSec = 20.f;
     // 顶住多久才动手：1.5 秒（需求方 2026-12-10 口径），再短会误伤"刚从静止起步"
     constexpr float SideStepStallSeconds = 1.5f;
-    // 侧向挪多远：200cm（一个身位，足够把胶囊从台阶边沿/墙角挪开）
-    constexpr float SideStepDistanceCm = 200.f;
-    // 绕多久再回路径：2 秒（需求方口径）
-    constexpr float SideStepDurationSeconds = 2.f;
 }
 
 
