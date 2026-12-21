@@ -5,7 +5,7 @@
 // （ARuinsPatrolGuard::BeginStrike/TickStrike/ResolveStrike）绑死在守卫类上，五种怪一个都用不了；
 // 近战补到 AMJEnemyBase 之后，这组断言守住三件事：
 //   ① 距离/冷却的边界不能被改坏（否则要么挥空、要么每帧连击）；
-//   ② 五种怪真的都拿到了近战（支援型按需求"不主动攻击"除外，它被显式设成 0）；
+//   ② 五种怪真的都拿到了近战（支援型按 L0 2026-12-16 改口径也能近战）；
 //   ③ 目标已经死了 / 就是自己 时不许再挥。
 //
 // 冷却部分走纯函数 IsMeleeReady（CanMelee 内部就是调它）：
@@ -62,8 +62,8 @@ bool FMJMeleeAttackTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("远程型近战范围比基础型短"), RangedRange > 0.f && RangedRange < BasicRange);
 	TestTrue(TEXT("侦察型贴身也能还手（范围 > 0）"), ScoutRange > 0.f);
 	TestTrue(TEXT("侦察型近战范围比基础型短"), ScoutRange > 0.f && ScoutRange < BasicRange);
-	// 支援型：需求口径"队尾吹号、不主动攻击" → 显式设为 0
-	TestEqual(TEXT("支援型不近战（范围 = 0）"), SupportRange, 0.f);
+	// 支援型（L0 2026-12-16 改口径：远程型用弩、其余四型含支援型都用近战）→ 必须也有近战范围
+	TestTrue(TEXT("支援型也能近战（范围 > 0）"), SupportRange > 0.f);
 
 	if (const AMJEnemyBase* BasicCDO = AMJEnemy_Basic::StaticClass()->GetDefaultObject<AMJEnemyBase>())
 	{
@@ -107,8 +107,8 @@ bool FMJMeleeAttackTest::RunTest(const FString& Parameters)
 	// 空目标：不许近战
 	TestFalse(TEXT("实例：空目标 → 不许近战"), Attacker->CanMelee(nullptr));
 
-	// 支援型 MeleeRange = 0：站在脸上也不打
-	TestFalse(TEXT("实例：支援型贴脸也不近战"), Support->CanMelee(Victim));
+	// 支援型 MeleeRange > 0（L0 2026-12-16：其余四型都用近战）：贴脸也能打
+	TestTrue(TEXT("实例：支援型贴脸也能近战"), Support->CanMelee(Victim));
 
 	World->DestroyWorld(false);
 	return true;

@@ -19,6 +19,7 @@
 #include "UObject/ConstructorHelpers.h"
 #include "Weapons/Weapon_Base.h"
 #include "Weapons/Weapon_DataAsset.h"
+#include "Weapons/Weapon_Crossbow.h"
 
 namespace
 {
@@ -89,8 +90,11 @@ AMJEnemyBase::AMJEnemyBase()
 
 void AMJEnemyBase::BeginPlay()
 {
-	Super::BeginPlay();
+	// 先套数值与型别装备（决定 WeaponClass），再让 ACombatCharacter::BeginPlay 按最终 WeaponClass 生成 CurrentWeapon；
+	// 否则武器会按构造函数里的旧兜底类刷出来，ApplyEnemyData/ApplyTypeLoadout 的映射落不到已生成的武器上。
 	ApplyEnemyData();
+	ApplyTypeLoadout();
+	Super::BeginPlay();
 	ApplyPerception();
 
 	// 模型：填了就挂上，并把占位体转成"不可见判定体"；没填就保持占位几何体（零资产也能跑）
@@ -114,6 +118,15 @@ void AMJEnemyBase::BeginPlay()
 	if (CurrentWeapon)
 	{
 		CurrentWeapon->DamageMultiplier = GetVariantDamageMultiplier();
+	}
+
+	// 远程型的弩挂到 hand_r 握持（此时上面的模型刚挂完，骨骼位可用）
+	if (AWeapon_Crossbow* Crossbow = Cast<AWeapon_Crossbow>(CurrentWeapon))
+	{
+		if (MonsterMesh && GetMesh())
+		{
+			Crossbow->AttachToOwnerHand(GetMesh(), FName(TEXT("hand_r")));
+		}
 	}
 }
 
@@ -197,6 +210,9 @@ void AMJEnemyBase::ApplyEnemyData()
 	}
 }
 
+// LoadTypeDefaults 与 ApplyTypeLoadout 实现见 MJEnemyBase_Loadout.cpp
+// （L0 2026-12-16 加入型别装备映射后本文件会超 400 行，按职责拆出）
+
 void AMJEnemyBase::StartWalkAnimation()
 {
 	if (GRuinsNoAnim > 0) { return; }   // 分诊：不播动画
@@ -237,61 +253,6 @@ void AMJEnemyBase::PlayAttackAnimation()
 		FMath::Max(0.05f, Anim->GetPlayLength()), false);
 }
 
-void AMJEnemyBase::LoadTypeDefaults(const TCHAR* Type, const TCHAR* MonsterFolder, const TCHAR* AttackA, const TCHAR* AttackB)
-{
-	// ---- 数值资产与 AI 参数（由 MJCreateEnemyData 命令let 生成；不在则留空，照旧跑构造函数里的默认值）----
-	{
-		const FString DataPath = FString::Printf(TEXT("/Game/Data/DA_Enemy_%s.DA_Enemy_%s"), Type, Type);
-		ConstructorHelpers::FObjectFinder<UEnemyData> Finder(*DataPath);
-		if (Finder.Succeeded())
-		{
-			EnemyData = Finder.Object;
-		}
-	}
-	{
-		const FString AIPath = FString::Printf(TEXT("/Game/Data/DA_AI_%s.DA_AI_%s"), Type, Type);
-		ConstructorHelpers::FObjectFinder<UAIDataAsset> Finder(*AIPath);
-		if (Finder.Succeeded())
-		{
-			AICharacterAsset = Finder.Object;
-		}
-	}
-
-	// ---- 模型与动画：/Game/Monsters/Ruins/<MonsterFolder>/ ----
-	const FString Root = FString::Printf(TEXT("/Game/Monsters/Ruins/%s/"), MonsterFolder);
-	{
-		const FString MeshPath = FString::Printf(TEXT("%sSK_%s.SK_%s"), *Root, MonsterFolder, MonsterFolder);
-		ConstructorHelpers::FObjectFinder<USkeletalMesh> Finder(*MeshPath);
-		if (Finder.Succeeded())
-		{
-			MonsterMesh = Finder.Object;
-		}
-	}
-
-	// 动画命名规则：A_<MonsterFolder>_<动作>
-	auto LoadAnim = [&Root, MonsterFolder](const TCHAR* Action) -> UAnimSequence*
-	{
-		const FString Path = FString::Printf(TEXT("%sAnimations/A_%s_%s.A_%s_%s"),
-			*Root, MonsterFolder, Action, MonsterFolder, Action);
-		ConstructorHelpers::FObjectFinder<UAnimSequence> Finder(*Path);
-		return Finder.Succeeded() ? Finder.Object : nullptr;
-	};
-
-	WalkAnimation = LoadAnim(TEXT("Walk"));
-	DeathAnimation = LoadAnim(TEXT("Death"));
-
-	if (UAnimSequence* First = LoadAnim(AttackA))
-	{
-		AttackAnimations.Add(First);
-	}
-	if (AttackB)
-	{
-		if (UAnimSequence* Second = LoadAnim(AttackB))
-		{
-			AttackAnimations.Add(Second);
-		}
-	}
-}
 
 void AMJEnemyBase::ApplyPerception()
 {

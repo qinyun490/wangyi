@@ -45,7 +45,8 @@ bool FMJEnemyEngagementRangeTest::RunTest(const FString& Parameters)
 
 	// 远程型：必须拉开，别贴上来
 	TestTrue(TEXT("Ranged (crossbow) keeps its distance"), Ranged->GetPreferredAttackRange() >= 1000.f);
-	TestTrue(TEXT("Scout (bow) fights at mid range"), Scout->GetPreferredAttackRange() >= 600.f);
+	// L0 2026-12-16：其余四型（含侦察型）改为近战，交战距离必须收进近战范围
+	TestTrue(TEXT("Scout (melee now) closes to melee distance"), Scout->GetPreferredAttackRange() <= 300.f);
 	TestTrue(TEXT("Heavy ranged (heavy crossbow) keeps far distance"), HeavyRanged->GetPreferredAttackRange() >= 1000.f);
 
 	// 不变量：近战的攻击距离必须明显小于远程，否则两者会挤在同一个距离带上打

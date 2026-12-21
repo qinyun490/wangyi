@@ -1,4 +1,4 @@
-// 系统：AI / 职责：侦察型怪物——营地内沿路径快速巡逻，弓箭与匕首；发现玩家后射出信号箭吸引大范围怪物到落点，随后快速突进攻击 / 信号：OnSignalArrowFired / 方法：构造函数设默认数值, FireSignalArrow / 依赖：AMJEnemyBase, AMJPatrolRoute
+// 系统：AI / 职责：侦察型怪物——营地内沿路径快速巡逻；发现玩家后射出信号箭吸引大范围怪物到落点，随后快速突进并用近战攻击（L0 2026-12-16：远程型用弩、其余四型含侦察型用近战） / 信号：OnSignalArrowFired / 方法：构造函数设默认数值, FireSignalArrow / 依赖：AMJEnemyBase, AMJPatrolRoute
 // 挂载场景：由资源点驻军刷出，沿营地内的 MJPatrolRoute 巡逻
 #pragma once
 

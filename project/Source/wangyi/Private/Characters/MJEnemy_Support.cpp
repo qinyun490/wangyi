@@ -22,9 +22,9 @@ AMJEnemy_Support::AMJEnemy_Support()
 	HearingRadius = 1600.f;
 
 	// 无主动攻击能力：伤害走数据资产（EnemyData->AttackDamage = 0），角色本身不持有该字段
-	// 近战（2026-12-02）：支援型按需求口径"不主动攻击"，所以 MeleeRange = 0 → CanMelee 恒为 false。
-	// 写出来而不是靠基类默认值，是为了让人一眼看出"这一型是故意不近战的"。
-	MeleeRange = 0.f;
+	// 近战（L0 2026-12-16 改口径：远程型用弩、其余四型包括支援型都用近战）：
+	// 以前 MeleeRange=0 表示"不主动攻击"，现在给正常近战范围，让支援型也能贴身还手。
+	MeleeRange = 180.f;
 
 	// 移速走统一入口（内含上限夹紧）
 	ApplyWalkSpeed(400.f);

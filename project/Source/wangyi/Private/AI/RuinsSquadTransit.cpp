@@ -34,6 +34,28 @@ static FAutoConsoleVariableRef GRuinsSquadFrozenIntervalRef(
     TEXT("边缘过境：冻结推进的批量间隔（秒，默认 0.2=5Hz；远处看不见，批量位移换取帧时间）"),
     ECVF_Default);
 
+// ==== 玩家附近动态加载（L0 2026-12-16）====
+float GRuinsLoadRadius = 8000.f;
+static FAutoConsoleVariableRef GRuinsLoadRadiusRef(
+    TEXT("Ruins.LoadRadius"),
+    GRuinsLoadRadius,
+    TEXT("动态加载：队伍只在玩家这个半径（厘米，默认 8000=80m）内生成/存在；范围外不生成、已存在的到 UnloadRadius 就卸载"),
+    ECVF_Default);
+
+float GRuinsUnloadRadius = 10000.f;
+static FAutoConsoleVariableRef GRuinsUnloadRadiusRef(
+    TEXT("Ruins.UnloadRadius"),
+    GRuinsUnloadRadius,
+    TEXT("动态加载：卸载半径（厘米，默认 10000=100m，必须 > LoadRadius 形成滞回）；任一成员离玩家超过它 → 整队卸载并清理临时路点"),
+    ECVF_Default);
+
+float GRuinsSpawnMinDistance = 3000.f;
+static FAutoConsoleVariableRef GRuinsSpawnMinDistanceRef(
+    TEXT("Ruins.SpawnMinDistance"),
+    GRuinsSpawnMinDistance,
+    TEXT("动态加载：最小生成距离（厘米，默认 3000=30m）；不在玩家脸上凭空刷"),
+    ECVF_Default);
+
 namespace
 {
     // 出生/目的地边上的内缩范围（厘米）：2~5 米，避免正好卡在边界外
@@ -195,6 +217,46 @@ bool FRuinsSquadTransit::BuildRawPath(const FBox& Bounds, FRandomStream& Stream,
         Point += Right * (Stream.FRandRange(-1.f, 1.f) * Amplitude);
         Point.X = FMath::Clamp(Point.X, X0, X1);
         Point.Y = FMath::Clamp(Point.Y, Y0, Y1);
+        OutPoints.Add(Point);
+    }
+    OutPoints.Add(End);
+    return true;
+}
+
+bool FRuinsSquadTransit::BuildPlayerCenteredPath(const FVector& PlayerLocation, float MinRadius, float MaxRadius,
+    FRandomStream& Stream, TArray<FVector>& OutPoints)
+{
+    OutPoints.Reset();
+    if (MaxRadius <= 0.f) return false;
+
+    const float MinR = FMath::Clamp(MinRadius, 0.f, MaxRadius);
+    const float MaxR = FMath::Max(MinR, MaxRadius);
+
+    // 出生点：半径 [MinR, MaxR] 均匀、角度均匀；目的地：另一侧随机（夹角 120°~240°）
+    const float SpawnAngle = Stream.FRandRange(0.f, 2.f * PI);
+    const float SpawnRadius = Stream.FRandRange(MinR, MaxR);
+    const float DestAngle = SpawnAngle + FMath::DegreesToRadians(Stream.FRandRange(120.f, 240.f));
+    const float DestRadius = Stream.FRandRange(MinR, MaxR);
+
+    const FVector Start = PlayerLocation + FVector(FMath::Cos(SpawnAngle) * SpawnRadius, FMath::Sin(SpawnAngle) * SpawnRadius, 0.f);
+    const FVector End = PlayerLocation + FVector(FMath::Cos(DestAngle) * DestRadius, FMath::Sin(DestAngle) * DestRadius, 0.f);
+
+    const FVector Delta = End - Start;
+    const FVector Dir = Delta.GetSafeNormal2D();
+    if (Dir.IsNearlyZero()) return false;
+    const FVector Right(-Dir.Y, Dir.X, 0.f);
+
+    // 中间点：3~5 段等分，横向抖动沿用边缘模式的 5%~10% 基数（这里以弦长为基数）
+    const int32 MidCount = Stream.RandRange(3, 5);
+    const float JitterBase = FMath::Max(1000.f, Delta.Size2D());
+    OutPoints.Reserve(MidCount + 2);
+    OutPoints.Add(Start);
+    for (int32 i = 1; i <= MidCount; ++i)
+    {
+        const float T = (float)i / (float)(MidCount + 1);
+        FVector Point = FMath::Lerp(Start, End, T);
+        const float Amplitude = Stream.FRandRange(0.05f, 0.10f) * JitterBase;
+        Point += Right * (Stream.FRandRange(-1.f, 1.f) * Amplitude);
         OutPoints.Add(Point);
     }
     OutPoints.Add(End);

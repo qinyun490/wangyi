@@ -24,6 +24,8 @@
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"   // TActorIterator（只在 30 秒统计里走）
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 
 namespace
 {
@@ -217,7 +219,27 @@ void ARuinsSquadDirector::AuditTempPoints(float DeltaSeconds)
             }
         }
 
-        UE_LOG(LogTemp, Display, TEXT("[Squad] 存活统计：队伍 %d / 怪 %d / 临时点位 %d / Actor 总数 %d"),
-            Squads.Num(), EnemyActors, TempPointRegistry.Num(), TotalActors);
+        // 动态加载自证（L0 2026-12-16）：场上队伍成员离玩家的最远距离应始终 <= Ruins.UnloadRadius
+        float FarthestCm = -1.f;
+        if (const APlayerController* PC = World->GetFirstPlayerController())
+        {
+            if (const APawn* Player = PC->GetPawn())
+            {
+                FarthestCm = 0.f;
+                const FVector PlayerLocation = Player->GetActorLocation();
+                for (const FSquad& Squad : Squads)
+                {
+                    for (const TWeakObjectPtr<AEnemyCharacter>& Member : Squad.Members)
+                    {
+                        const AEnemyCharacter* Enemy = Member.Get();
+                        if (!IsValid(Enemy) || Enemy->IsActorBeingDestroyed()) continue;
+                        FarthestCm = FMath::Max(FarthestCm, FVector::Dist2D(Enemy->GetActorLocation(), PlayerLocation));
+                    }
+                }
+            }
+        }
+
+        UE_LOG(LogTemp, Display, TEXT("[Squad] 存活统计：队伍 %d / 怪 %d / 临时点位 %d / Actor 总数 %d / 最远距离 %.0fm"),
+            Squads.Num(), EnemyActors, TempPointRegistry.Num(), TotalActors, FarthestCm / 100.f);
     }
 }

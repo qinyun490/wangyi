@@ -123,6 +123,17 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Enemy")
 	void ApplyEnemyData();
 
+	// ==== 型别装备策略（L0 2026-12-16）====
+	// 远程型 = 弩（AWeapon_Crossbow）；其余四型（Basic/Scout/Support/Heavy）= 近战（AWeapon_Melee + PerformMelee）。
+	// 在 ApplyEnemyData 之后调用，覆盖数据资产里的 WeaponClass/AttackRange；不改 Content 二进制资产。
+	void ApplyTypeLoadout();
+
+	/** 本型定位（由 LoadTypeDefaults 的 Type 参数记下，不依赖数据资产存在） */
+	EEnemyRole GetEnemyTypeRole() const { return TypeRole; }
+
+	/** 是否只走近战（非远程型）：BTTaskNode_Fire 据此跳过武器开火分支 */
+	bool IsMeleeOnly() const { return TypeRole != EEnemyRole::Ranged; }
+
 	// 把角色的视力距离写进感知组件
 	UFUNCTION(BlueprintCallable, Category = "Enemy")
 	void ApplyPerception();
@@ -218,4 +229,7 @@ private:
 
 	// 下一次允许近战的时刻（世界时间，秒）
 	double NextMeleeTime = 0.0;
+
+	// 本型定位（LoadTypeDefaults 按 Type 字符串记下）：ApplyTypeLoadout / IsMeleeOnly 用
+	EEnemyRole TypeRole = EEnemyRole::Basic;
 };

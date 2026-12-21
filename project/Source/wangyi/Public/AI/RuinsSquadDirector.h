@@ -281,6 +281,11 @@ private:
     // 被 AI 移动 LOD 冻结的过境队：按步行速度沿路径廉价推进（不扫掠/不寻路）。返回推进的队数
     int32 TickFrozenAdvance(float DeltaSeconds);
 
+    // 玩家附近的动态加载（L0 2026-12-16，实现见 RuinsSquadDirector_LoadRange.cpp）：
+    // 任一成员离玩家超过 Ruins.UnloadRadius → 整队销毁 + 临时点位走 DestroyTempPoint 清理 + 关闭 FSquad 条目。
+    // 不受冻结状态影响（冻结推进只负责 LoadRadius 外、Unload 内那段）。返回卸载的队数
+    int32 TickUnloadFarSquads();
+
     // 销毁一支边缘队本次生成的临时路点（旧固定路线的点位属于关卡，绝不销毁）
     void ReleaseSquadPoints(FSquad& Squad);
 

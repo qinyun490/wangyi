@@ -1,18 +1,18 @@
-// 系统：AI / 职责：侦察型怪物实现 / 信号：OnSignalArrowFired / 方法：构造函数设默认数值, FireSignalArrow / 依赖：AMJEnemyBase
+// 系统：AI / 职责：侦察型怪物实现——巡逻/号令/突进，发现玩家射信号箭；L0 2026-12-16 起交战时使用近战攻击 / 信号：OnSignalArrowFired / 方法：构造函数设默认数值, FireSignalArrow, TickEnemyBehavior / 依赖：AMJEnemyBase
 // 挂载场景：由资源点驻军刷出，沿营地内的 MJPatrolRoute 巡逻
 
 #include "Characters/MJEnemy_Scout.h"
 
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Systems/MJEnemyIntelSubsystem.h"
-#include "Weapons/Weapon_Shooting.h"
+#include "Weapons/Weapon_Melee.h"
 
 AMJEnemy_Scout::AMJEnemy_Scout()
 {
 	// 默认资产：模型/动画（M02 墓穴守卫）＋ DA_Enemy_Scout / DA_AI_Scout
 	LoadTypeDefaults(TEXT("Scout"), TEXT("M02"), TEXT("AzureBolt"));
-	// 零资产兜底：侦察型拿弓（远程）
-	if (!WeaponClass) WeaponClass = AWeapon_Shooting::StaticClass();
+	// L0 2026-12-16 改口径：远程型用弩，其余四型（含侦察型）用近战 → 零资产兜底拿近战武器
+	if (!WeaponClass) WeaponClass = AWeapon_Melee::StaticClass();
 
 	// 侦察型：血低、移速最快、视力听力都不错
 	MaxHealth = 65.f;
@@ -23,10 +23,8 @@ AMJEnemy_Scout::AMJEnemy_Scout()
 	SightRadius = 1700.f;
 	HearingRadius = 1300.f;
 
-	// 弓箭：中距离射击
-	AttackRange = 900.f;
-
-	// 近战（2026-12-02）：侦察型被贴身时也能拉弓近距离抽一下，距离同远程型（150）
+	// 近战（L0 2026-12-16：其余四型都用近战）：交战距离改为贴脸，近战范围 150
+	AttackRange = 150.f;
 	MeleeRange = 150.f;
 
 	// 移速走统一入口（内含上限夹紧）：零资产/数据资产之后都会再套一次

@@ -48,6 +48,44 @@ namespace
 		}
 		UE_LOG(LogTemp, Warning, TEXT("[Fire] %s 不开火：%s"), *Who->GetName(), Reason);
 	}
+
+	/**
+	 * 进入战斗但没出手的自证（L0 2026-12-16）：每只怪 10 秒最多一条，一条看清
+	 * 目标 / 距离 / 近战是否就绪（含冷却）/ 当前武器 / 弹药 —— 有它就不必再猜断在哪一环。
+	 */
+	void LogAtkState(AMJEnemyBase* Enemy, AActor* Target, bool bMeleeReady)
+	{
+		if (!Enemy || !Target || !Enemy->GetWorld())
+		{
+			return;
+		}
+		static TMap<TWeakObjectPtr<AActor>, double> GLastAtkLogAt;
+		constexpr double Interval = 10.0;
+		const double Now = Enemy->GetWorld()->GetTimeSeconds();
+		if (const double* Last = GLastAtkLogAt.Find(Enemy))
+		{
+			if (Now - *Last < Interval)
+			{
+				return;
+			}
+		}
+		GLastAtkLogAt.Add(Enemy, Now);
+		if (GLastAtkLogAt.Num() > 128)
+		{
+			for (auto It = GLastAtkLogAt.CreateIterator(); It; ++It)
+			{
+				if (!It.Key().IsValid())
+				{
+					It.RemoveCurrent();
+				}
+			}
+		}
+		const AWeapon_Base* Weapon = Enemy->GetCurrentWeapon();
+		const float Distance = FVector::Dist2D(Enemy->GetActorLocation(), Target->GetActorLocation());
+		UE_LOG(LogTemp, Display, TEXT("[Atk] %s 状态：目标=%s 距离=%.0f 近战就绪=%d 武器=%s 弹药=%d"),
+			*Enemy->GetName(), *Target->GetName(), Distance, bMeleeReady ? 1 : 0,
+			Weapon ? *Weapon->GetName() : TEXT("<无>"), Weapon ? Weapon->GetCurrentAmmo() : 0);
+	}
 }
 
 UBTTaskNode_Fire::UBTTaskNode_Fire()
@@ -100,12 +138,63 @@ void UBTTaskNode_Fire::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* NodeMe
 	// 五种怪共用这一处，所以不用改二进制行为树 BT_MJEnemy。
 	// 注意这里是 TickTask（返回 void）：用 FinishLatentTask(Succeeded) 结束本节点，
 	// 让行为树下一帧重新进节点——冷却没好的话 CanMelee 为 false，自然落到下面的开火逻辑。
-	if (AMJEnemyBase* MJEnemy = Cast<AMJEnemyBase>(Character))
+	AMJEnemyBase* MJEnemy = Cast<AMJEnemyBase>(Character);
+	if (MJEnemy)
 	{
-		if (MJEnemy->CanMelee(Enemy))
+		const bool bMeleeReady = MJEnemy->CanMelee(Enemy);
+		LogAtkState(MJEnemy, Enemy, bMeleeReady);
+		if (bMeleeReady)
 		{
 			MJEnemy->PerformMelee(Enemy);
 			FinishLatentTask(OwnerComp, EBTNodeResult::Succeeded);
+			return;
+		}
+		// 近战型（L0 2026-12-16：除远程型外的四型）：只走 PerformMelee，
+		// 冷却/距离未满足时留在本节点等待目标进入范围，绝不落到下面的武器开火分支。
+		if (MJEnemy->IsMeleeOnly())
+		{
+			// 追不上兜底（这张图导航常不连通 / 只能算出部分路径，MoveToActor 会停在半路）：
+			// 目标在近战范围外、且 0.75 秒内距离没有缩短，就用直线 MoveToActor 重新追，直到够得着。
+			const float Distance = FVector::Dist2D(Character->GetActorLocation(), Enemy->GetActorLocation());
+			if (Distance > MJEnemy->MeleeRange && Character->GetWorld())
+			{
+				struct FMeleeChaseState
+				{
+					float LastDistance = 0.f;
+					double LastProgressTime = 0.0;
+					double LastDirectRequestTime = 0.0;
+				};
+				static TMap<TWeakObjectPtr<AActor>, FMeleeChaseState> GMeleeChaseStates;
+				const double Now = Character->GetWorld()->GetTimeSeconds();
+				FMeleeChaseState& State = GMeleeChaseStates.FindOrAdd(Character);
+				if (State.LastProgressTime <= 0.0 || State.LastDistance <= 0.f)
+				{
+					State.LastDistance = Distance;
+					State.LastProgressTime = Now;
+				}
+				if (Distance < State.LastDistance - 25.f || Distance > State.LastDistance + 150.f)
+				{
+					State.LastDistance = Distance;
+					State.LastProgressTime = Now;
+				}
+				else if ((Now - State.LastProgressTime) >= 0.75 && (Now - State.LastDirectRequestTime) >= 0.75)
+				{
+					State.LastDirectRequestTime = Now;
+					AIController->MoveToActor(Enemy, FMath::Max(50.f, Character->GetPreferredAttackRange()),
+						/*bStopOnOverlap*/ true, /*bUsePathfinding*/ false, /*bCanStrafe*/ false,
+						/*FilterClass*/ nullptr, /*bAllowPartialPath*/ true);
+				}
+				if (GMeleeChaseStates.Num() > 128)
+				{
+					for (auto It = GMeleeChaseStates.CreateIterator(); It; ++It)
+					{
+						if (!It.Key().IsValid())
+						{
+							It.RemoveCurrent();
+						}
+					}
+				}
+			}
 			return;
 		}
 	}
