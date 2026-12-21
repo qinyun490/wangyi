@@ -85,6 +85,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AI|Patrol")
 	void AdvancePatrolTarget();
 
+	// 直接指定当前目标路点序号（调度器直驱行进时同步进度用，不做闭环折返）
+	void SetPatrolTargetIndex(int32 InIndex);
+
+	// ==== 调度器直驱行进（2026-12-21，治"原地打转"）====
+	// 边缘过境队非战斗时由 ARuinsSquadDirector 直接摆位：关 CharacterMovement、停 AI 寻路，
+	// 行为树 Patrol 节点据此不发 MoveTo；进战后 SetSchedulerDriven(false) 恢复 MOVE_Walking 交回 BT。
+	bool IsSchedulerDriven() const { return bSchedulerDriven; }
+	void SetSchedulerDriven(bool bInDriven);
+
 	// ==== 编队领队（2026-12-02）====
 	// 一支队伍由队头的**侦察型**当领队，其余队员跟着它走（BTTaskNode_Patrol 的跟随模式），
 	// 而不是各自沿路线走——这样队伍真的有队头，而不是一群各走各的散兵。
@@ -204,6 +213,8 @@ private:
 	int32 PatrolDirection = 1;
 	// 闭环：走到最后一个点绕回第一个；否则到端点折返
 	bool bPatrolClosedLoop = true;
+	// 调度器直驱标记（见 SetSchedulerDriven）
+	bool bSchedulerDriven = false;
 
 	UPROPERTY(ReplicatedUsing=OnRep_DeathStart)
 	double DeathStart = -1.0;

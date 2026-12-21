@@ -53,6 +53,12 @@ void AEnemyCharacter::UpdateCombatFacing(float DeltaTime)
 		return;
 	}
 
+	// 调度器直驱行进：位置与朝向都由调度器按路径段方向写入，这里不插手（避免两套转向打架）
+	if (IsSchedulerDriven())
+	{
+		return;
+	}
+
 	// 转身节流 + 死区（2026-12-10 实测追加，**性能关键**）：
 	// 每帧对 43 只怪 SetActorRotation 会把胶囊的世界变换一直标脏，而胶囊默认参与导航
 	// （bCanEverAffectNavigation），于是每帧都在弄脏 nav octree —— 这张图的导航是 25~31 万

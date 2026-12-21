@@ -296,6 +296,47 @@ void AEnemyCharacter::AdvancePatrolTarget()
 	PatrolNextIndex = (PatrolNextIndex + PatrolDirection + PatrolPoints.Num()) % PatrolPoints.Num();
 }
 
+void AEnemyCharacter::SetPatrolTargetIndex(int32 InIndex)
+{
+	PatrolNextIndex = FMath::Clamp(InIndex, 0, FMath::Max(0, PatrolPoints.Num() - 1));
+	PatrolDirection = 1;
+}
+
+void AEnemyCharacter::SetSchedulerDriven(bool bInDriven)
+{
+	UCharacterMovementComponent* Move = GetCharacterMovement();
+	if (bSchedulerDriven == bInDriven)
+	{
+		// 幂等：已经处于直驱时再保证一次 Movement 处于关闭（防止别的逻辑把它重新打开）
+		if (bInDriven && Move && Move->MovementMode != MOVE_None)
+		{
+			Move->DisableMovement();
+		}
+		return;
+	}
+	bSchedulerDriven = bInDriven;
+	if (!Move) return;
+
+	if (bInDriven)
+	{
+		// 交出力：停掉 AI 寻路，并关闭 CharacterMovement（不再自己走/再发 MoveTo）
+		if (AAIController* AI = Cast<AAIController>(GetController()))
+		{
+			AI->StopMovement();
+		}
+		Move->StopMovementImmediately();
+		Move->DisableMovement();
+	}
+	else
+	{
+		// 交回真实移动（战斗/旧模式）：恢复 MOVE_Walking，后续由行为树追击/巡逻驱动
+		if (Health > 0.f && !IsDying() && Move->MovementMode == MOVE_None)
+		{
+			Move->SetMovementMode(MOVE_Walking);
+		}
+	}
+}
+
 // ==== 编队领队（2026-12-02）====
 
 void AEnemyCharacter::AssignSquadLeader(AEnemyCharacter* InLeader, int32 InSlot)

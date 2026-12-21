@@ -132,10 +132,14 @@ void AMJEnemyBase::BeginPlay()
 
 void AMJEnemyBase::Tick(float DeltaTime)
 {
-	// AI 移动 LOD：远处队伍不移动（实测 378ms→35ms，详见 logs/dev/2026-12-09-卡顿定位与AI移动LOD.md）
-	if (GRuinsAILODDistance > 0.f)
+	// 调度器直驱行进（2026-12-21）：Movement 的开关由调度器全权负责，LOD 不再切模式（否则近处会被重新打开）
+	if (UCharacterMovementComponent* Move = GetCharacterMovement())
 	{
-		if (UCharacterMovementComponent* Move = GetCharacterMovement())
+		if (IsSchedulerDriven())
+		{
+			bLODFrozen = false;
+		}
+		else if (GRuinsAILODDistance > 0.f)
 		{
 			APawn* PlayerPawn = nullptr;
 			if (UWorld* World = GetWorld())

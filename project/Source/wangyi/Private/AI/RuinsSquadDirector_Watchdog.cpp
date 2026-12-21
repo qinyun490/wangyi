@@ -69,17 +69,14 @@ int32 ARuinsSquadDirector::TickHeadWatchdog(float DeltaSeconds)
             continue;
         }
 
-        // 边缘过境队被 AI 移动 LOD 冻结时，由 TickFrozenAdvance 按步行速度沿路径推进（不扫掠/不寻路）。
-        // 那不是"卡住"：这里直接跳过，否则会不断换路点/重下 MoveTo，把冻结推进的段索引打乱。
+        // 边缘过境队非战斗时由调度器直驱沿路径行进（RuinsSquadDirector_March.cpp）：
+        // 不靠 CharacterMovement/BT/MoveTo，所以这里不再判"卡住/换路点"也不重下指令（2026-12-21 治原地打转）。
         if (Squad.bEdgeTransit)
         {
-            const AMJEnemyBase* HeadBase = Cast<AMJEnemyBase>(Head);
-            if (HeadBase && HeadBase->IsLODFrozen())
-            {
-                Squad.bHeadAnchorValid = false;
-                Squad.HeadNoProgressSeconds = 0.f;
-                continue;
-            }
+            Squad.bHeadAnchorValid = false;
+            Squad.HeadNoProgressSeconds = 0.f;
+            Squad.StallWhileMovingSeconds = 0.f;
+            continue;
         }
 
         ++Evaluated;

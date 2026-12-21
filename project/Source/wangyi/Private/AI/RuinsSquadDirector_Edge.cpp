@@ -69,9 +69,12 @@ bool ARuinsSquadDirector::TickEdgeTransit(float DeltaSeconds)
     }
 
     // ① 冻结推进：每帧调用；内部按 Ruins.SquadFrozenInterval（默认 0.2s）批量位移，
-    //    平均速度仍是"步行速度 × 经过时间"。被 AI 移动 LOD 关掉 Movement 的队伍照样沿路径走，
-    //    否则永远到不了另一个边缘、名额会被冻在半路的队伍占满。
+    //    平均速度仍是"步行速度 × 经过时间"。只服务非边缘队（边缘过境队已改由 ①.2 直驱行进）。
     TickFrozenAdvance(DeltaSeconds);
+
+    // ①.2 调度器直驱行进（2026-12-21 治"原地打转"）：边缘过境队非战斗时沿路径按弧长推进（队头 + 队形），
+    //     战斗时交回真实移动；脱战后从当前位置重新锚到最近路径段继续走。
+    TickMarchEdgeSquads(DeltaSeconds);
 
     // ①.5 动态加载卸载（L0 2026-12-16）：任一成员离玩家 > Ruins.UnloadRadius → 整队卸载。
     //      每帧判、**不看 LOD 是否冻结**：冻结推进只负责 LoadRadius 外、Unload 内那段。
@@ -245,6 +248,8 @@ bool ARuinsSquadDirector::TrySpawnEdgeSquad(bool bDungeon)
             bDungeon ? TEXT("地下") : TEXT("地表"), ++Layer.EdgeSerial));
         for (AEnemyCharacter* Member : Members)
         {
+            // 生成当帧就交给调度器直驱（关 CharacterMovement）：避免首帧 CharacterMovement 自己挤墙/被判卡住
+            if (IsValid(Member)) Member->SetSchedulerDriven(true);
             Squad.Members.Add(Member);
         }
 

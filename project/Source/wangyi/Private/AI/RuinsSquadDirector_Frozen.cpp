@@ -36,7 +36,9 @@ int32 ARuinsSquadDirector::TickFrozenAdvance(float DeltaSeconds)
 
     for (FSquad& Squad : Squads)
     {
-        if (!Squad.bEdgeTransit || Squad.bInCombat) continue;
+        // 边缘过境队已改由调度器直驱行进（TickMarchEdgeSquads）：这里不再抢位置
+        if (Squad.bEdgeTransit) continue;
+        if (Squad.bInCombat) continue;
         if (Squad.Members.Num() == 0 || Squad.Points.Num() < 2) continue;
 
         AEnemyCharacter* Head = Squad.Members[0].Get();
@@ -147,7 +149,19 @@ int32 ARuinsSquadDirector::TickExitDespawn()
         if (!Squad.bTransit || Squad.bInCombat) continue;
         if (Squad.Members.Num() == 0 || Squad.Points.Num() < 2) continue;
 
-        AEnemyCharacter* Head = Squad.Members[0].Get();
+        // 优先取存活成员当队头：队头（Members[0]）已死但死亡动画还没播完时，
+        // 仍按存活队头的位置判离场，避免整队被尸体拖住不离场（2026-12-21 直驱行进配套）。
+        AEnemyCharacter* Head = nullptr;
+        for (const TWeakObjectPtr<AEnemyCharacter>& Member : Squad.Members)
+        {
+            AEnemyCharacter* Candidate = Member.Get();
+            if (IsValid(Candidate) && Candidate->Health > 0.f && !Candidate->IsDying())
+            {
+                Head = Candidate;
+                break;
+            }
+        }
+        if (!Head) Head = Squad.Members[0].Get();
         if (!IsValid(Head)) continue;
 
         // 终点被外部销毁（关卡卸载 / 别处 Destroy）：这条路线再也走不完。

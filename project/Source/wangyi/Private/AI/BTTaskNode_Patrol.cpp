@@ -149,6 +149,9 @@ EBTNodeResult::Type UBTTaskNode_Patrol::ExecuteTask(UBehaviorTreeComponent& Owne
 
 	AEnemyCharacter* Character = Cast<AEnemyCharacter>(AIPawn);
 
+	// 调度器直驱行进（2026-12-21）：由 ARuinsSquadDirector 沿路径直接摆位，行为树不发 MoveTo/不寻路
+	if (Character && Character->IsSchedulerDriven()) { FBTPatrolTaskMemory* M = CastInstanceNodeMemory<FBTPatrolTaskMemory>(NodeMemory); if (M) { M->bHasTarget = false; M->bFollowingLeader = false; } return EBTNodeResult::InProgress; }
+
 	// 模式 -1：有编队领队 → 跟随（实际推进在 TickTask）
 	// 2026-12-02 加：队伍由队头侦察型当领队，其余队员跟着它走；这条必须排在"沿路点巡逻"之前，
 	// 因为跟随者同样被指派了路点（领队死了才退回用）。
@@ -225,6 +228,9 @@ void UBTTaskNode_Patrol::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* Node
 
 	AEnemyCharacter* Character = Cast<AEnemyCharacter>(AIPawn);
 	AMJPatrolRoute* Route = Character ? Character->GetPatrolRoute() : nullptr;
+
+	// 调度器直驱行进（2026-12-21）：不发 MoveTo，清掉"已下发目标"记忆，等战斗恢复后再下发
+	if (Character && Character->IsSchedulerDriven()) { FBTPatrolTaskMemory* M = CastInstanceNodeMemory<FBTPatrolTaskMemory>(NodeMemory); if (M) { M->bHasTarget = false; M->bFollowingLeader = false; } return; }
 
 	// ---- 模式 -1：跟随编队领队（2026-12-02）----
 	AEnemyCharacter* Leader = (Character && Character->HasSquadLeader()) ? Character->GetSquadLeader() : nullptr;

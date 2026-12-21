@@ -932,6 +932,33 @@
                                "checkTarget":  "project/Source/wangyi/Private/AI/RuinsSquadDirector_Leak.cpp",
                                "symbol":  "AuditTempPoints",
                                "status":  "ok"
+                           },
+                           {
+                               "id":  "SQUAD-21",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.17",
+                               "designPoint":  "边缘过境队非战斗由调度器沿路径按弧长直驱行进（队头+队形直接摆位，不寻路/不 MoveTo/关 CharacterMovement；战斗交回真实移动，脱战重锚最近路径段）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/AI/RuinsSquadDirector_March.cpp",
+                               "symbol":  "TickMarchEdgeSquads",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "SQUAD-22",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.17",
+                               "designPoint":  "调度器直驱标记与移动切换：进入直驱停寻路并关 Movement，退出恢复 MOVE_Walking（行为树/遭遇战照旧）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/AI/EnemyCharacter.cpp",
+                               "symbol":  "SetSchedulerDriven",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "SQUAD-23",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.17",
+                               "designPoint":  "沿路径弧长推进纯函数回归测试（前进/换段方向/到终点返回已到达/队形退位/重复点）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/Tests/SquadMarchTests.cpp",
+                               "symbol":  "Wangyi.AI.SquadMarch",
+                               "status":  "ok"
                            }
                        ],
     "openQuestions":  [

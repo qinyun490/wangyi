@@ -74,14 +74,40 @@ public:
         // 连续"重下移动指令仍无位移"的次数：到 2 次说明这个路点根本到不了（墙后/楼里），
         // 直接跳过它（见 TickHeadWatchdog 的第二条分支）。
         int32 PushRetryStreak = 0;
+
+        // ==== 调度器直驱行进（2026-12-21 治"原地打转"）====
+        // 边缘过境队非战斗时由调度器按弧长沿路径直接摆位（不寻路/不 AddMovementInput/行为树不发 MoveTo），
+        // 战斗时交回真实移动（CharacterMovement + BT 追击），脱战后从当前位置重新锚到最近路径段继续行进。
+        bool bMarchDriving = false;        // 当前是否处于"调度器直驱"状态
+        bool bMarchReanchor = true;        // 下次行进前按当前位置重新锚定到最近路径段（脱战/初刷）
+        float MarchDistanceCm = 0.f;       // 队头沿路径的累计弧长（XY）
+        float MarchTotalLengthCm = 0.f;    // 路径总长（XY，缓存；日志用）
+        float MarchAccum = 0.f;            // 批量推进的节流计时（默认 20Hz）
+        TArray<FVector> MarchPath;         // 缓存的路径折线（Points 的世界位置）
+        double LastMarchLogTime = -1000.0; // 上一次"行进"限频日志的世界时刻
     };
 
     /** 由 GameMode 在子关卡可见后调用：登记该层的路线，并立刻按上限刷满 */
     void RegisterLevel(ULevel* Level, bool bDungeon);
 
-    /** 边缘过境（Ruins.SquadMode=1）的每帧入口：冻结推进 + 错峰生成 + 到边离场。
+    /** 边缘过境（Ruins.SquadMode=1）的每帧入口：行进推进 + 错峰生成 + 到边离场。
         @return true = 本帧由新模式接管（调用方不要再跑旧的"按刷新周期补满"分支） */
     bool TickEdgeTransit(float DeltaSeconds);
+
+    /**
+     * 纯函数（2026-12-21 行进核心，可单测）：沿折线路径按累计弧长推进 StepCm（弧长按 XY 累计；Z 沿段线性插值）。
+     * @param InOutDistanceCm 输入=当前已走弧长；输出=推进后弧长（夹到 [0, 总长]）
+     * @param OutLocation    推进后的路径点（不含胶囊半高偏移）
+     * @param OutDirection   推进后所在段的水平单位方向（Z=0）
+     * @param OutSegment     推进后所在段序号（0..Path.Num()-2）
+     * @return 推进后是否到达路径终点
+     */
+    static bool AdvanceAlongPath(const TArray<FVector>& Path, float StepCm, float& InOutDistanceCm,
+        FVector& OutLocation, FVector& OutDirection, int32& OutSegment);
+
+    /** 纯函数：取折线路径上弧长 DistanceCm 处的位置/方向/段；DistanceCm < 0 时沿首段方向向后延伸（队形退位用） */
+    static FVector SamplePathAtDistance(const TArray<FVector>& Path, float DistanceCm,
+        FVector& OutDirection, int32& OutSegment);
 
     /** 把当前编队状态打到日志（控制台命令 Ruins.SquadStatus 用；也可在蓝图里调） */
     void DumpStatus() const;
@@ -280,6 +306,13 @@ private:
 
     // 被 AI 移动 LOD 冻结的过境队：按步行速度沿路径廉价推进（不扫掠/不寻路）。返回推进的队数
     int32 TickFrozenAdvance(float DeltaSeconds);
+
+    // ==== 调度器直驱行进（实现见 RuinsSquadDirector_March.cpp）====
+    // 边缘过境队非战斗时沿 Squad.Points 折线按弧长推进（队头 + 队形）；战斗时停手交回真实移动
+    void TickMarchEdgeSquads(float DeltaSeconds);
+
+    // 刷新路径折线缓存（Points → FVector[] + 总长）；有点位失效时返回 false
+    bool RefreshMarchPath(FSquad& Squad) const;
 
     // 玩家附近的动态加载（L0 2026-12-16，实现见 RuinsSquadDirector_LoadRange.cpp）：
     // 任一成员离玩家超过 Ruins.UnloadRadius → 整队销毁 + 临时点位走 DestroyTempPoint 清理 + 关闭 FSquad 条目。
