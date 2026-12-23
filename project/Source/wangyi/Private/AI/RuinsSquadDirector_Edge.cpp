@@ -216,6 +216,16 @@ bool ARuinsSquadDirector::TrySpawnEdgeSquad(bool bDungeon)
         Path.Add(EndPoint);
         if (Path.Num() < 2) continue;
 
+        // ---- 2.5) 路径段胶囊预检（2026-12-23 治"沿直线穿墙"）：对每段做与怪物同尺寸的胶囊扫掠；
+        //          被挡就横向插入绕行点（±100/200/300cm），绕不开就丢弃中间点。运行时仍会逐次扫掠兜底。 ----
+        const FVector2D Repairs = RepairMarchPath(World, Path, 34.f, 88.f);
+        if (Path.Num() < 2) continue;
+        if (Repairs.X > 0.f || Repairs.Y > 0.f)
+        {
+            UE_LOG(LogTemp, Display, TEXT("[Squad] 路径预检（胶囊扫掠）：修正 %d 段、未修正 %d 段（运行时滑动兜底），最终 %d 点"),
+                FMath::RoundToInt(Repairs.X), FMath::RoundToInt(Repairs.Y), Path.Num());
+        }
+
         // ---- 3) 用 ARuinsPatrolPoint 落地：运行时临时点位，bClosedLoop=false，离场时销毁 ----
         TArray<ARuinsPatrolPoint*> TempPoints;
         TempPoints.Reserve(Path.Num());
@@ -267,6 +277,8 @@ bool ARuinsSquadDirector::TrySpawnEdgeSquad(bool bDungeon)
         Squad.SpawnEdge = StartEdge;
         Squad.DestEdge = DestEdge;
         Squad.SpawnTimeSeconds = World->GetTimeSeconds();
+        Squad.MarchPathRepairCount = FMath::RoundToInt(Repairs.X);
+        Squad.MarchPathUnrepairedCount = FMath::RoundToInt(Repairs.Y);
         Squad.RouteName = FName(*FString::Printf(TEXT("%s边缘队%d"),
             bDungeon ? TEXT("地下") : TEXT("地表"), ++Layer.EdgeSerial));
         for (AEnemyCharacter* Member : Members)

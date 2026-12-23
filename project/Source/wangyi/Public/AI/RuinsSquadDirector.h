@@ -85,6 +85,20 @@ public:
         float MarchAccum = 0.f;            // 批量推进的节流计时（默认 20Hz）
         TArray<FVector> MarchPath;         // 缓存的路径折线（Points 的世界位置）
         double LastMarchLogTime = -1000.0; // 上一次"行进"限频日志的世界时刻
+
+        // ==== 行进碰撞（2026-12-23 治"沿直线穿墙"）====
+        // 队头/跟随者的位置写入一律走胶囊扫掠 + 沿法线切平面滑动；被挡停滞满 1 秒则左右 45°/90°
+        // 扫掠试探绕行，绕不开就跳过当前路点（弧长前进，但位置仍扫掠，不会瞬移进墙）。
+        float MarchStallSeconds = 0.f;        // 连续"被挡且几乎没挪动"的累计时长
+        float MarchDetourRemaining = 0.f;     // >0 = 正在沿绕行方向走，到这个剩余秒数收工回路径
+        FVector MarchDetourDirection = FVector::ZeroVector;
+        int32 MarchBlockedCount = 0;          // 被挡次数（队头 + 跟随者）
+        int32 MarchSlideCount = 0;            // 沿表面滑动迭代次数
+        int32 MarchDetourCount = 0;           // 绕行次数
+        int32 MarchSkipCount = 0;             // 跳过路径点次数
+        int32 MarchPathRepairCount = 0;       // 生成时路径预检成功插入绕行点的段数
+        int32 MarchPathUnrepairedCount = 0;   // 生成时路径预检没能修正、留给运行时扫掠兜底的段数
+        double LastMarchCollisionLogTime = -1000.0;
     };
 
     /** 由 GameMode 在子关卡可见后调用：登记该层的路线，并立刻按上限刷满 */
@@ -108,6 +122,12 @@ public:
     /** 纯函数：取折线路径上弧长 DistanceCm 处的位置/方向/段；DistanceCm < 0 时沿首段方向向后延伸（队形退位用） */
     static FVector SamplePathAtDistance(const TArray<FVector>& Path, float DistanceCm,
         FVector& OutDirection, int32& OutSegment);
+
+    /** 纯函数：折线上某个路径点对应的累计弧长（XY）；越界夹到端点。跳过路点时用来把弧长推进到下一个点 */
+    static float DistanceToPoint(const TArray<FVector>& Path, int32 PointIndex);
+
+    /** 纯函数（2026-12-23 行进碰撞，可单测）：把位移投影到命中法线的切平面（沿表面滑动）；法线为零时原样返回 */
+    static FVector SlideAlongNormal(const FVector& Delta, const FVector& Normal);
 
     /** 把当前编队状态打到日志（控制台命令 Ruins.SquadStatus 用；也可在蓝图里调） */
     void DumpStatus() const;
@@ -313,6 +333,20 @@ private:
 
     // 刷新路径折线缓存（Points → FVector[] + 总长）；有点位失效时返回 false
     bool RefreshMarchPath(FSquad& Squad) const;
+
+    // ==== 行进碰撞（实现见 RuinsSquadDirector_MarchSweep.cpp，2026-12-23）====
+    // 用胶囊扫掠把 Actor 移到目标位置/朝向：被挡就沿命中法线切平面滑动（最多 3 次）。返回是否被挡。
+    // 状态写入用 SetActorLocationAndRotation(bSweep=false)：扫掠由本函数显式完成，且只把 WorldStatic/WorldDynamic
+    // 当阻挡（忽略其他 Pawn），避免队员互相把彼此扫停。
+    bool SweepMarchActor(AActor* Actor, const FVector& TargetLocation, const FRotator& TargetRotation,
+        FHitResult& OutFirstHit, int32& OutSlideCount) const;
+
+    // 被挡停滞时：胶囊扫掠左右 45°/90° 找能前进的方向（返回水平单位向量；无路返回 Zero）
+    FVector FindMarchDetour(const AActor* Head, const FVector& DesiredDirection, float ProbeCm) const;
+
+    // 生成路径时逐段胶囊扫掠预检：被挡就尝试横向插入绕行点（±100/200/300cm），绕不开的段保留不动
+    // （丢中间点会把两段并成更长直线，反而更容易穿墙），由运行时扫掠兜底。返回 (修正段数, 未修正段数)；Path 原地更新。
+    FVector2D RepairMarchPath(UWorld* World, TArray<FVector>& Path, float Radius, float HalfHeight) const;
 
     // 玩家附近的动态加载（L0 2026-12-16，实现见 RuinsSquadDirector_LoadRange.cpp）：
     // 任一成员离玩家超过 Ruins.UnloadRadius → 整队销毁 + 临时点位走 DestroyTempPoint 清理 + 关闭 FSquad 条目。
