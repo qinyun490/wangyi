@@ -15,8 +15,6 @@ namespace
     constexpr float MarchSweepBackoffCm = 0.5f;
     // 沿切平面最多滑 3 次；3 次都还顶着就是正面死角，交给停滞绕行
     constexpr int32 MarchMaxSlides = 3;
-    // 绕行探测：左右 45°/90°、每次探 220cm；能挪出 60cm 才算这条路能走
-    constexpr float MarchDetourProbeCm = 220.f;
     constexpr float MarchDetourMinTravelCm = 60.f;
     // 预检插点横向偏移（左右 100/200/300cm）
     const float MarchRepairOffsets[] = { 100.f, -100.f, 200.f, -200.f, 300.f, -300.f };

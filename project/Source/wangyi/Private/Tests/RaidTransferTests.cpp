@@ -39,12 +39,14 @@ bool FRaidTransferAlgorithmsTest::RunTest(const FString&)
     {
         const FItemDefinition* Def = Definitions->FindRow<FItemDefinition>(Row, TEXT("RaidTransfer"));
         if (!Def) continue;
-        if (ItemID.IsNone() && Def->MaxStackSize > 2)
+        // 2026-12-23 换用 main 版 DT_物品总表后：按尺寸挑（2×1 背包能放下的可堆叠物品 / 1×1 阻塞物），
+        // 否则表里排在前面的可堆叠大件放不进 2×1，测试误报。
+        if (ItemID.IsNone() && Def->MaxStackSize > 2 && Def->SizeX >= 1 && Def->SizeX <= 2 && Def->SizeY == 1)
         {
             ItemID = Def->ItemID;
             StackLimit = FMath::Max(2, Def->MaxStackSize);
         }
-        else if (!BlockedItemID.IsNone() == false && Def->ItemID != ItemID)
+        else if (BlockedItemID.IsNone() && Def->ItemID != ItemID && Def->SizeX == 1 && Def->SizeY == 1)
         {
             BlockedItemID = Def->ItemID;
         }
