@@ -17,8 +17,6 @@
 #include "GameFramework/CharacterMovementComponent.h"
 
 // ==== 可配参数（2026-12-21）====
-// 行进速度 = 队头 MaxWalkSpeed × Scale，再夹到下限 MinSpeed：
-// 强力型当队头只有 220cm/s，会让整队慢吞吞；兜到 350 既比它自己快一点，又仍低于普通步行型（380~500）。
 float GRuinsSquadMarchSpeedScale = 1.0f;
 static FAutoConsoleVariableRef GRuinsSquadMarchSpeedScaleRef(
     TEXT("Ruins.SquadMarchSpeedScale"),
@@ -356,7 +354,7 @@ void ARuinsSquadDirector::TickMarchEdgeSquads(float DeltaSeconds)
             Head->SetPatrolTargetIndex(NextPointIndex);
         }
 
-        // ---- 跟随者：沿路径弧长回退 slot × 间距排在队头身后（转弯也自然成纵队）----
+        // ---- 跟随者：沿路径弧长回退 + 左右交错成两列（2026-12-23 放宽队形：纵向 2.6m、横向 1.1m，别挤成一串）----
         for (int32 i = 0; i < Squad.Members.Num(); ++i)
         {
             if (i == HeadIndex)
@@ -369,15 +367,19 @@ void ARuinsSquadDirector::TickMarchEdgeSquads(float DeltaSeconds)
                 continue;
             }
             const int32 Slot = FMath::Max(1, Follower->SquadSlot);
-            const float FollowerDistance = Squad.MarchDistanceCm
-                - static_cast<float>(Slot) * UBTTaskNode_Patrol::FollowSpacing;
+            const float FollowerDistance = Squad.MarchDistanceCm - static_cast<float>(Slot) * 260.f;
             FVector FollowerDirection = FVector::ZeroVector;
             int32 FollowerSegment = 0;
             FVector FollowerLocation = SamplePathAtDistance(Squad.MarchPath, FollowerDistance,
                 FollowerDirection, FollowerSegment);
-            FollowerLocation.Z += CapsuleHalfHeight(Follower) + MarchGroundClearanceCm;
-
             const FVector FacingDir = FollowerDirection.IsNearlyZero() ? PathDirection : FollowerDirection;
+            const FVector FlatFace(FacingDir.X, FacingDir.Y, 0.f);
+            if (!FlatFace.IsNearlyZero())
+            {
+                const float Lateral = ((Slot & 1) ? 1.f : -1.f) * 110.f;
+                FollowerLocation += FVector(-FlatFace.Y, FlatFace.X, 0.f).GetSafeNormal() * Lateral;
+            }
+            FollowerLocation.Z += CapsuleHalfHeight(Follower) + MarchGroundClearanceCm;
             const float FollowerYaw = DirectionYaw(FacingDir, HeadYaw);
             const FRotator FollowerRotation = FMath::RInterpTo(Follower->GetActorRotation(),
                 FRotator(0.f, FollowerYaw, 0.f), StepDelta, MarchTurnInterpSpeed);

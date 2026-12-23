@@ -40,6 +40,8 @@ static FAutoConsoleVariableRef GRuinsNoPartCollisionRef(TEXT("Ruins.NoPartCollis
 
 float GRuinsAILODDistance = 6000.f;
 static FAutoConsoleVariableRef GRuinsAILODDistanceRef(TEXT("Ruins.AILODDistance"), GRuinsAILODDistance, TEXT(">0=离玩家超过该距离（厘米）的怪不移动；0=关"), ECVF_Default);
+float GRuinsEnemyMeshYaw = -90.f;
+static FAutoConsoleVariableRef GRuinsEnemyMeshYawRef(TEXT("Ruins.EnemyMeshYaw"), GRuinsEnemyMeshYaw, TEXT("怪物网格相对 Actor 的 Yaw 偏移（这套美术前向 +Y，默认 -90；若视觉反向改 90）"), ECVF_Default);
 int32 GRuinsNoNavAffect = 0;
 static FAutoConsoleVariableRef GRuinsNoNavAffectRef(TEXT("Ruins.NoNavAffect"), GRuinsNoNavAffect, TEXT("1=怪不参与导航（分诊/优化）"), ECVF_Default);
 int32 GRuinsNoSweepHits = 0;

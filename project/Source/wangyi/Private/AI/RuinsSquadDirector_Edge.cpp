@@ -20,8 +20,26 @@
 namespace
 {
     // 导航吸附范围：边缘取样点常落在导航网格外沿，XY 给足 10 米才能吸到里侧的可走面
-    const FVector EdgeProjectExtent(1000.f, 1000.f, 1500.f);
+    const FVector EdgeProjectExtent(1000.f, 1000.f, 400.f);
 
+    /** 2026-12-23 贴地：以玩家所在高度为参照向下打一条 WorldStatic 射线，把点落到地面。
+     *  防 ProjectPointToNavigation 在多层地形里飘到屋顶/上层平台 —— 之前路径点 Z 取包围盒中点，怪物就在天上飞。 */
+    bool SnapPointToGround(UWorld* World, FVector& InOutPoint, float RefZ)
+    {
+        if (!World) return false;
+        FCollisionObjectQueryParams ObjParams;
+        ObjParams.AddObjectTypesToQuery(ECC_WorldStatic);
+        FCollisionQueryParams Params(SCENE_QUERY_STAT(MJSquadGroundSnap), false);
+        FHitResult Hit;
+        const FVector Start(InOutPoint.X, InOutPoint.Y, RefZ + 120.f);
+        const FVector End(InOutPoint.X, InOutPoint.Y, RefZ - 500.f);
+        if (World->LineTraceSingleByObjectType(Hit, Start, End, ObjParams, Params))
+        {
+            InOutPoint.Z = Hit.Location.Z;
+            return true;
+        }
+        return false;
+    }
     /** 方向 → 最近的边名（日志里给出生/目的地一个直观方位；动态加载后不再是地图四边） */
     int32 EdgeFromDirection(const FVector& Direction)
     {
@@ -152,7 +170,7 @@ bool ARuinsSquadDirector::TrySpawnEdgeSquad(bool bDungeon)
             }
             continue;
         }
-        const float LayerZ = (Layer.Bounds.Min.Z + Layer.Bounds.Max.Z) * 0.5f;
+        const float RefZ = PlayerLocation.Z;   // 以玩家所在高度为基准（不能用包围盒 Z 中点：高低落差大，中点悬在半空）
 
         // ---- 1) 玩家附近取样：出生点/目的地在 [SpawnMinDistance, LoadRadius] 内、方向相对（≥120°） ----
         FRandomStream Stream((int32)(FMath::Rand() ^ (int32)(FPlatformTime::Cycles() & 0x7fffffff)));
@@ -162,32 +180,37 @@ bool ARuinsSquadDirector::TrySpawnEdgeSquad(bool bDungeon)
             continue;
         }
 
-        // ---- 2) 导航吸附：端点失败就放弃本次尝试（下一拍再试，不硬刷）；中间点失败就丢弃这一点 ----
+        // ---- 2) 导航吸附（在玩家高度平面附近）→ 再向下贴地；端点吸不上/落到别的楼层就放弃本次，中间点失败就丢弃 ----
+        auto ResolvePoint = [&](const FVector& Candidate, FVector& Out) -> bool
+        {
+            FVector Query = Candidate;
+            Query.Z = RefZ;
+            FNavLocation Projected;
+            if (!NavSys->ProjectPointToNavigation(Query, Projected, EdgeProjectExtent, NavData)) return false;
+            Out = Projected.Location;
+            if (!SnapPointToGround(World, Out, RefZ)) return false;   // 打不到地面 = 不可走
+            return FMath::Abs(Out.Z - RefZ) <= 400.f;                 // 离玩家楼层太远 → 吸到上层/屋顶了，宁可放弃
+        };
+
         TArray<FVector> Path;
         Path.Reserve(RawPath.Num());
-        FNavLocation Projected;
-        FVector StartPoint = RawPath[0];
-        StartPoint.Z = LayerZ;
-        if (!NavSys->ProjectPointToNavigation(StartPoint, Projected, EdgeProjectExtent, NavData)) continue;
-        StartPoint = Projected.Location;
+        FVector StartPoint;
+        if (!ResolvePoint(RawPath[0], StartPoint)) continue;
         const float StartDist = FVector::Dist2D(StartPoint, PlayerLocation);
         if (StartDist < SampleMin || StartDist > SampleMax) continue;
         Path.Add(StartPoint);
 
         for (int32 i = 1; i < RawPath.Num() - 1; ++i)
         {
-            FVector MidPoint = RawPath[i];
-            MidPoint.Z = LayerZ;
-            if (NavSys->ProjectPointToNavigation(MidPoint, Projected, EdgeProjectExtent, NavData))
+            FVector MidPoint;
+            if (ResolvePoint(RawPath[i], MidPoint))
             {
-                Path.Add(Projected.Location);
+                Path.Add(MidPoint);
             }
         }
 
-        FVector EndPoint = RawPath.Last();
-        EndPoint.Z = LayerZ;
-        if (!NavSys->ProjectPointToNavigation(EndPoint, Projected, EdgeProjectExtent, NavData)) continue;
-        EndPoint = Projected.Location;
+        FVector EndPoint;
+        if (!ResolvePoint(RawPath.Last(), EndPoint)) continue;
         const float EndDist = FVector::Dist2D(EndPoint, PlayerLocation);
         if (EndDist < SampleMin || EndDist > SampleMax) continue;
         Path.Add(EndPoint);
@@ -255,10 +278,10 @@ bool ARuinsSquadDirector::TrySpawnEdgeSquad(bool bDungeon)
 
         const FVector& Spawn = Path[0];
         const FVector& Destination = Path.Last();
-        UE_LOG(LogTemp, Display, TEXT("[Squad] 边缘生成 %s：从 %s 侧 (%.0f, %.0f)（距玩家 %.0fm，允许 %.0f~%.0fm）→ %s 侧 (%.0f, %.0f)（距玩家 %.0fm），路径 %d 点（%d 只%s）"),
+        UE_LOG(LogTemp, Display, TEXT("[Squad] 边缘生成 %s：从 %s 侧 (%.0f, %.0f)（距玩家 %.0fm/Z=%.0f，允许 %.0f~%.0fm）→ %s 侧 (%.0f, %.0f)（距玩家 %.0fm/Z=%.0f），路径 %d 点（%d 只%s）"),
             *Squad.RouteName.ToString(), FRuinsSquadTransit::EdgeName(StartEdge), Spawn.X, Spawn.Y,
-            StartDist / 100.f, SampleMin / 100.f, SampleMax / 100.f,
-            FRuinsSquadTransit::EdgeName(DestEdge), Destination.X, Destination.Y, EndDist / 100.f,
+            StartDist / 100.f, Spawn.Z, SampleMin / 100.f, SampleMax / 100.f,
+            FRuinsSquadTransit::EdgeName(DestEdge), Destination.X, Destination.Y, EndDist / 100.f, Destination.Z,
             Path.Num(), Built, bWithHeavy ? TEXT("，含强力型") : TEXT(""));
         PushSquadEvent(FString::Printf(TEXT("边缘生成 %s（%d 只）"), *Squad.RouteName.ToString(), Built));
 

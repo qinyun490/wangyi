@@ -105,6 +105,9 @@ void AMJEnemyBase::BeginPlay()
 		GetMesh()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		// 骨骼网格原点在脚底、胶囊原点在中心 → 下移半个胶囊高才贴地
 		GetMesh()->SetRelativeLocation(FVector(0.f, 0.f, -GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight()));
+		// 2026-12-23 朝向：怪物模型与探索者同套美术（前向 +Y），Actor 前向 +X —— 不设这个相对旋转，视觉
+		// 永远比 Actor 朝向偏 90°（侧身走/攻击）。武器挂在 hand_r 上会跟着一起转。
+		GetMesh()->SetRelativeRotation(FRotator(0.f, GRuinsEnemyMeshYaw, 0.f));
 
 		HeadPart->SetVisibility(false, true);
 		TorsoPart->SetVisibility(false, true);

@@ -54,3 +54,6 @@ extern float GRuinsAILODDistance;  // >0 时：离玩家超过该距离（厘米
 //     成功就绕 2 秒再回路径点；0 = 关（对照用，可复现"顶住不动"）。
 // 变量实体与 FAutoConsoleVariableRef 在 RuinsSquadDirector_Watchdog.cpp。
 extern int32 GRuinsSquadSideStep;
+
+// 怪物网格相对 Actor 的 Yaw 偏移（2026-12-23：美术前向 +Y，默认 -90 对齐 Actor +X）
+extern float GRuinsEnemyMeshYaw;
