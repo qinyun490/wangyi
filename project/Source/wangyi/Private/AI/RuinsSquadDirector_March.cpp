@@ -1,11 +1,4 @@
 // 系统：刷怪 / 职责：边缘过境队的"调度器直驱行进"——非战斗时沿 Squad.Points 折线按累计弧长推进队头并排好队形（纯运动学摆位，不寻路/不 MoveTo/不走 CharacterMovement），战斗时交回真实移动，脱战后从当前位置重新锚到最近路径段 / 信号：无 / 方法：TickMarchEdgeSquads, AdvanceAlongPath, SamplePathAtDistance, RefreshMarchPath / 依赖：ARuinsSquadDirector, AEnemyCharacter, ARuinsPatrolPoint, UBTTaskNode_Patrol, UCharacterMovementComponent
-// 挂载场景：ARuinsSquadDirector::TickEdgeTransit（Ruins.SquadMode=1）每帧调用（2026-12-21 从零新增）
-//
-// 为什么不再让行为树/寻路驱动边缘队（L0："调整怪物的行动逻辑，不要再原地打转了"）：
-//   这张图导航网格不连通 → FindPath 常返回 0 点 → MoveTo 退化直线撞墙顶住 → 速度 0 → 看门狗换路点 →
-//   领队一停/一换点，跟随者按领队方向重算队位就绕圈。根治办法是巡逻本身**不需要寻路**：
-//   调度器直接按路径弧长摆位（SetActorLocation bSweep=false），朝向取当前路径段方向；
-//   只有真正进战（CurrentEnemy 有效 → Squad.bInCombat）才恢复 CharacterMovement + 行为树追击。
 
 #include "AI/RuinsSquadDirector.h"
 
@@ -353,7 +346,6 @@ void ARuinsSquadDirector::TickMarchEdgeSquads(float DeltaSeconds)
         {
             Head->SetPatrolTargetIndex(NextPointIndex);
         }
-
         // ---- 跟随者：沿路径弧长回退 + 左右交错成两列（2026-12-23 放宽队形：纵向 2.6m、横向 1.1m，别挤成一串）----
         for (int32 i = 0; i < Squad.Members.Num(); ++i)
         {
@@ -367,7 +359,14 @@ void ARuinsSquadDirector::TickMarchEdgeSquads(float DeltaSeconds)
                 continue;
             }
             const int32 Slot = FMath::Max(1, Follower->SquadSlot);
-            const float FollowerDistance = Squad.MarchDistanceCm - static_cast<float>(Slot) * 260.f;
+            // 2026-12-23 个体化：每只按自身唯一 ID 取稳定的纵距/横偏/摆动相位/转向速率，不再是等距齐步的一条龙
+            const uint32 Seed = static_cast<uint32>(Follower->GetUniqueID());
+            const float GapJitter = static_cast<float>((Seed * 2654435761u >> 8) % 160u);
+            const float LatJitter = 90.f + static_cast<float>((Seed * 40503u >> 5) % 120u);
+            const float Phase = static_cast<float>(Seed % 6283u) * 0.001f;
+            const float SlowT = static_cast<float>(Now);
+            const float FollowerDistance = Squad.MarchDistanceCm - static_cast<float>(Slot) * 300.f
+                - GapJitter + FMath::Sin(SlowT * 1.1f + Phase) * 18.f;
             FVector FollowerDirection = FVector::ZeroVector;
             int32 FollowerSegment = 0;
             FVector FollowerLocation = SamplePathAtDistance(Squad.MarchPath, FollowerDistance,
@@ -376,17 +375,18 @@ void ARuinsSquadDirector::TickMarchEdgeSquads(float DeltaSeconds)
             const FVector FlatFace(FacingDir.X, FacingDir.Y, 0.f);
             if (!FlatFace.IsNearlyZero())
             {
-                const float Lateral = ((Slot & 1) ? 1.f : -1.f) * 110.f;
-                FollowerLocation += FVector(-FlatFace.Y, FlatFace.X, 0.f).GetSafeNormal() * Lateral;
+                const float Side = (Slot & 1) ? 1.f : -1.f;
+                const float Sway = FMath::Sin(SlowT * 1.7f + Phase * 1.3f) * 22.f;
+                FollowerLocation += FVector(-FlatFace.Y, FlatFace.X, 0.f).GetSafeNormal() * (Side * LatJitter + Sway);
             }
             FollowerLocation.Z += CapsuleHalfHeight(Follower) + MarchGroundClearanceCm;
-            const float FollowerYaw = DirectionYaw(FacingDir, HeadYaw);
+            const float OwnYawOffset = (static_cast<float>(Seed % 11u) - 5.f) * 1.6f;
+            const float FollowerYaw = DirectionYaw(FacingDir, HeadYaw) + OwnYawOffset;
             const FRotator FollowerRotation = FMath::RInterpTo(Follower->GetActorRotation(),
-                FRotator(0.f, FollowerYaw, 0.f), StepDelta, MarchTurnInterpSpeed);
+                FRotator(0.f, FollowerYaw, 0.f), StepDelta, 6.f + static_cast<float>(Seed % 5u));
             Follower->SetActorLocationAndRotation(FollowerLocation, FollowerRotation,
                 /*bSweep*/ false, nullptr, ETeleportType::None);
         }
-
         // ---- 限频日志（每队每 5 秒一条；到终点也补一条便于验收）----
         if (bReachedEnd || (Now - Squad.LastMarchLogTime) >= MarchLogIntervalSeconds)
         {

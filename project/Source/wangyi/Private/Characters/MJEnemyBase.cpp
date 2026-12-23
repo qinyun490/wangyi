@@ -226,7 +226,15 @@ void AMJEnemyBase::StartWalkAnimation()
 
 	if (WalkAnimation && GetMesh())
 	{
-		GetMesh()->PlayAnimation(WalkAnimation, true);
+		USkeletalMeshComponent* BodyMesh = GetMesh();
+		BodyMesh->PlayAnimation(WalkAnimation, true);
+		// 2026-12-23 个体差异：随机起始相位 + 微调播放速率，避免整队同一步态像"一只怪"
+		const float AnimLen = WalkAnimation->GetPlayLength();
+		if (AnimLen > 0.f)
+		{
+			BodyMesh->SetPosition(FMath::FRandRange(0.f, AnimLen), false);
+		}
+		BodyMesh->SetPlayRate(FMath::FRandRange(0.88f, 1.14f));
 	}
 }
 
