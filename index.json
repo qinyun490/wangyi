@@ -959,7 +959,25 @@
                                "checkTarget":  "project/Source/wangyi/Private/Tests/SquadMarchTests.cpp",
                                "symbol":  "Wangyi.AI.SquadMarch",
                                "status":  "ok"
-                           }
+                           },
+                        {
+                            "id":  "SQUAD-24",
+                            "doc":  "docs/Agent/03_文件框架设计.md §3.17",
+                            "designPoint":  "行进碰撞白名单式：候选偏角扫掠（早停）/起点脱出/弧长按实际投影提交/候选地面 Z 重算/忽略同类部位体/路径预检未修即丢弃/写入前 overlap 复核（拒绝未验证写入）",
+                            "checkType":  "symbol",
+                            "checkTarget":  "project/Source/wangyi/Private/Tests/SquadMarchCollisionTests.cpp",
+                            "symbol":  "Wangyi.AI.SquadMarchCollision",
+                            "status":  "ok"
+                        },
+                        {
+                            "id":  "SQUAD-25",
+                            "doc":  "docs/Agent/03_文件框架设计.md §3.17",
+                            "designPoint":  "行进碰撞打点诊断开关 Ruins.SquadMarchCollisionDiag（默认关）；行进日志字段 被挡/绕行/弹开/卡死/拒绝写入/预检修/预检未修",
+                            "checkType":  "symbol",
+                            "checkTarget":  "project/Source/wangyi/Private/AI/RuinsSquadDirector_MarchSweep.cpp",
+                            "symbol":  "CVarRuinsSquadMarchCollisionDiag",
+                            "status":  "ok"
+                        }
                        ],
     "openQuestions":  [
 

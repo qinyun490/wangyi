@@ -1,12 +1,11 @@
-// 系统：刷怪 / 职责：边缘过境队的"调度器直驱行进"——非战斗时沿 Squad.Points 折线按累计弧长推进队头并排好队形（不寻路/不 MoveTo/不走 CharacterMovement）；位置写入一律走胶囊扫掠 + 法线切平面滑动（不穿墙），被挡停滞时左右 45°/90° 扫掠绕行、绕不开就跳过路点；战斗时交回真实移动，脱战后重新锚到最近路径段 / 信号：无 / 方法：TickMarchEdgeSquads / 依赖：ARuinsSquadDirector, AEnemyCharacter, ARuinsPatrolPoint, UCharacterMovementComponent
+// 系统：刷怪 / 职责：边缘过境队的"调度器直驱行进"——非战斗时沿 Squad.Points 折线按累计弧长推进队头并排好队形（不寻路/不 MoveTo/不走 CharacterMovement）；位置写入一律走候选方向胶囊扫掠（不穿墙、候选点贴地、忽略同类怪），弧长按实际前向投影与落点最近弧长取大提交，被挡原地不动 / 信号：无 / 方法：TickMarchEdgeSquads / 依赖：ARuinsSquadDirector, AEnemyCharacter, ARuinsPatrolPoint, UCharacterMovementComponent
 
 #include "AI/RuinsSquadDirector.h"
-
 #include "AI/EnemyCharacter.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
-
 // ==== 可配参数（2026-12-21）====
 float GRuinsSquadMarchSpeedScale = 1.0f;
 static FAutoConsoleVariableRef GRuinsSquadMarchSpeedScaleRef(
@@ -33,41 +32,33 @@ float GRuinsSquadMarchSweep = 1.f;
 static FAutoConsoleVariableRef GRuinsSquadMarchSweepRef(
     TEXT("Ruins.SquadMarchSweep"),
     GRuinsSquadMarchSweep,
-    TEXT("边缘队直驱行进扫掠碰撞（1=开，默认；0=关，仅 A/B 性能基线/回退用）"),
+    TEXT("边缘队直驱行进胶囊扫掠碰撞（1=开，默认；0=关，仅 A/B 性能基线/回退用）"),
     ECVF_Default);
 
 namespace
 {
     // 行进限频日志间隔（秒，需求口径 5~10 秒）
     constexpr double MarchLogIntervalSeconds = 5.0;
-    // 碰撞事件（绕行/跳过）限频，避免顶墙时刷屏
-    constexpr double MarchCollisionLogIntervalSeconds = 2.0;
     // 朝向平滑速度（需求口径 4~8/s）
     constexpr float MarchTurnInterpSpeed = 8.f;
     // 胶囊中心相对路径点（脚底/导航面）的抬高余量：与生成时 HalfHeight + 2 一致
     constexpr float MarchGroundClearanceCm = 2.f;
+    constexpr float MarchStuckRecycleSeconds = 3.f;   // 连续全方向被挡超过此时长（秒）→ 回收本队
     // 路径弧长/退化段判定
     constexpr float MarchEpsilon = 0.01f;
-    // 连续"被挡且几乎没挪动"满 1 秒 → 尝试绕行/跳过（需求口径：>1 秒）
-    constexpr float MarchStallThresholdSeconds = 1.0f;
-    // 实际位移不足本次应走位移的这个比例 → 算"几乎没挪动"（正面顶墙时滑动量为 0）
-    constexpr float MarchStallMoveFraction = 0.3f;
-    // 一次绕行持续时长（秒）：绕一小段后回路径重新试探
-    constexpr float MarchDetourSeconds = 0.9f;
-    // 绕行探测长度：一个半身位多一点（cm）
-    constexpr float MarchDetourProbeCm = 220.f;
+    // 跟随者每拍最多补位 1m（同样走胶囊扫掠验证，不瞬移）
+    constexpr float MarchFollowerMaxStepCm = 100.f;
 
     float SegmentLength2D(const FVector& A, const FVector& B)
     {
         return FVector::Dist2D(A, B);
     }
 
-    /** 清掉"连续被挡/绕行"的瞬时状态（进出战斗、重新进入直驱时调用；累计计数保留给日志） */
+    /** 清掉"连续被挡"的瞬时状态（进出战斗、重新进入直驱时调用；累计计数保留给日志） */
     void ResetMarchCollision(ARuinsSquadDirector::FSquad& Squad)
     {
         Squad.MarchStallSeconds = 0.f;
-        Squad.MarchDetourRemaining = 0.f;
-        Squad.MarchDetourDirection = FVector::ZeroVector;
+        Squad.MarchSteerAngleDeg = 0.f;
     }
 
     float CapsuleHalfHeight(const AEnemyCharacter* Enemy)
@@ -125,6 +116,12 @@ void ARuinsSquadDirector::TickMarchEdgeSquads(float DeltaSeconds)
         return;
     }
     const double Now = World->GetTimeSeconds();
+    // 2026-12-24：怪物部位碰撞体是 WorldDynamic，同伴会互相算成"被挡"（0° 被挡按打点 ~25%）→ 统一忽略同类，只把地图几何当墙
+    TArray<AActor*> IgnoredEnemies;
+    for (TActorIterator<AEnemyCharacter> It(World); It; ++It)
+    {
+        IgnoredEnemies.Add(*It);
+    }
 
     for (FSquad& Squad : Squads)
     {
@@ -227,99 +224,103 @@ void ARuinsSquadDirector::TickMarchEdgeSquads(float DeltaSeconds)
         }
         Speed = FMath::Max(Speed, GRuinsSquadMarchMinSpeed);
 
+        // 先算"本拍最多走多远"的候选弧长/路径点（提交与否由实际移动决定）
+        float TentativeDistance = Squad.MarchDistanceCm;
         FVector PathLocation = FVector::ZeroVector;
         FVector PathDirection = FVector::ZeroVector;
         int32 PathSegment = 0;
-        const bool bReachedEnd = AdvanceAlongPath(Squad.MarchPath, Speed * StepDelta,
-            Squad.MarchDistanceCm, PathLocation, PathDirection, PathSegment);
+        AdvanceAlongPath(Squad.MarchPath, Speed * StepDelta, TentativeDistance,
+            PathLocation, PathDirection, PathSegment);
 
         // ---- 队头：沿路径位置 + 面朝当前段方向（平滑插值，只改 Yaw）----
         const float HeadZ = PathLocation.Z + CapsuleHalfHeight(Head) + MarchGroundClearanceCm;
-        FVector HeadTarget(PathLocation.X, PathLocation.Y, HeadZ);
+        const FVector HeadTarget(PathLocation.X, PathLocation.Y, HeadZ);
         const float HeadYaw = DirectionYaw(PathDirection, Head->GetActorRotation().Yaw);
         const FRotator HeadRotation = FMath::RInterpTo(Head->GetActorRotation(),
             FRotator(0.f, HeadYaw, 0.f), StepDelta, MarchTurnInterpSpeed);
-        // 正在绕行：朝绕行方向走，不用路径段上的目标点（弧长仍照常推进，绕完再回路径）
-        if (Squad.MarchDetourRemaining > 0.f)
+
+        auto Absorb = [&Squad](const FMarchSteerResult& SteerResult)
         {
-            const FVector Current = Head->GetActorLocation();
-            HeadTarget = Current + Squad.MarchDetourDirection * (Speed * StepDelta);
-            HeadTarget.Z = HeadZ;
-            Squad.MarchDetourRemaining = FMath::Max(0.f, Squad.MarchDetourRemaining - StepDelta);
-        }
-        // ---- 胶囊扫掠写入：被挡沿表面滑（最多 3 次），绝不会直接摆进墙里 ----
-        FHitResult HeadHit;
-        int32 HeadSlides = 0;
-        const FVector HeadBefore = Head->GetActorLocation();
-        bool bHeadBlocked = false;
+            Squad.MarchRejectedWriteCount += SteerResult.RejectedWrites;
+            if (SteerResult.bDirectBlocked)
+            {
+                ++Squad.MarchBlockedCount;
+            }
+            if (SteerResult.bMoved && !FMath::IsNearlyZero(SteerResult.AngleDeg, 0.01f))
+            {
+                ++Squad.MarchSteerCount;
+            }
+            if (SteerResult.bEscaped)
+            {
+                ++Squad.MarchEscapeCount;
+            }
+            if (SteerResult.bBlocked)
+            {
+                ++Squad.MarchStuckCount;
+            }
+        };
+
         if (GRuinsSquadMarchSweep > 0.f)
         {
-            bHeadBlocked = SweepMarchActor(Head, HeadTarget, HeadRotation, HeadHit, HeadSlides);
+            const FVector HeadBefore = Head->GetActorLocation();
+            const FMarchSteerResult HeadSteer = SteerMarchActor(Head, HeadTarget, Speed * StepDelta,
+                HeadRotation, Squad.MarchSteerAngleDeg, &IgnoredEnemies);
+            Absorb(HeadSteer);
+            if (HeadSteer.bMoved)
+            {
+                Squad.MarchSteerAngleDeg = HeadSteer.AngleDeg;   // 记住本次偏角，下一拍优先沿用
+            }
+            if (HeadSteer.bBlocked)
+            {
+                Squad.MarchStallSeconds += StepDelta;
+            }
+            else if (HeadSteer.bMoved)
+            {
+                Squad.MarchStallSeconds = 0.f;
+            }
+            // 弧长提交：投影与「落点最近弧长」取大（受 Speed×Δt 限速）；只按投影会把队头卡在"到达目标但弧长不动"的死点
+            const FVector HeadAfter = Head->GetActorLocation();
+            const float ForwardCommit = CommitMarchAdvance(HeadAfter - HeadBefore, PathDirection, Speed * StepDelta);
+            const float NearestArc = ClosestDistanceAlongPath(Squad.MarchPath, HeadAfter);
+            const float PositionalCommit = FMath::Clamp(NearestArc - Squad.MarchDistanceCm, 0.f, Speed * StepDelta);
+            Squad.MarchDistanceCm = FMath::Min(Squad.MarchTotalLengthCm, Squad.MarchDistanceCm + FMath::Max(ForwardCommit, PositionalCommit));
         }
         else
         {
+            // CVar=0：仅性能 A/B / 回退基线（不校验碰撞）
             Head->SetActorLocationAndRotation(HeadTarget, HeadRotation, false, nullptr, ETeleportType::None);
+            Squad.MarchDistanceCm = TentativeDistance;
         }
-        Squad.MarchSlideCount += HeadSlides;
-        if (bHeadBlocked)
+
+        // 卡死兜底（2026-12-24）：连续所有候选方向被挡 ≥ 3 秒（被卡在死角，绕不出去）→ 回收整队，
+        // 不穿墙、也不永久占住名额/临时点位（RemoveEmptySquads 随后移除 FSquad 条目）。
+        if (Squad.MarchStallSeconds >= MarchStuckRecycleSeconds)
         {
-            ++Squad.MarchBlockedCount;
-        }
-        // 停滞判定：被挡且实际位移不足本次应走位移的 30% → 累计；否则清零
-        const float WantedMove = FVector::Dist2D(HeadBefore, HeadTarget);
-        const float ActualMove = FVector::Dist2D(HeadBefore, Head->GetActorLocation());
-        if (bHeadBlocked && WantedMove > 1.f && ActualMove < WantedMove * MarchStallMoveFraction)
-        {
-            Squad.MarchStallSeconds += StepDelta;
-        }
-        else
-        {
-            Squad.MarchStallSeconds = 0.f;
-        }
-        // 连续被挡满 1 秒：左右 45°/90° 胶囊扫掠试探；都没有路就跳过当前路点（弧长前进，位置仍扫掠）
-        if (Squad.MarchDetourRemaining <= 0.f && Squad.MarchStallSeconds >= MarchStallThresholdSeconds)
-        {
-            const FVector Detour = FindMarchDetour(Head, PathDirection, MarchDetourProbeCm);
-            if (!Detour.IsNearlyZero())
+            int32 Removed = 0;
+            for (TWeakObjectPtr<AEnemyCharacter>& Member : Squad.Members)
             {
-                Squad.MarchDetourDirection = Detour;
-                Squad.MarchDetourRemaining = MarchDetourSeconds;
-                Squad.MarchStallSeconds = 0.f;
-                ++Squad.MarchDetourCount;
-                if (Now - Squad.LastMarchCollisionLogTime >= MarchCollisionLogIntervalSeconds)
+                if (AEnemyCharacter* Enemy = Member.Get())
                 {
-                    UE_LOG(LogTemp, Display, TEXT("[Squad] %s 被挡停滞 → 绕行（方向 %.0f°，累计被挡 %d 次/绕行 %d 次）"),
-                        *Squad.RouteName.ToString(), Detour.Rotation().Yaw, Squad.MarchBlockedCount, Squad.MarchDetourCount);
-                    Squad.LastMarchCollisionLogTime = Now;
+                    Enemy->Destroy();
+                    ++Removed;
                 }
             }
-            else if (PathSegment + 1 < Squad.MarchPath.Num() - 1)
-            {
-                // 绕不开：跳过当前段末端这个路点，弧长推进到下一个点；位置仍由扫掠决定，不瞬移
-                Squad.MarchDistanceCm = FMath::Min(Squad.MarchTotalLengthCm,
-                    DistanceToPoint(Squad.MarchPath, PathSegment + 1) + 1.f);
-                Squad.MarchStallSeconds = 0.f;
-                ++Squad.MarchSkipCount;
-                if (Now - Squad.LastMarchCollisionLogTime >= MarchCollisionLogIntervalSeconds)
-                {
-                    UE_LOG(LogTemp, Display, TEXT("[Squad] %s 被挡且绕不开 → 跳过路点 %d/%d（累计跳过 %d 次）"),
-                        *Squad.RouteName.ToString(), PathSegment + 1, Squad.MarchPath.Num() - 1, Squad.MarchSkipCount);
-                    Squad.LastMarchCollisionLogTime = Now;
-                }
-            }
-            else
-            {
-                // 最后一个段也绕不开：保留弧长继续走（位置扫掠不会穿模），1 秒后再试
-                Squad.MarchStallSeconds = 0.f;
-            }
+            Squad.Members.Reset();
+            ReleaseSquadPoints(Squad);
+            UE_LOG(LogTemp, Display, TEXT("[Squad] %s 连续被挡 %.1fs 走不出去 → 卡死回收（%d 只）"),
+                *Squad.RouteName.ToString(), Squad.MarchStallSeconds, Removed);
+            PushSquadEvent(FString::Printf(TEXT("卡死回收 %s（%d 只）"), *Squad.RouteName.ToString(), Removed));
+            continue;
         }
+
         // 同步路点进度（日志/脱战后回退用）：当前段 i 的目标就是下一点 i+1
         const int32 NextPointIndex = FMath::Min(PathSegment + 1, Squad.MarchPath.Num() - 1);
         if (Head->GetPatrolTargetIndex() != NextPointIndex)
         {
             Head->SetPatrolTargetIndex(NextPointIndex);
         }
-        // ---- 跟随者：沿路径弧长回退 + 左右交错成两列（2026-12-23 放宽队形：纵向 2.6m、横向 1.1m，别挤成一串）----
+
+        // ---- 跟随者：沿路径弧长回退 + 左右交错成两列（2026-12-23 放宽队形：纵向 2.6m、横向 1.1m）----
         for (int32 i = 0; i < Squad.Members.Num(); ++i)
         {
             if (i == HeadIndex)
@@ -332,7 +333,7 @@ void ARuinsSquadDirector::TickMarchEdgeSquads(float DeltaSeconds)
                 continue;
             }
             const int32 Slot = FMath::Max(1, Follower->SquadSlot);
-            // 2026-12-23 个体化：每只按自身唯一 ID 取稳定的纵距/横偏/摆动相位/转向速率，不再是等距齐步的一条龙
+            // 个体化：每只按自身唯一 ID 取稳定的纵距/横偏/摆动相位/转向速率
             const uint32 Seed = static_cast<uint32>(Follower->GetUniqueID());
             const float GapJitter = static_cast<float>((Seed * 2654435761u >> 8) % 160u);
             const float LatJitter = 90.f + static_cast<float>((Seed * 40503u >> 5) % 120u);
@@ -342,58 +343,57 @@ void ARuinsSquadDirector::TickMarchEdgeSquads(float DeltaSeconds)
                 - GapJitter + FMath::Sin(SlowT * 1.1f + Phase) * 18.f;
             FVector FollowerDirection = FVector::ZeroVector;
             int32 FollowerSegment = 0;
-            FVector FollowerLocation = SamplePathAtDistance(Squad.MarchPath, FollowerDistance,
+            const FVector PathLineLocation = SamplePathAtDistance(Squad.MarchPath, FollowerDistance,
                 FollowerDirection, FollowerSegment);
-            const FVector PathLineLocation = FollowerLocation;
             const FVector FacingDir = FollowerDirection.IsNearlyZero() ? PathDirection : FollowerDirection;
             const FVector FlatFace(FacingDir.X, FacingDir.Y, 0.f);
+            FVector LateralOffset = FVector::ZeroVector;
             if (!FlatFace.IsNearlyZero())
             {
                 const float Side = (Slot & 1) ? 1.f : -1.f;
                 const float Sway = FMath::Sin(SlowT * 1.7f + Phase * 1.3f) * 22.f;
-                FollowerLocation += FVector(-FlatFace.Y, FlatFace.X, 0.f).GetSafeNormal() * (Side * LatJitter + Sway);
+                LateralOffset = FVector(-FlatFace.Y, FlatFace.X, 0.f).GetSafeNormal() * (Side * LatJitter + Sway);
             }
             const float FollowerZ = PathLineLocation.Z + CapsuleHalfHeight(Follower) + MarchGroundClearanceCm;
-            FollowerLocation.Z = FollowerZ;
+            const FVector PathLineTarget(PathLineLocation.X, PathLineLocation.Y, FollowerZ);
+            const FVector FormationTarget = PathLineTarget + LateralOffset;
             const float OwnYawOffset = (static_cast<float>(Seed % 11u) - 5.f) * 1.6f;
             const float FollowerYaw = DirectionYaw(FacingDir, HeadYaw) + OwnYawOffset;
             const FRotator FollowerRotation = FMath::RInterpTo(Follower->GetActorRotation(),
                 FRotator(0.f, FollowerYaw, 0.f), StepDelta, 6.f + static_cast<float>(Seed % 5u));
-            // 跟随者同样扫掠；横偏落进墙里时先退回路径线再试一次，仍被挡就停在扫掠到的安全位置
-            FHitResult FollowerHit;
-            int32 FollowerSlides = 0;
-            bool bFollowerBlocked = false;
+
             if (GRuinsSquadMarchSweep > 0.f)
             {
-                bFollowerBlocked = SweepMarchActor(Follower, FollowerLocation, FollowerRotation, FollowerHit, FollowerSlides);
-                if (bFollowerBlocked)
+                // 落点必须先在自由空间：被占就把横偏逐步缩到 0（退回路径线）；路径线也被挡就只朝路径线方向 steer 小步
+                FVector ChosenTarget = FormationTarget;
+                bool bTargetFree = IsMarchCapsuleFree(World, ChosenTarget, Follower, &IgnoredEnemies);
+                if (!bTargetFree)
                 {
-                    FHitResult RetryHit;
-                    int32 RetrySlides = 0;
-                    const FVector Retry(PathLineLocation.X, PathLineLocation.Y, FollowerZ);
-                    bFollowerBlocked = SweepMarchActor(Follower, Retry, FollowerRotation, RetryHit, RetrySlides);
-                    FollowerSlides += RetrySlides;
+                    ChosenTarget = PathLineTarget;   // 组形落点被占 → 退回路径线（最多 2 次 overlap，别每拍试 5 次）
+                    bTargetFree = IsMarchCapsuleFree(World, ChosenTarget, Follower, &IgnoredEnemies);
                 }
+                const FVector SteerTarget = bTargetFree ? ChosenTarget : PathLineTarget;
+                const float FollowerMaxStep = FMath::Max(MarchFollowerMaxStepCm, Speed * StepDelta);
+                const FMarchSteerResult FollowerSteer = SteerMarchActor(Follower, SteerTarget,
+                    FollowerMaxStep, FollowerRotation, 0.f, &IgnoredEnemies);
+                Absorb(FollowerSteer);
             }
             else
             {
-                Follower->SetActorLocationAndRotation(FollowerLocation, FollowerRotation, false, nullptr, ETeleportType::None);
-            }
-            Squad.MarchSlideCount += FollowerSlides;
-            if (bFollowerBlocked)
-            {
-                ++Squad.MarchBlockedCount;
+                Follower->SetActorLocationAndRotation(FormationTarget, FollowerRotation, false, nullptr, ETeleportType::None);
             }
         }
+
         // ---- 限频日志（每队每 5 秒一条；到终点也补一条便于验收）----
-        if (bReachedEnd || (Now - Squad.LastMarchLogTime) >= MarchLogIntervalSeconds)
+        const bool bAtEnd = Squad.MarchDistanceCm >= Squad.MarchTotalLengthCm - 0.5f;
+        if (bAtEnd || (Now - Squad.LastMarchLogTime) >= MarchLogIntervalSeconds)
         {
             const float FacingDelta = FMath::Abs(FRotator::NormalizeAxis(HeadRotation.Yaw - HeadYaw));
-            UE_LOG(LogTemp, Display, TEXT("[Squad] %s 行进：段 %d/%d，弧长 %.0f/%.0fcm，速度 %.0f，朝向差 %.0f°，碰撞[被挡 %d/滑动 %d/绕行 %d/跳过 %d/预检修 %d/预检未修 %d]"),
+            UE_LOG(LogTemp, Display, TEXT("[Squad] %s 行进：段 %d/%d，弧长 %.0f/%.0fcm，速度 %.0f，朝向差 %.0f°，停滞 %.1fs，碰撞[被挡 %d/绕行 %d/弹开 %d/卡死 %d/拒绝写入 %d/预检修 %d/预检未修 %d]"),
                 *Squad.RouteName.ToString(), PathSegment + 1, FMath::Max(1, Squad.MarchPath.Num() - 1),
-                Squad.MarchDistanceCm, Squad.MarchTotalLengthCm, Speed, FacingDelta,
-                Squad.MarchBlockedCount, Squad.MarchSlideCount, Squad.MarchDetourCount, Squad.MarchSkipCount,
-                Squad.MarchPathRepairCount, Squad.MarchPathUnrepairedCount);
+                Squad.MarchDistanceCm, Squad.MarchTotalLengthCm, Speed, FacingDelta, Squad.MarchStallSeconds,
+                Squad.MarchBlockedCount, Squad.MarchSteerCount, Squad.MarchEscapeCount, Squad.MarchStuckCount,
+                Squad.MarchRejectedWriteCount, Squad.MarchPathRepairCount, Squad.MarchPathUnrepairedCount);
             Squad.LastMarchLogTime = Now;
         }
     }

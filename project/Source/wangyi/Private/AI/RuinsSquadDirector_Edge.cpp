@@ -11,6 +11,7 @@
 #include "Characters/MJEnemyBase.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -21,6 +22,8 @@ namespace
 {
     // 导航吸附范围：边缘取样点常落在导航网格外沿，XY 给足 10 米才能吸到里侧的可走面
     const FVector EdgeProjectExtent(1000.f, 1000.f, 400.f);
+    // 路径点自由空间检查：胶囊中心 = 地面点 + 半高(88) + 贴地余量(2)
+    constexpr float EdgeCapsuleCenterLiftCm = 90.f;
 
     /** 2026-12-23 贴地：以玩家所在高度为参照向下打一条 WorldStatic 射线，把点落到地面。
      *  防 ProjectPointToNavigation 在多层地形里飘到屋顶/上层平台 —— 之前路径点 Z 取包围盒中点，怪物就在天上飞。 */
@@ -138,7 +141,11 @@ bool ARuinsSquadDirector::TrySpawnEdgeSquad(bool bDungeon)
     // 动态加载（L0 2026-12-16）：所有取样都以玩家为圆心；没有玩家 pawn 就不生成。
     APlayerController* PC = World->GetFirstPlayerController();
     APawn* Player = PC ? PC->GetPawn() : nullptr;
-    if (!Player) return false;
+    if (!Player)
+    {
+        UE_LOG(LogTemp, Verbose, TEXT("[Squad] 边缘生成：玩家 pawn 不存在（死亡/未就绪），本拍跳过"));
+        return false;
+    }
     const FVector PlayerLocation = Player->GetActorLocation();
 
     UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
@@ -149,6 +156,16 @@ bool ARuinsSquadDirector::TrySpawnEdgeSquad(bool bDungeon)
     // 下限退到 LoadRadius 的一半，保证仍能在加载圈内取样而不是一只都不刷。
     const float SampleMax = FMath::Max(GRuinsLoadRadius, 1.f);
     const float SampleMin = (GRuinsSpawnMinDistance >= SampleMax) ? SampleMax * 0.5f : FMath::Max(0.f, GRuinsSpawnMinDistance);
+
+    // 2026-12-24：路径点/预检的自由空间检查忽略同类怪物（它们只是"路过的队伍"，不是墙）
+    TArray<AActor*> IgnoredEnemies;
+    for (TActorIterator<AEnemyCharacter> It(World); It; ++It)
+    {
+        if (IsValid(*It))
+        {
+            IgnoredEnemies.Add(*It);
+        }
+    }
 
     for (FLevelRoutes& Layer : Levels)
     {
@@ -189,7 +206,9 @@ bool ARuinsSquadDirector::TrySpawnEdgeSquad(bool bDungeon)
             if (!NavSys->ProjectPointToNavigation(Query, Projected, EdgeProjectExtent, NavData)) return false;
             Out = Projected.Location;
             if (!SnapPointToGround(World, Out, RefZ)) return false;   // 打不到地面 = 不可走
-            return FMath::Abs(Out.Z - RefZ) <= 400.f;                 // 离玩家楼层太远 → 吸到上层/屋顶了，宁可放弃
+            if (FMath::Abs(Out.Z - RefZ) > 400.f) return false;       // 离玩家楼层太远 → 吸到上层/屋顶了，宁可放弃
+            // 2026-12-24 出生点/路点必须是自由空间：标准胶囊落在点上不得与建筑/动态体重叠（端点失败=放弃本次重采样）
+            return IsMarchCapsuleFree(World, FVector(Out.X, Out.Y, Out.Z + EdgeCapsuleCenterLiftCm), nullptr, &IgnoredEnemies);
         };
 
         TArray<FVector> Path;
@@ -216,14 +235,26 @@ bool ARuinsSquadDirector::TrySpawnEdgeSquad(bool bDungeon)
         Path.Add(EndPoint);
         if (Path.Num() < 2) continue;
 
-        // ---- 2.5) 路径段胶囊预检（2026-12-23 治"沿直线穿墙"）：对每段做与怪物同尺寸的胶囊扫掠；
-        //          被挡就横向插入绕行点（±100/200/300cm），绕不开就丢弃中间点。运行时仍会逐次扫掠兜底。 ----
-        const FVector2D Repairs = RepairMarchPath(World, Path, 34.f, 88.f);
+        // ---- 2.5) 路径段胶囊预检（2026-12-24 加强）：逐段胶囊扫掠；被挡先试中点 V 形绕行、再试整段横向偏移
+        //          （最大 ±1200cm），修正点同样贴地且在自由空间。整条路径一段都过不去就丢弃本次（下一拍重采样）；
+        //          有可走段的路径保留，未修正段由运行时"候选方向扫掠 + 被挡不推进弧长"兜底（绝不穿墙）。 ----
+        int32 RepairedSegments = 0;
+        int32 UnrepairedSegments = 0;
+        RepairMarchPath(World, Path, 34.f, 88.f, RepairedSegments, UnrepairedSegments);
         if (Path.Num() < 2) continue;
-        if (Repairs.X > 0.f || Repairs.Y > 0.f)
+        const int32 TotalRepairSegments = Path.Num() - 1;
+        if (RepairedSegments > 0 || UnrepairedSegments > 0)
         {
-            UE_LOG(LogTemp, Display, TEXT("[Squad] 路径预检（胶囊扫掠）：修正 %d 段、未修正 %d 段（运行时滑动兜底），最终 %d 点"),
-                FMath::RoundToInt(Repairs.X), FMath::RoundToInt(Repairs.Y), Path.Num());
+            UE_LOG(LogTemp, Display, TEXT("[Squad] 路径预检（胶囊扫掠）：修正 %d 段、未修正 %d 段、最终 %d 点"),
+                RepairedSegments, UnrepairedSegments, Path.Num());
+        }
+        if (UnrepairedSegments > 0)
+        {
+            // 2026-12-24：没修好的段运行时只能靠局部绕行，长墙/大建筑绕不过去 → 整队卡在墙前（实测 0 离场）。
+            // 现在只要还有未修正段就丢弃本次生成并重采样，保证上路的路径每一段都胶囊可通行。
+            UE_LOG(LogTemp, Display, TEXT("[Squad] 路径预检：%d/%d 段未修正 → 丢弃本次生成并重采样"),
+                UnrepairedSegments, TotalRepairSegments);
+            continue;
         }
 
         // ---- 3) 用 ARuinsPatrolPoint 落地：运行时临时点位，bClosedLoop=false，离场时销毁 ----
@@ -277,8 +308,8 @@ bool ARuinsSquadDirector::TrySpawnEdgeSquad(bool bDungeon)
         Squad.SpawnEdge = StartEdge;
         Squad.DestEdge = DestEdge;
         Squad.SpawnTimeSeconds = World->GetTimeSeconds();
-        Squad.MarchPathRepairCount = FMath::RoundToInt(Repairs.X);
-        Squad.MarchPathUnrepairedCount = FMath::RoundToInt(Repairs.Y);
+        Squad.MarchPathRepairCount = RepairedSegments;
+        Squad.MarchPathUnrepairedCount = UnrepairedSegments;
         Squad.RouteName = FName(*FString::Printf(TEXT("%s边缘队%d"),
             bDungeon ? TEXT("地下") : TEXT("地表"), ++Layer.EdgeSerial));
         for (AEnemyCharacter* Member : Members)

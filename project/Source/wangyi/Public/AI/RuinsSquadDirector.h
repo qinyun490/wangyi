@@ -86,18 +86,18 @@ public:
         TArray<FVector> MarchPath;         // 缓存的路径折线（Points 的世界位置）
         double LastMarchLogTime = -1000.0; // 上一次"行进"限频日志的世界时刻
 
-        // ==== 行进碰撞（2026-12-23 治"沿直线穿墙"）====
-        // 队头/跟随者的位置写入一律走胶囊扫掠 + 沿法线切平面滑动；被挡停滞满 1 秒则左右 45°/90°
-        // 扫掠试探绕行，绕不开就跳过当前路点（弧长前进，但位置仍扫掠，不会瞬移进墙）。
-        float MarchStallSeconds = 0.f;        // 连续"被挡且几乎没挪动"的累计时长
-        float MarchDetourRemaining = 0.f;     // >0 = 正在沿绕行方向走，到这个剩余秒数收工回路径
-        FVector MarchDetourDirection = FVector::ZeroVector;
-        int32 MarchBlockedCount = 0;          // 被挡次数（队头 + 跟随者）
-        int32 MarchSlideCount = 0;            // 沿表面滑动迭代次数
-        int32 MarchDetourCount = 0;           // 绕行次数
-        int32 MarchSkipCount = 0;             // 跳过路径点次数
+        // ==== 行进碰撞（2026-12-23 治"沿直线穿墙"；2026-12-24 白名单式候选方向）====
+        // 每次位移都走胶囊扫掠无命中的候选方向；起点嵌进几何只沿脱出法线弹开（限 1 次/拍）；
+        // 弧长只按实际前进提交；被挡/全堵原地不动（绝不写未验证位置）。
+        float MarchStallSeconds = 0.f;        // 连续"所有候选方向都被挡"的累计时长
+        float MarchSteerAngleDeg = 0.f;       // 上一次成功的方向偏角（防抖，0° 被挡时下一拍优先沿用）
+        int32 MarchBlockedCount = 0;          // 正对目标（0°）被挡次数（队头 + 跟随者）
+        int32 MarchSteerCount = 0;            // 绕行（选中非 0° 已验证方向并移动）次数
+        int32 MarchStuckCount = 0;            // 所有候选方向都有命中、原地不动次数
+        int32 MarchEscapeCount = 0;           // 起点嵌进几何 → 沿脱出法线弹开次数
+        int32 MarchRejectedWriteCount = 0;    // 写前复核没通过而被拦下（未写入）的次数；安全拦截，不是穿墙
         int32 MarchPathRepairCount = 0;       // 生成时路径预检成功插入绕行点的段数
-        int32 MarchPathUnrepairedCount = 0;   // 生成时路径预检没能修正、留给运行时扫掠兜底的段数
+        int32 MarchPathUnrepairedCount = 0;   // 生成时路径预检没能修正的段数
         double LastMarchCollisionLogTime = -1000.0;
     };
 
@@ -129,6 +129,12 @@ public:
     /** 纯函数（2026-12-23 行进碰撞，可单测）：把位移投影到命中法线的切平面（沿表面滑动）；法线为零时原样返回 */
     static FVector SlideAlongNormal(const FVector& Delta, const FVector& Normal);
 
+    /** 纯函数（2026-12-24 行进碰撞，可单测）：候选偏角表 / 方向选择（0° 优先，其次上次成功偏角，再按偏角从小到大）/ 弧长提交 */
+    static const TArray<float>& GetMarchSteerAngles();
+    static bool PickMarchSteerAngle(float PreferredAngleDeg, const bool* bClearFlags, int32 FlagCount, float& OutAngleDeg);
+    static float CommitMarchAdvance(const FVector& ActualDelta, const FVector& PathDirection, float ProposedAdvanceCm);
+    static FVector ComputeMarchEscapeLocation(const FVector& Current, const FVector& Normal, float PenetrationDepth);
+
     /** 把当前编队状态打到日志（控制台命令 Ruins.SquadStatus 用；也可在蓝图里调） */
     void DumpStatus() const;
 
@@ -152,13 +158,8 @@ public:
     int32 DungeonCap = 12;
 
     // ==== 队头卡住看门狗（2026-12-02）====
-    // 需求方反馈"巡逻队原地不动"。实测两个来源：
-    //   ① 队头的 MoveTo 早就停了（到了点没人推进 / 寻路请求失败后没人重下）——AI 认为自己在待命；
-    //   ② 队头被后面的队员顶住（MoveStatus 还是 Moving，但位移≈0）。
-    // 用"一个时间窗口内的实际位移"判定，不看瞬时速度：BTTask_Wait 之类会让速度短暂为 0。
-    // 窗口内位移 < HeadStuckMinMove 才算没动；两条分支的窗口分开：
-    //   ① 用 HeadStuckWindow（短，3 秒：待命是明确信号）；
-    //   ② 用 HeadPushRetryWindow（长，6 秒：给"正在挤过去"留余地，别误伤）。
+    // 用"一个时间窗口内的实际位移"判定队头是否卡住（不看瞬时速度）：
+    //   ① 待命/寻路没下：HeadStuckWindow（短，3 秒）；② 被队员顶住仍在挤：HeadPushRetryWindow（长，6 秒）。
     UPROPERTY(EditAnywhere, Category = "Squad", meta = (DisplayName = "队头卡住观察窗口（秒）", ClampMin = "0.5"))
     float HeadStuckWindow = 3.f;
 
@@ -169,8 +170,7 @@ public:
     float HeadPushRetryWindow = 6.f;
 
     // ==== 限频与自证（2026-12-07 治"卡顿"）====
-    // 看门狗原来**每帧**跑，而这张图导航网格不连通、多数队伍长期处于"卡住"状态，
-    // 于是每帧都在做重诊断 → 周期性顿卡。改成定时跑；实际经过的时间由累加器给出（不用硬编码）。
+    // 看门狗原每帧跑，这张图多数队伍长期"卡住"→ 每帧重诊断顿卡；改为定时跑（时间由累加器给）。
     UPROPERTY(EditAnywhere, Category = "Squad", meta = (DisplayName = "队头看门狗间隔（秒）", ClampMin = "0.05"))
     float HeadWatchdogInterval = 0.5f;
 
@@ -201,6 +201,9 @@ public:
     UPROPERTY(EditAnywhere, Category = "Squad|Perf", meta = (DisplayName = "顿卡阈值（毫秒）", ClampMin = "1"))
     float HitchThresholdMs = 50.f;
 
+    // 胶囊中心（脚底点 + 半高 + 2）是否不与 WorldStatic/WorldDynamic 重叠（生成点/跟随者落点/初始站位共用；公开供 RuinsSquadBuilder 调用）
+    static bool IsMarchCapsuleFree(UWorld* World, const FVector& CapsuleCenter, const AActor* IgnoreActor = nullptr,
+        const TArray<AActor*>* IgnoredActors = nullptr);
 private:
     // ---- 帧时间仪表的实现（RuinsSquadDirector_Perf.cpp，从 .cpp 拆出以守住 ≤400 行）----
     static constexpr int32 FrameRingCapacity = 600;   // 10 秒 @60fps 的定长环形缓冲（p95 就从这里排序取）
@@ -275,16 +278,9 @@ private:
     float RefreshTimer = 0.f;
 
     // ==== 临时点位账本（2026-12-10，治"越玩越卡"）====
-    // 边缘队每支 SpawnActor 5~7 个 ARuinsPatrolPoint。只要有一条生命周期路径没走
-    // ReleaseSquadPoints，点位就会一直累积 —— 点位越多，nav octree/世界 tick 越慢，
-    // 表现就是"越玩越卡"。所以这里把它们全部登记在册，10 秒一次对账：
-    //   累计生成 == 累计销毁 + 当前   （不平就立刻在日志里喊出来）
-    // 同时回收"没有任何队伍引用"的游离点位（关卡卸载/外部销毁留下的账）。
-    //
-    // **必须是强引用（TObjectPtr）**：FSquad::Points 是裸指针、不是 UPROPERTY，
-    // 点位的唯一强引用原本在"怪物"的 PatrolPoints 上（UPROPERTY）。怪一死，点位就没人引用，
-    // 下一次 GC 会把它们悄悄收走，而 Squad.Points 里留下的是悬空裸指针（IsValid 都是未定义行为）。
-    // 实测 180 秒跑里 29/78 个点位是这样消失的 —— 这就是"外部已销毁"的来源。
+    // 边缘队每支 SpawnActor 5~7 个 ARuinsPatrolPoint；任何路径漏了 ReleaseSquadPoints 就会累积、拖慢 nav octree。
+    // 生成即登记、销毁走 DestroyTempPoint，10 秒对账：累计生成 == 累计销毁 + 当前；同时回收无队伍引用的游离点位。
+    // 必须是强引用 TObjectPtr：FSquad::Points 是裸指针，怪一死就没人引用，GC 会悄悄收走点位（实测 29/78）。
     struct FTempPointRecord
     {
         TObjectPtr<ARuinsPatrolPoint> Point;
@@ -334,19 +330,25 @@ private:
     // 刷新路径折线缓存（Points → FVector[] + 总长）；有点位失效时返回 false
     bool RefreshMarchPath(FSquad& Squad) const;
 
-    // ==== 行进碰撞（实现见 RuinsSquadDirector_MarchSweep.cpp，2026-12-23）====
-    // 用胶囊扫掠把 Actor 移到目标位置/朝向：被挡就沿命中法线切平面滑动（最多 3 次）。返回是否被挡。
-    // 状态写入用 SetActorLocationAndRotation(bSweep=false)：扫掠由本函数显式完成，且只把 WorldStatic/WorldDynamic
-    // 当阻挡（忽略其他 Pawn），避免队员互相把彼此扫停。
-    bool SweepMarchActor(AActor* Actor, const FVector& TargetLocation, const FRotator& TargetRotation,
-        FHitResult& OutFirstHit, int32& OutSlideCount) const;
+    // ==== 行进碰撞（实现见 RuinsSquadDirector_MarchSweep.cpp，2026-12-24 白名单式）====
+    // 候选方向逐一胶囊扫掠，只写无命中的已验证位置；全被挡原地不动；起点嵌进几何只沿脱出法线弹开（1 次/拍）。
+    struct FMarchSteerResult
+    {
+        bool bMoved = false;
+        bool bBlocked = false;
+        bool bEscaped = false;
+        bool bDirectBlocked = false;
+        float AngleDeg = 0.f;
+        int32 Hits = 0;
+        int32 RejectedWrites = 0;
+    };
+    FMarchSteerResult SteerMarchActor(AActor* Actor, const FVector& TargetLocation, float MaxStepCm,
+        const FRotator& TargetRotation, float PreferredAngleDeg, const TArray<AActor*>* IgnoredActors = nullptr) const;
 
-    // 被挡停滞时：胶囊扫掠左右 45°/90° 找能前进的方向（返回水平单位向量；无路返回 Zero）
-    FVector FindMarchDetour(const AActor* Head, const FVector& DesiredDirection, float ProbeCm) const;
 
-    // 生成路径时逐段胶囊扫掠预检：被挡就尝试横向插入绕行点（±100/200/300cm），绕不开的段保留不动
-    // （丢中间点会把两段并成更长直线，反而更容易穿墙），由运行时扫掠兜底。返回 (修正段数, 未修正段数)；Path 原地更新。
-    FVector2D RepairMarchPath(UWorld* World, TArray<FVector>& Path, float Radius, float HalfHeight) const;
+    // 生成路径时逐段胶囊扫掠预检：被挡就尝试中点 V 形绕行 / 整段横向偏移插点；OutRepaired/OutUnrepaired 记修正与未修正段数
+    bool RepairMarchPath(UWorld* World, TArray<FVector>& Path, float Radius, float HalfHeight,
+        int32& OutRepaired, int32& OutUnrepaired) const;
 
     // 玩家附近的动态加载（L0 2026-12-16，实现见 RuinsSquadDirector_LoadRange.cpp）：
     // 任一成员离玩家超过 Ruins.UnloadRadius → 整队销毁 + 临时点位走 DestroyTempPoint 清理 + 关闭 FSquad 条目。

@@ -3,6 +3,7 @@
 #include "AI/RuinsSquadBuilder.h"
 
 #include "AI/EnemyCharacter.h"
+#include "AI/RuinsSquadDirector.h"
 #include "AI/RuinsPatrolPoint.h"
 #include "Characters/MJEnemy_Basic.h"
 #include "Characters/MJEnemy_Ranged.h"
@@ -159,12 +160,34 @@ int32 FRuinsSquadBuilder::BuildSquadOnPath(ULevel* Level, const TArray<ARuinsPat
     const AEnemyCharacter* CDO = AEnemyCharacter::StaticClass()->GetDefaultObject<AEnemyCharacter>();
     const float HalfHeight = CDO ? CDO->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 90.f;
 
+    UWorld* World = Level->GetWorld();
     for (int32 Slot = 0; Slot < Order.Num() && OutMembers.Num() < MaxMembers; ++Slot)
     {
         const float Along = (float)(Slot / 3) * 150.f;                 // 每 3 人往路径内侧退 1.5 米
         const float Lateral = (float)((Slot % 3) - 1) * 70.f;          // -70 / 0 / +70
-        const FVector Location = Start + Direction * Along + Right * Lateral
+        FVector Location = Start + Direction * Along + Right * Lateral
             + FVector(0.f, 0.f, HalfHeight + 2.f);
+        // 2026-12-24 初始站位必须在自由空间：被占就收一收纵距/横偏（退回路径线）；仍被占就少放一只
+        bool bFree = ARuinsSquadDirector::IsMarchCapsuleFree(World, Location);
+        if (!bFree)
+        {
+            const float ShrinkSteps[] = { 0.5f, 0.f };
+            for (const float S : ShrinkSteps)
+            {
+                const FVector Candidate = Start + Direction * (Along * S) + Right * (Lateral * S)
+                    + FVector(0.f, 0.f, HalfHeight + 2.f);
+                if (ARuinsSquadDirector::IsMarchCapsuleFree(World, Candidate))
+                {
+                    Location = Candidate;
+                    bFree = true;
+                    break;
+                }
+            }
+        }
+        if (!bFree)
+        {
+            continue;
+        }
         if (AEnemyCharacter* Member = SpawnAtLocation(Level, Order[Slot], Location))
         {
             Member->AssignPatrolPoints(Points, 0);                     // 全队共享同一条路径，从起点开始

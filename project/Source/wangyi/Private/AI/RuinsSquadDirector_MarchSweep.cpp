@@ -1,23 +1,30 @@
-// 系统：刷怪 / 职责：边缘过境队直驱行进的碰撞处理——胶囊扫掠 + 沿法线切平面滑动、被挡停滞时左右 45°/90° 试探绕行、生成路径时逐段胶囊预检并横向插入绕行点（不寻路/不 MoveTo） / 信号：无 / 方法：SlideAlongNormal, SweepMarchActor, FindMarchDetour, RepairMarchPath / 依赖：ARuinsSquadDirector, AEnemyCharacter, UCapsuleComponent, UWorld
-// 挂载场景：ARuinsSquadDirector::TickMarchEdgeSquads（March.cpp）与 TrySpawnEdgeSquad（Edge.cpp）调用；2026-12-23 新增
+// 系统：刷怪 / 职责：边缘过境队直驱行进的碰撞处理——白名单式候选方向胶囊扫掠（0°→±30°…180°）、起点嵌进几何只沿脱出法线弹开、纯函数方向选择/弧长提交、自由空间检查 / 信号：无 / 方法：SlideAlongNormal, GetMarchSteerAngles, PickMarchSteerAngle, CommitMarchAdvance, IsMarchCapsuleFree, SteerMarchActor / 依赖：ARuinsSquadDirector, AEnemyCharacter, UCapsuleComponent, UWorld
 
 #include "AI/RuinsSquadDirector.h"
 
 #include "AI/EnemyCharacter.h"
 #include "Components/CapsuleComponent.h"
+#include "Engine/OverlapResult.h"
 #include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
+
+// 排查用打点：1=被挡时输出命中对象/法线/贴地偏差与写前复核的重叠对象（默认 0，只在排查时打开）
+static TAutoConsoleVariable<int32> CVarRuinsSquadMarchCollisionDiag(
+    TEXT("Ruins.SquadMarchCollisionDiag"), 0,
+    TEXT("行进碰撞排查打点：1=输出被挡对象/法线/候选点贴地偏差与写前复核重叠对象（默认 0；统计计数仍常驻行进日志）"), ECVF_Default);
 
 namespace
 {
-    // 落点抬高（与路径点生成时 HalfHeight + 2 一致）
+    // 与标准怪物胶囊一致（ACharacter 默认 34/88）；路径预检与自由空间检查共用
+    constexpr float MarchCapsuleRadiusCm = 34.f;
+    constexpr float MarchCapsuleHalfHeightCm = 88.f;
+    // 脚底点到胶囊中心的抬高余量（与运行时落点 Z = 路径点 Z + 半高 + 2 一致）
     constexpr float MarchSweepGroundClearanceCm = 2.f;
-    // 贴到命中点后往回退一点，避免胶囊停在恰好接触/轻微嵌进表面的位置
-    constexpr float MarchSweepBackoffCm = 0.5f;
-    // 沿切平面最多滑 3 次；3 次都还顶着就是正面死角，交给停滞绕行
-    constexpr int32 MarchMaxSlides = 3;
-    constexpr float MarchDetourMinTravelCm = 60.f;
-    // 预检插点横向偏移（左右 100/200/300cm）
-    const float MarchRepairOffsets[] = { 100.f, -100.f, 200.f, -200.f, 300.f, -300.f };
+    // 起点已嵌进几何：沿脱出法线多挪 2cm，避免停在恰好接触处
+    constexpr float MarchEscapeMarginCm = 2.f;
+    // 候选方向偏角（度）：按偏角从小到大，同绝对值正方向优先
+    const float MarchSteerAngleTable[] = { 0.f, 30.f, -30.f, 60.f, -60.f, 90.f, -90.f, 120.f, -120.f, 150.f, -150.f, 180.f };
+    constexpr int32 MarchSteerAngleCount = UE_ARRAY_COUNT(MarchSteerAngleTable);
 
     FCollisionObjectQueryParams MarchBlockingObjects()
     {
@@ -37,8 +44,37 @@ namespace
             OutHalfHeight = Capsule->GetScaledCapsuleHalfHeight();
             return;
         }
-        OutShape = FCollisionShape::MakeCapsule(42.f, 90.f);
-        OutHalfHeight = 90.f;
+        OutShape = FCollisionShape::MakeCapsule(MarchCapsuleRadiusCm, MarchCapsuleHalfHeightCm);
+        OutHalfHeight = MarchCapsuleHalfHeightCm;
+    }
+
+    // 胶囊中心处是否没有阻挡（WorldStatic + WorldDynamic）
+    bool InFreeSpace(UWorld* World, const FVector& CapsuleCenter, const FCollisionObjectQueryParams& Objects,
+        const FCollisionShape& Shape, const FCollisionQueryParams& Params)
+    {
+        return World && !World->OverlapAnyTestByObjectType(CapsuleCenter, FQuat::Identity, Objects, Shape, Params);
+    }
+
+    // 候选点贴地（2026-12-24）：在候选 XY 向下打 WorldStatic/WorldDynamic 射线取地面，
+    // 胶囊中心 Z = 地面 Z + 半高 + 贴地余量 + 坡度补偿；坡越陡补偿越大（胶囊底半球前缘不切进坡面）。
+    // 返回 false = 候选点脚下打不到地面 / 起点已嵌进地面，调用方按"被挡"处理。
+    bool SnapMarchCandidateToGround(UWorld* World, const FVector& Candidate, float CurrentCenterZ, float HalfHeight,
+        const FCollisionObjectQueryParams& Objects, const FCollisionShape& Shape, const FCollisionQueryParams& Params,
+        FVector& OutCandidate)
+    {
+        FHitResult GroundHit;
+        const FVector Start(Candidate.X, Candidate.Y, CurrentCenterZ + 150.f);
+        const FVector End(Candidate.X, Candidate.Y, CurrentCenterZ - 500.f);
+        if (!World || !World->LineTraceSingleByObjectType(GroundHit, Start, End, Objects, Params))
+        {
+            return false;
+        }
+        const float Nz = FMath::Max(0.2f, GroundHit.ImpactNormal.Z);
+        const float Slope = FMath::Sqrt(FMath::Max(0.f, 1.f - Nz * Nz)) / Nz;
+        const float SlopeLift = FMath::Clamp(0.5f * Shape.GetCapsuleRadius() * Slope * Slope, 0.f, 15.f);
+        OutCandidate = FVector(Candidate.X, Candidate.Y, GroundHit.Location.Z + HalfHeight + MarchSweepGroundClearanceCm + SlopeLift);
+        // 单步抬升/下落过大（台阶 > 30cm、悬崖）不接受：宁可被挡，也不让候选点"跳"到高处/悬空
+        return FMath::Abs(OutCandidate.Z - CurrentCenterZ) <= 30.f;
     }
 }
 
@@ -52,211 +88,273 @@ FVector ARuinsSquadDirector::SlideAlongNormal(const FVector& Delta, const FVecto
     return Delta - N * FVector::DotProduct(Delta, N);
 }
 
-bool ARuinsSquadDirector::SweepMarchActor(AActor* Actor, const FVector& TargetLocation, const FRotator& TargetRotation,
-    FHitResult& OutFirstHit, int32& OutSlideCount) const
+const TArray<float>& ARuinsSquadDirector::GetMarchSteerAngles()
 {
-    OutFirstHit = FHitResult();
-    OutSlideCount = 0;
-    UWorld* World = IsValid(Actor) ? Actor->GetWorld() : nullptr;
+    static const TArray<float> Angles = []() { TArray<float> Out; for (const float Angle : MarchSteerAngleTable) { Out.Add(Angle); } return Out; }();
+    return Angles;
+}
+
+bool ARuinsSquadDirector::PickMarchSteerAngle(float PreferredAngleDeg, const bool* bClearFlags, int32 FlagCount,
+    float& OutAngleDeg)
+{
+    OutAngleDeg = 0.f;
+    if (!bClearFlags || FlagCount <= 0)
+    {
+        return false;
+    }
+    const int32 Count = FMath::Min(FlagCount, MarchSteerAngleCount);
+    // 正对目标（0°）可走时永远走直线，不沿用旧偏角，避免绕完墙后一直偏离路径
+    if (bClearFlags[0]) { OutAngleDeg = MarchSteerAngleTable[0]; return true; }
+    // 防抖：上一次成功的偏角仍然可走就优先继续，避免左右摇摆/原地打转
+    if (!FMath::IsNearlyZero(PreferredAngleDeg, 0.01f))
+    {
+        for (int32 i = 0; i < Count; ++i)
+        {
+            if (FMath::IsNearlyEqual(MarchSteerAngleTable[i], PreferredAngleDeg, 0.01f))
+            {
+                if (bClearFlags[i]) { OutAngleDeg = MarchSteerAngleTable[i]; return true; }
+                break;
+            }
+        }
+    }
+    for (int32 i = 0; i < Count; ++i)
+    {
+        if (bClearFlags[i]) { OutAngleDeg = MarchSteerAngleTable[i]; return true; }
+    }
+    return false;
+}
+
+float ARuinsSquadDirector::CommitMarchAdvance(const FVector& ActualDelta, const FVector& PathDirection,
+    float ProposedAdvanceCm)
+{
+    // 2026-12-24：弧长按实际位移沿路径方向的投影提交（0° 被挡、靠绕行斜着前进也算进度；
+    if (ProposedAdvanceCm <= 0.f)
+    {
+        return 0.f;
+    }
+    const FVector FlatDir = PathDirection.GetSafeNormal2D();
+    if (FlatDir.IsNearlyZero())
+    {
+        return 0.f;
+    }
+    const FVector FlatDelta(ActualDelta.X, ActualDelta.Y, 0.f);
+    const float Forward = FVector::DotProduct(FlatDelta, FlatDir);
+    return FMath::Clamp(Forward, 0.f, ProposedAdvanceCm);
+}
+
+FVector ARuinsSquadDirector::ComputeMarchEscapeLocation(const FVector& Current, const FVector& Normal,
+    float PenetrationDepth)
+{
+    const FVector SafeNormal = Normal.GetSafeNormal();
+    if (SafeNormal.IsNearlyZero())
+    {
+        return Current;
+    }
+    return Current + SafeNormal * (FMath::Max(0.f, PenetrationDepth) + MarchEscapeMarginCm);
+}
+
+bool ARuinsSquadDirector::IsMarchCapsuleFree(UWorld* World, const FVector& CapsuleCenter, const AActor* IgnoreActor,
+    const TArray<AActor*>* IgnoredActors)
+{
     if (!World)
     {
         return false;
     }
-
-    FCollisionShape Shape;
-    float HalfHeight = 90.f;
-    MarchCapsuleFor(Actor, Shape, HalfHeight);
-    FCollisionQueryParams Params(SCENE_QUERY_STAT(RuinsSquadMarchSweep), false);
-    Params.AddIgnoredActor(Actor);
-    const FCollisionObjectQueryParams Objects = MarchBlockingObjects();
-    const FQuat Rotation = TargetRotation.Quaternion();
-
-    FVector Desired = TargetLocation;
-    bool bBlocked = false;
-    for (int32 Attempt = 0; Attempt <= MarchMaxSlides; ++Attempt)
+    const FCollisionShape Shape = FCollisionShape::MakeCapsule(MarchCapsuleRadiusCm, MarchCapsuleHalfHeightCm);
+    FCollisionQueryParams Params(SCENE_QUERY_STAT(RuinsSquadMarchFree), false);
+    if (IgnoreActor)
     {
-        const FVector Current = Actor->GetActorLocation();
-        FHitResult Hit;
-        const bool bHit = World->SweepSingleByObjectType(Hit, Current, Desired, Rotation, Objects, Shape, Params);
-        if (!bHit)
-        {
-            Actor->SetActorLocationAndRotation(Desired, TargetRotation, false, nullptr, ETeleportType::None);
-            break;
-        }
-        if (!bBlocked)
-        {
-            OutFirstHit = Hit;
-            bBlocked = true;
-        }
-        if (Hit.bStartPenetrating)
-        {
-            // 起点已经在几何里（出生点/上一帧残留）：直接摆到目标，由后续帧的滑动慢慢脱出，
-            // 否则扫掠会原地返回"命中"而永远不动。
-            Actor->SetActorLocationAndRotation(TargetLocation, TargetRotation, false, nullptr, ETeleportType::None);
-            break;
-        }
-
-        // 贴到命中点（略微退让），再把剩余位移投影到命中法线的切平面继续滑
-        const FVector Normal = Hit.ImpactNormal.GetSafeNormal();
-        FVector Stop = Hit.Location;
-        if (!Normal.IsNearlyZero())
-        {
-            Stop -= Normal * MarchSweepBackoffCm;
-        }
-        Actor->SetActorLocationAndRotation(Stop, TargetRotation, false, nullptr, ETeleportType::None);
-
-        FVector Remaining = TargetLocation - Stop;
-        Remaining.Z = 0.f;
-        const FVector FlatNormal(Normal.X, Normal.Y, 0.f);
-        const FVector Slide = FlatNormal.IsNearlyZero() ? Remaining : SlideAlongNormal(Remaining, FlatNormal.GetSafeNormal());
-        if (Slide.SizeSquared() < 1.f)
-        {
-            break;
-        }
-        // Z 仍回到目标高度：只做水平滑动，避免沿墙角法线把怪往上/往下推
-        Desired = FVector(Stop.X + Slide.X, Stop.Y + Slide.Y, TargetLocation.Z);
-        ++OutSlideCount;
+        Params.AddIgnoredActor(IgnoreActor);
     }
-    return bBlocked;
+    if (IgnoredActors)
+    {
+        Params.AddIgnoredActors(*IgnoredActors);
+    }
+    return InFreeSpace(World, CapsuleCenter, MarchBlockingObjects(), Shape, Params);
 }
 
-FVector ARuinsSquadDirector::FindMarchDetour(const AActor* Head, const FVector& DesiredDirection, float ProbeCm) const
+ARuinsSquadDirector::FMarchSteerResult ARuinsSquadDirector::SteerMarchActor(AActor* Actor,
+    const FVector& TargetLocation, float MaxStepCm, const FRotator& TargetRotation, float PreferredAngleDeg,
+    const TArray<AActor*>* IgnoredActors) const
 {
-    UWorld* World = Head ? Head->GetWorld() : nullptr;
-    const FVector Flat = DesiredDirection.GetSafeNormal2D();
-    if (!World || Flat.IsNearlyZero() || ProbeCm <= 1.f)
+    FMarchSteerResult Result;
+    UWorld* World = IsValid(Actor) ? Actor->GetWorld() : nullptr;
+    if (!World)
     {
-        return FVector::ZeroVector;
-    }
-
-    FCollisionShape Shape;
-    float HalfHeight = 90.f;
-    MarchCapsuleFor(Head, Shape, HalfHeight);
-    FCollisionQueryParams Params(SCENE_QUERY_STAT(RuinsSquadDetourProbe), false);
-    Params.AddIgnoredActor(Head);
-    const FCollisionObjectQueryParams Objects = MarchBlockingObjects();
-    const FVector Origin = Head->GetActorLocation();
-    const FQuat Rotation = FQuat::Identity;
-    const float Angles[] = { 45.f, -45.f, 90.f, -90.f };
-
-    float BestTravel = 0.f;
-    FVector BestDirection = FVector::ZeroVector;
-    for (const float Angle : Angles)
-    {
-        const FVector Direction = Flat.RotateAngleAxis(Angle, FVector::UpVector);
-        FHitResult Hit;
-        const bool bHit = World->SweepSingleByObjectType(Hit, Origin, Origin + Direction * ProbeCm,
-            Rotation, Objects, Shape, Params);
-        if (!bHit)
-        {
-            // 完全通畅：优先选偏角最小的方向（45° 先于 90°）
-            return Direction;
-        }
-        const float Travel = FVector::Dist2D(Origin, Hit.Location);
-        if (Travel > BestTravel + 1.f)
-        {
-            BestTravel = Travel;
-            BestDirection = Direction;
-        }
-    }
-    return BestTravel >= MarchDetourMinTravelCm ? BestDirection : FVector::ZeroVector;
-}
-
-FVector2D ARuinsSquadDirector::RepairMarchPath(UWorld* World, TArray<FVector>& Path, float Radius, float HalfHeight) const
-{
-    FVector2D Result(0.f, 0.f);
-    if (!World || Path.Num() < 2)
-    {
+        Result.bBlocked = true;
         return Result;
     }
-
-    const FCollisionShape Shape = FCollisionShape::MakeCapsule(FMath::Max(1.f, Radius), FMath::Max(1.f, HalfHeight));
+    FCollisionShape Shape;
+    float HalfHeight = MarchCapsuleHalfHeightCm;
+    MarchCapsuleFor(Actor, Shape, HalfHeight);
+    FCollisionQueryParams Params(SCENE_QUERY_STAT(RuinsSquadMarchSteer), false);
+    Params.AddIgnoredActor(Actor);
+    if (IgnoredActors)
+    {
+        // 2026-12-24：同类怪物的部位碰撞体（WorldDynamic）会造成大量"自己被同伴挡"的假被挡，整类忽略
+        Params.AddIgnoredActors(*IgnoredActors);
+    }
     const FCollisionObjectQueryParams Objects = MarchBlockingObjects();
-    FCollisionQueryParams Params(SCENE_QUERY_STAT(RuinsSquadPathRepair), false);
-    const float Lift = HalfHeight + MarchSweepGroundClearanceCm;
-
-    // A→B 直线段是否整段都扫得过去（胶囊中心沿段移动，形状与怪物一致）
-    auto IsClear = [&](const FVector& A, const FVector& B) -> bool
+    const FQuat Rotation = TargetRotation.Quaternion();
+    const FVector Current = Actor->GetActorLocation();
+    const bool bDiag = CVarRuinsSquadMarchCollisionDiag.GetValueOnGameThread() != 0;
+    // 唯一写入口：写前用同形状做一次 overlap 复核；复核不过绝不写，记一次"拒绝写入"（安全拦截，默认应尽量为 0）
+    auto WriteVerified = [&](const FVector& Location) -> bool
     {
-        FHitResult Hit;
-        return !World->SweepSingleByObjectType(Hit, A + FVector(0.f, 0.f, Lift), B + FVector(0.f, 0.f, Lift),
-            FQuat::Identity, Objects, Shape, Params);
-    };
-    // 横向偏移点先贴地：落在空中/别的楼层就放弃这个偏移，避免把队伍引到屋顶
-    auto SnapToGround = [&](const FVector& In, float RefZ, FVector& Out) -> bool
-    {
-        FHitResult Hit;
-        const FVector Start(In.X, In.Y, RefZ + 120.f);
-        const FVector End(In.X, In.Y, RefZ - 500.f);
-        if (!World->LineTraceSingleByObjectType(Hit, Start, End, Objects, Params))
+        if (!InFreeSpace(World, Location, Objects, Shape, Params))
         {
+            ++Result.RejectedWrites;
+            if (bDiag)
+            {
+                TArray<FOverlapResult> Overlaps;
+                World->OverlapMultiByObjectType(Overlaps, Location, FQuat::Identity, Objects, Shape, Params);
+                FString Names;
+                for (int32 i = 0; i < Overlaps.Num() && i < 4; ++i)
+                {
+                    const AActor* Other = Overlaps[i].GetActor();
+                    const UPrimitiveComponent* OtherComp = Overlaps[i].GetComponent();
+                    Names += FString::Printf(TEXT("%s/%s "), Other ? *Other->GetName() : TEXT("?"),
+                        OtherComp ? *OtherComp->GetClass()->GetName() : TEXT("?"));
+                }
+                UE_LOG(LogTemp, Display, TEXT("[MarchDiag] 写前复核失败 actor=%s loc=(%.0f,%.0f,%.0f) 重叠[%d]=%s"),
+                    *Actor->GetName(), Location.X, Location.Y, Location.Z, Overlaps.Num(), *Names);
+            }
             return false;
         }
-        Out = FVector(In.X, In.Y, Hit.Location.Z);
+        Actor->SetActorLocationAndRotation(Location, TargetRotation, false, nullptr, ETeleportType::None);
         return true;
     };
-
-    TArray<FVector> Out;
-    Out.Reserve(Path.Num() * 2);
-    Out.Add(Path[0]);
-    int32 Index = 0;
-    while (Index + 1 < Path.Num())
+    // ① 起点已嵌在几何里（出生点/上一帧残留）：只沿脱出法线挪 PenetrationDepth+2cm（限 1 次/拍），
     {
-        const FVector A = Out.Last();
-        const FVector B = Path[Index + 1];
-        if (IsClear(A, B))
+        FHitResult StartHit;
+        const FVector ProbeEnd = Current + FVector(0.f, 0.f, 1.f);
+        if (World->SweepSingleByObjectType(StartHit, Current, ProbeEnd, Rotation, Objects, Shape, Params)
+            && StartHit.bStartPenetrating)
         {
-            Out.Add(B);
-            ++Index;
-            continue;
-        }
-
-        const FVector Dir = (B - A).GetSafeNormal2D();
-        const FVector Side(-Dir.Y, Dir.X, 0.f);
-        bool bRepaired = false;
-        if (!Dir.IsNearlyZero())
-        {
-            for (const float Offset : MarchRepairOffsets)
+            if (bDiag)
             {
-                FVector A2 = A + Side * Offset;
-                FVector B2 = B + Side * Offset;
-                FVector GroundedA;
-                FVector GroundedB;
-                if (!SnapToGround(A2, A.Z, GroundedA) || !SnapToGround(B2, B.Z, GroundedB))
+                UE_LOG(LogTemp, Display, TEXT("[MarchDiag] 起点穿透 actor=%s hit=%s comp=%s n=(%.2f,%.2f,%.2f) depth=%.1f"),
+                    *Actor->GetName(), StartHit.GetActor() ? *StartHit.GetActor()->GetName() : TEXT("?"),
+                    StartHit.GetComponent() ? *StartHit.GetComponent()->GetClass()->GetName() : TEXT("?"),
+                    StartHit.Normal.X, StartHit.Normal.Y, StartHit.Normal.Z, StartHit.PenetrationDepth);
+            }
+            const FVector Normal = StartHit.Normal.GetSafeNormal();
+            const FVector EscapeLocation = ComputeMarchEscapeLocation(Current, Normal, StartHit.PenetrationDepth);
+            if (!Normal.IsNearlyZero() && WriteVerified(EscapeLocation))
+            {
+                Result.bMoved = true;
+                Result.bEscaped = true;
+                return Result;
+            }
+            Result.bBlocked = true;
+            return Result;
+        }
+    }
+    // ② 候选方向试探：每个候选都做胶囊扫掠，只接受无命中的方向
+    const FVector Delta = TargetLocation - Current;
+    const FVector FlatDelta(Delta.X, Delta.Y, 0.f);
+    const float DesiredDist = FlatDelta.Size();
+    if (DesiredDist <= 0.05f)
+    {
+        // 已经到位：只写朝向（位置不变），不算被挡也不写未验证位置
+        Actor->SetActorLocationAndRotation(Current, TargetRotation, false, nullptr, ETeleportType::None);
+        return Result;
+    }
+    const FVector DesiredDir = FlatDelta / DesiredDist;
+    const float StepLen = (MaxStepCm > 0.f) ? FMath::Min(DesiredDist, MaxStepCm) : DesiredDist;
+    // 早停（2026-12-24）：按偏好顺序逐一扫掠，找到第一个无命中的方向就停——
+    float ChosenAngle = 0.f;
+    FVector ChosenLocation = FVector::ZeroVector;
+    auto SweepAngle = [&](int32 AngleIndex) -> bool
+    {
+        const FVector Dir = DesiredDir.RotateAngleAxis(MarchSteerAngleTable[AngleIndex], FVector::UpVector);
+        FVector Candidate(Current.X + Dir.X * StepLen, Current.Y + Dir.Y * StepLen, TargetLocation.Z);
+        // 2026-12-24：候选点 Z 不再用路径折线线性插值，而是贴当地地面（坡度补偿 + 单步限幅），
+        // 否则一偏出路径就落在坡面/台阶里：胶囊与地面 overlap（写前复核失败）或被地面扫掠挡住
+        if (!SnapMarchCandidateToGround(World, Candidate, Current.Z, HalfHeight, Objects, Shape, Params, Candidate))
+        {
+            if (AngleIndex == 0)
+            {
+                Result.bDirectBlocked = true;
+            }
+            return false;
+        }
+        FHitResult Hit;
+        const bool bHit = World->SweepSingleByObjectType(Hit, Current, Candidate, Rotation, Objects, Shape, Params);
+        if (bHit)
+        {
+            ++Result.Hits;
+            if (AngleIndex == 0)
+            {
+                Result.bDirectBlocked = true;
+            }
+            if (bDiag)
+            {
+                float GroundDelta = 0.f;
+                FHitResult GroundHit;
+                const FVector GroundStart(Candidate.X, Candidate.Y, Candidate.Z + 150.f);
+                const FVector GroundEnd(Candidate.X, Candidate.Y, Candidate.Z - 500.f);
+                const bool bGround = World->LineTraceSingleByObjectType(GroundHit, GroundStart, GroundEnd, Objects, Params);
+                if (bGround)
                 {
-                    continue;
+                    GroundDelta = Candidate.Z - (GroundHit.Location.Z + HalfHeight + MarchSweepGroundClearanceCm);
                 }
-                A2 = GroundedA;
-                B2 = GroundedB;
-                if (FMath::Abs(A2.Z - A.Z) > 200.f || FMath::Abs(B2.Z - B.Z) > 200.f)
+                UE_LOG(LogTemp, Display, TEXT("[MarchDiag] 被挡 actor=%s angle=%.0f hit=%s comp=%s n=(%.2f,%.2f,%.2f) startPen=%d depth=%.1f groundHit=%d dz=%.1f candZ=%.0f groundZ=%.0f"),
+                    *Actor->GetName(), MarchSteerAngleTable[AngleIndex],
+                    Hit.GetActor() ? *Hit.GetActor()->GetName() : TEXT("?"),
+                    Hit.GetComponent() ? *Hit.GetComponent()->GetClass()->GetName() : TEXT("?"),
+                    Hit.Normal.X, Hit.Normal.Y, Hit.Normal.Z, Hit.bStartPenetrating ? 1 : 0, Hit.PenetrationDepth,
+                    bGround ? 1 : 0, GroundDelta, Candidate.Z, bGround ? GroundHit.Location.Z : 0.f);
+            }
+            return false;
+        }
+        ChosenAngle = MarchSteerAngleTable[AngleIndex];
+        ChosenLocation = Candidate;
+        return true;
+    };
+    bool bFound = SweepAngle(0);   // 正对目标可走 → 永远走直线
+    if (!bFound)
+    {
+        // 防抖：上次成功的偏角仍可走就优先沿用；否则按偏角从小到大找第一个通畅方向
+        if (!FMath::IsNearlyZero(PreferredAngleDeg, 0.01f))
+        {
+            for (int32 i = 1; i < MarchSteerAngleCount && !bFound; ++i)
+            {
+                if (FMath::IsNearlyEqual(MarchSteerAngleTable[i], PreferredAngleDeg, 0.01f))
                 {
-                    continue;
+                    bFound = SweepAngle(i);
                 }
-                if (!IsClear(A, A2) || !IsClear(A2, B2) || !IsClear(B2, B))
-                {
-                    continue;
-                }
-                Out.Add(A2);
-                Out.Add(B2);
-                Out.Add(B);
-                ++Result.X;
-                bRepaired = true;
-                break;
             }
         }
-        if (bRepaired)
+        for (int32 i = 1; i < MarchSteerAngleCount && !bFound; ++i)
         {
-            ++Index;
-            continue;
+            if (FMath::IsNearlyEqual(MarchSteerAngleTable[i], PreferredAngleDeg, 0.01f))
+            {
+                continue;   // 偏好方向上面已经试过
+            }
+            bFound = SweepAngle(i);
         }
-
-        // 绕不开：保留该段（不丢中间点——丢点会把两段并成更长的直线，反而更容易穿墙），
-        // 记一次"未修正"，运行时扫掠 + 滑动/绕行兜底。
-        ++Result.Y;
-        Out.Add(B);
-        ++Index;
     }
-
-    Path = MoveTemp(Out);
+    if (!bFound)
+    {
+        // 所有候选方向都有命中（被围死）：原地不动，绝不写未验证位置
+        Result.bBlocked = true;
+        if (bDiag)
+        {
+            UE_LOG(LogTemp, Display, TEXT("[MarchDiag] 全方向被挡 actor=%s hits=%d"), *Actor->GetName(), Result.Hits);
+        }
+        return Result;
+    }
+    if (!WriteVerified(ChosenLocation))
+    {
+        Result.bBlocked = true;
+        return Result;
+    }
+    Result.bMoved = true;
+    Result.AngleDeg = ChosenAngle;
+    if (bDiag && Result.Hits > 0)
+    {
+        UE_LOG(LogTemp, Display, TEXT("[MarchDiag] 选角 actor=%s angle=%.0f hits=%d"), *Actor->GetName(), ChosenAngle, Result.Hits);
+    }
     return Result;
 }
