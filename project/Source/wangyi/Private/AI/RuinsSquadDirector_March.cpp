@@ -130,36 +130,40 @@ void ARuinsSquadDirector::TickMarchEdgeSquads(float DeltaSeconds)
             continue;
         }
 
-        // ---- 战斗：交回真实移动（CharacterMovement + 行为树追击/近战/开火）----
-        if (Squad.bInCombat)
+        // ---- 逐成员独立（2026-12-24 需求）：谁自己感知到玩家（CurrentEnemy 有效）谁交回真实移动去战斗，
+        //      没发现的成员继续由调度器沿编队行进；不再"一怪发现 → 全队解除直驱按跟随领队走过来"。----
+        bool bAnyToggle = false;
+        for (const TWeakObjectPtr<AEnemyCharacter>& Member : Squad.Members)
         {
-            if (Squad.bMarchDriving)
+            AEnemyCharacter* Enemy = Member.Get();
+            if (!IsValid(Enemy) || Enemy->Health <= 0.f || Enemy->IsDying())
             {
-                for (const TWeakObjectPtr<AEnemyCharacter>& Member : Squad.Members)
-                {
-                    AEnemyCharacter* Enemy = Member.Get();
-                    if (IsValid(Enemy) && Enemy->Health > 0.f && !Enemy->IsDying())
-                    {
-                        Enemy->SetSchedulerDriven(false);
-                    }
-                }
-                Squad.bMarchDriving = false;
-                Squad.bMarchReanchor = true;   // 脱战后按当前位置重新锚定，不弹回开战前弧长
-                Squad.MarchAccum = 0.f;
-                Squad.bHeadAnchorValid = false;
-                Squad.HeadNoProgressSeconds = 0.f;
-                Squad.StallWhileMovingSeconds = 0.f;
-                ResetMarchCollision(Squad);
+                continue;
             }
-            continue;
+            const bool bMemberCombat = Enemy->CurrentEnemy.IsValid();
+            if (bMemberCombat == Enemy->IsSchedulerDriven())
+            {
+                Enemy->SetSchedulerDriven(!bMemberCombat);   // 战斗→交给 BT；脱战→交回调度器行进
+                bAnyToggle = true;
+            }
+        }
+        if (bAnyToggle)
+        {
+            Squad.bMarchReanchor = true;   // 成员切换归属（尤其队头进/脱战）→ 按当前队头位置重锚弧长
+            Squad.MarchAccum = 0.f;
+            Squad.bHeadAnchorValid = false;
+            Squad.HeadNoProgressSeconds = 0.f;
+            Squad.StallWhileMovingSeconds = 0.f;
+            ResetMarchCollision(Squad);
         }
 
-        // ---- 挑队头：优先 Members[0]，若它已死/濒死则顺延到第一个存活成员 ----
+        // ---- 挑行军队头：Members[0] 优先；若已死/濒死/已发现目标（在打）则顺延到第一个存活且未交战的成员 ----
         int32 HeadIndex = INDEX_NONE;
         for (int32 i = 0; i < Squad.Members.Num(); ++i)
         {
             const AEnemyCharacter* Candidate = Squad.Members[i].Get();
-            if (IsValid(Candidate) && Candidate->Health > 0.f && !Candidate->IsDying())
+            if (IsValid(Candidate) && Candidate->Health > 0.f && !Candidate->IsDying()
+                && !Candidate->CurrentEnemy.IsValid())
             {
                 HeadIndex = i;
                 break;
@@ -167,6 +171,7 @@ void ARuinsSquadDirector::TickMarchEdgeSquads(float DeltaSeconds)
         }
         if (HeadIndex == INDEX_NONE)
         {
+            Squad.bMarchDriving = false;   // 全队都在各自交战：暂无编队行进（脱战者下一拍自会重新加入）
             continue;
         }
         AEnemyCharacter* Head = Squad.Members[HeadIndex].Get();
@@ -179,17 +184,9 @@ void ARuinsSquadDirector::TickMarchEdgeSquads(float DeltaSeconds)
             }
         }
 
-        // ---- 进入直驱：关 Movement、停寻路，并锚到最近路径段 ----
+        // ---- 进入直驱：成员驱动归属已在上面逐成员切换；这里只重置队头锚点/节流状态 ----
         if (!Squad.bMarchDriving)
         {
-            for (const TWeakObjectPtr<AEnemyCharacter>& Member : Squad.Members)
-            {
-                AEnemyCharacter* Enemy = Member.Get();
-                if (IsValid(Enemy) && Enemy->Health > 0.f && !Enemy->IsDying())
-                {
-                    Enemy->SetSchedulerDriven(true);
-                }
-            }
             Squad.bMarchDriving = true;
             Squad.bMarchReanchor = true;
             Squad.MarchAccum = 0.f;
@@ -332,6 +329,10 @@ void ARuinsSquadDirector::TickMarchEdgeSquads(float DeltaSeconds)
             {
                 continue;
             }
+            if (Follower->CurrentEnemy.IsValid())
+            {
+                continue;   // 已自己发现玩家 → 由 BT 作战，不参与编队摆位
+            }
             const int32 Slot = FMath::Max(1, Follower->SquadSlot);
             // 个体化：每只按自身唯一 ID 取稳定的纵距/横偏/摆动相位/转向速率
             const uint32 Seed = static_cast<uint32>(Follower->GetUniqueID());
@@ -383,7 +384,6 @@ void ARuinsSquadDirector::TickMarchEdgeSquads(float DeltaSeconds)
                 Follower->SetActorLocationAndRotation(FormationTarget, FollowerRotation, false, nullptr, ETeleportType::None);
             }
         }
-
         // ---- 限频日志（每队每 5 秒一条；到终点也补一条便于验收）----
         const bool bAtEnd = Squad.MarchDistanceCm >= Squad.MarchTotalLengthCm - 0.5f;
         if (bAtEnd || (Now - Squad.LastMarchLogTime) >= MarchLogIntervalSeconds)

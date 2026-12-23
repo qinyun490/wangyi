@@ -23,7 +23,7 @@ namespace
         return FVector::Dist2D(A, B);
     }
 
-    FCollisionObjectQueryParams MarchBlockingObjects()
+    FCollisionObjectQueryParams MarchPathBlockingObjects()
     {
         FCollisionObjectQueryParams Objects;
         Objects.AddObjectTypesToQuery(ECC_WorldStatic);
@@ -31,7 +31,7 @@ namespace
         return Objects;
     }
 
-    bool InFreeSpace(UWorld* World, const FVector& CapsuleCenter, const FCollisionObjectQueryParams& Objects,
+    bool MarchPathInFreeSpace(UWorld* World, const FVector& CapsuleCenter, const FCollisionObjectQueryParams& Objects,
         const FCollisionShape& Shape, const FCollisionQueryParams& Params)
     {
         return World && !World->OverlapAnyTestByObjectType(CapsuleCenter, FQuat::Identity, Objects, Shape, Params);
@@ -186,7 +186,7 @@ bool ARuinsSquadDirector::RepairMarchPath(UWorld* World, TArray<FVector>& Path, 
         return false;
     }
     const FCollisionShape Shape = FCollisionShape::MakeCapsule(FMath::Max(1.f, Radius), FMath::Max(1.f, HalfHeight));
-    const FCollisionObjectQueryParams Objects = MarchBlockingObjects();
+    const FCollisionObjectQueryParams Objects = MarchPathBlockingObjects();
     FCollisionQueryParams Params(SCENE_QUERY_STAT(RuinsSquadPathRepair), false);
     // 同类怪物不是墙：预检时忽略，否则已有队伍会把新路径"挡"成未修正段
     for (TActorIterator<AEnemyCharacter> It(World); It; ++It)
@@ -217,7 +217,7 @@ bool ARuinsSquadDirector::RepairMarchPath(UWorld* World, TArray<FVector>& Path, 
     // 贴地点也必须在自由空间（胶囊中心 = 地面点 + 半高 + 2）
     auto IsFree = [&](const FVector& GroundPoint) -> bool
     {
-        return InFreeSpace(World, GroundPoint + FVector(0.f, 0.f, Lift), Objects, Shape, Params);
+        return MarchPathInFreeSpace(World, GroundPoint + FVector(0.f, 0.f, Lift), Objects, Shape, Params);
     };
     TArray<FVector> Out;
     Out.Reserve(Path.Num() * 2);
