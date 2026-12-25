@@ -22,8 +22,8 @@ AMJEnemy_Basic::AMJEnemy_Basic()
 	SightRadius = 600.f;
 	HearingRadius = 1200.f;
 
-	// 近战：必须贴到剑够得着的距离
-	AttackRange = 150.f;
+	// 近战：必须贴到剑够得着的距离（守卫 Stone 档：MeleeRange 170 / 停步 170*0.85）
+	AttackRange = 145.f;
 
 	// 移速走统一入口（内含上限夹紧）
 	ApplyWalkSpeed(420.f);

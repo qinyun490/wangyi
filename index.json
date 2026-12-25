@@ -765,10 +765,10 @@
                            {
                                "id":  "MELEE-02",
                                "doc":  "docs/Agent/03_文件框架设计.md §3.14",
-                               "designPoint":  "攻击节点先判近战再开火（二进制行为树改不了，所以在已有节点里做远近分支）",
+                               "designPoint":  "攻击节点驱动巡逻队五型怪的守卫同款攻击（DriveStrikeCombat：TryBeginStrike/TickStrike/EndStrike），不再一次性 PerformMelee 或弩开火",
                                "checkType":  "symbol",
                                "checkTarget":  "project/Source/wangyi/Private/AI/BTTaskNode_Fire.cpp",
-                               "symbol":  "CanMelee",
+                               "symbol":  "TryBeginStrike/DriveStrikeCombat",
                                "status":  "ok"
                            },
                            {
@@ -778,6 +778,33 @@
                                "checkType":  "symbol",
                                "checkTarget":  "project/Source/wangyi/Private/Tests/MeleeAttackTests.cpp",
                                "symbol":  "Wangyi.AI.MeleeAttack",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "GUARD-01",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.14",
+                               "designPoint":  "巡逻队五型怪攻击方式与关卡守卫一致（L0 2026-12-26 方案 B）：风格映射、守卫数值/动画、ImpactTimes/特殊技/施法规则与 TryBeginStrike/TickStrike 流程",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/Characters/MJEnemyBase_Strike.cpp",
+                               "symbol":  "TryBeginStrike/TickStrike/EndStrike",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "GUARD-02",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.14",
+                               "designPoint":  "守卫同款战斗规则纯函数（Type→CombatStyle、守卫 BP 默认值、ImpactTimes 公式、蓄力灯颜色）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/Characters/MJEnemyBase_StrikeRules.cpp",
+                               "symbol":  "CombatStyleForRole/BuildStrikeImpactTimes/GetCastLightColor",
+                               "status":  "ok"
+                           },
+                           {
+                               "id":  "GUARD-03",
+                               "doc":  "docs/Agent/03_文件框架设计.md §3.14",
+                               "designPoint":  "守卫同款攻击回归测试（风格映射/数值/公式/真实命中与法术弹/激光流程）",
+                               "checkType":  "symbol",
+                               "checkTarget":  "project/Source/wangyi/Private/Tests/EnemyGuardStyleTests.cpp",
+                               "symbol":  "Wangyi.AI.GuardStyleMapping/Wangyi.AI.GuardStrikeFormulas/Wangyi.AI.GuardStrikeFlow",
                                "status":  "ok"
                            },
                            {

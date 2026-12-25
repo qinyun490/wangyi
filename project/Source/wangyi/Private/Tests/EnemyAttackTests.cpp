@@ -132,13 +132,13 @@ bool FMJMeleeOnlyTypesTest::RunTest(const FString& Parameters)
 	UWorld* World = MakeAttackTestWorld(false);
 	if (!TestNotNull(TEXT("World"), World)) return false;
 
-	struct FTypeCase { UClass* Class; const TCHAR* Label; };
+	struct FTypeCase { UClass* Class; const TCHAR* Label; ERuinsCombatStyle Style; bool bMeleeClose; };
 	const FTypeCase Cases[] =
 	{
-		{ AMJEnemy_Basic::StaticClass(), TEXT("基础型") },
-		{ AMJEnemy_Scout::StaticClass(), TEXT("侦察型") },
-		{ AMJEnemy_Support::StaticClass(), TEXT("支援型") },
-		{ AMJEnemy_Heavy::StaticClass(), TEXT("强力型") },
+		{ AMJEnemy_Basic::StaticClass(), TEXT("基础型"), ERuinsCombatStyle::Stone, true },
+		{ AMJEnemy_Scout::StaticClass(), TEXT("侦察型"), ERuinsCombatStyle::Caster, false },
+		{ AMJEnemy_Support::StaticClass(), TEXT("支援型"), ERuinsCombatStyle::King, false },
+		{ AMJEnemy_Heavy::StaticClass(), TEXT("强力型"), ERuinsCombatStyle::Warden, true },
 	};
 
 	FActorSpawnParameters Params;
@@ -154,12 +154,23 @@ bool FMJMeleeOnlyTypesTest::RunTest(const FString& Parameters)
 		Enemy->ApplyEnemyData();
 		Enemy->ApplyTypeLoadout();
 
-		TestTrue(*FString::Printf(TEXT("%s 是纯近战型"), Case.Label), Enemy->IsMeleeOnly());
+		TestTrue(*FString::Printf(TEXT("%s 是纯近战型（非弩开火）"), Case.Label), Enemy->IsMeleeOnly());
 		TestTrue(*FString::Printf(TEXT("%s WeaponClass 是近战武器"), Case.Label), Enemy->WeaponClass.Get() == AWeapon_Melee::StaticClass());
 		TestTrue(*FString::Printf(TEXT("%s 近战范围 > 0"), Case.Label), Enemy->MeleeRange > 0.f);
 		TestTrue(*FString::Printf(TEXT("%s 近战伤害 > 0"), Case.Label), Enemy->MeleeDamage > 0.f);
 		TestTrue(*FString::Printf(TEXT("%s 近战冷却 > 0"), Case.Label), Enemy->MeleeInterval > 0.f);
-		TestTrue(*FString::Printf(TEXT("%s 交战距离不超过近战范围（会贴上来）"), Case.Label), Enemy->AttackRange <= Enemy->MeleeRange);
+		TestTrue(*FString::Printf(TEXT("%s 战斗风格对齐守卫"), Case.Label), Enemy->CombatStyle == Case.Style);
+		// 2026-12-26 守卫同款风格：交战停步距离 = 守卫行为树 ApproachRadius（StrikeRange * 0.85）。
+		// Stone/Warden 是近战档（停步 <= 近战范围）；Caster/King 以施法为主（停步拉远到施法距离内）。
+		if (Case.bMeleeClose)
+		{
+			TestTrue(*FString::Printf(TEXT("%s 交战距离不超过近战范围（会贴上来）"), Case.Label), Enemy->AttackRange <= Enemy->MeleeRange);
+		}
+		else
+		{
+			TestTrue(*FString::Printf(TEXT("%s 交战距离贴近施法档（StrikeRange*0.85）"), Case.Label),
+				FMath::IsNearlyEqual(Enemy->AttackRange, Enemy->GetStrikeRange() * .85f, 1.f) && Enemy->AttackRange > Enemy->MeleeRange);
+		}
 		TestTrue(*FString::Printf(TEXT("%s 伤害倍率 > 0（支援型以前是 0 会打不动）"), Case.Label), Enemy->GetVariantDamageMultiplier() > 0.f);
 	}
 

@@ -1,5 +1,5 @@
-// Fill out your copyright notice in the Description page of Project Settings.
-
+// 系统：AI / 职责：行为树攻击任务——巡逻队五型怪走守卫同款连段/施法（DriveStrikeCombat），其余敌人保留原武器开火 / 信号：无 / 方法：ExecuteTask, TickTask, AbortTask / 依赖：UBTTaskNode, AMJEnemyBase, AEnemyCharacter, AWeapon_Base
+// 挂载场景：BT_MJEnemy 的攻击节点；L0 2026-12-26「巡逻队怪物攻击方式与已有的怪物一致」方案 B
 
 #include "AI/BTTaskNode_Fire.h"
 #include "AIController.h"
@@ -51,9 +51,9 @@ namespace
 
 	/**
 	 * 进入战斗但没出手的自证（L0 2026-12-16）：每只怪 10 秒最多一条，一条看清
-	 * 目标 / 距离 / 近战是否就绪（含冷却）/ 当前武器 / 弹药 —— 有它就不必再猜断在哪一环。
+	 * 目标 / 距离 / 是否在守卫风格攻击中 / 当前武器 / 弹药 —— 有它就不必再猜断在哪一环。
 	 */
-	void LogAtkState(AMJEnemyBase* Enemy, AActor* Target, bool bMeleeReady)
+	void LogAtkState(AMJEnemyBase* Enemy, AActor* Target, bool bStrikeActive)
 	{
 		if (!Enemy || !Target || !Enemy->GetWorld())
 		{
@@ -82,8 +82,8 @@ namespace
 		}
 		const AWeapon_Base* Weapon = Enemy->GetCurrentWeapon();
 		const float Distance = FVector::Dist2D(Enemy->GetActorLocation(), Target->GetActorLocation());
-		UE_LOG(LogTemp, Display, TEXT("[Atk] %s 状态：目标=%s 距离=%.0f 近战就绪=%d 武器=%s 弹药=%d"),
-			*Enemy->GetName(), *Target->GetName(), Distance, bMeleeReady ? 1 : 0,
+		UE_LOG(LogTemp, Display, TEXT("[Atk] %s 状态：目标=%s 距离=%.0f 风格=%d 攻击中=%d 武器=%s 弹药=%d"),
+			*Enemy->GetName(), *Target->GetName(), Distance, int32(Enemy->CombatStyle), bStrikeActive ? 1 : 0,
 			Weapon ? *Weapon->GetName() : TEXT("<无>"), Weapon ? Weapon->GetCurrentAmmo() : 0);
 	}
 }
@@ -97,17 +97,33 @@ EBTNodeResult::Type UBTTaskNode_Fire::ExecuteTask(UBehaviorTreeComponent& OwnerC
 {
 	AAIController* AIController = OwnerComp.GetAIOwner();
 	if (!AIController) return EBTNodeResult::Failed;
-	
+
 	APawn* AIPawn = AIController->GetPawn();
 	if (!AIPawn) return EBTNodeResult::Failed;
-	
+
 	AEnemyCharacter* Character = Cast<AEnemyCharacter>(AIPawn);
 	if (!Character) return EBTNodeResult::Failed;
-	
+
 	Character->BurstShotsFired = 0;
 	Character->BurstCooldownTimer = 0.0f;
 
 	return EBTNodeResult::InProgress;
+}
+
+EBTNodeResult::Type UBTTaskNode_Fire::AbortTask(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory)
+{
+	// 任务被行为树打断时：正在挥/施法的巡逻怪要收招并把冷却算上，别把攻击态留在身上
+	if (AAIController* AIController = OwnerComp.GetAIOwner())
+	{
+		if (AMJEnemyBase* MJEnemy = Cast<AMJEnemyBase>(AIController->GetPawn()))
+		{
+			if (MJEnemy->IsStrikeActive())
+			{
+				MJEnemy->EndStrike();
+			}
+		}
+	}
+	return Super::AbortTask(OwnerComp, NodeMemory);
 }
 
 void UBTTaskNode_Fire::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory, float DeltaSeconds)
@@ -124,79 +140,35 @@ void UBTTaskNode_Fire::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* NodeMe
 	if (!Character) return;
 
 	AActor* Enemy = Character->CurrentEnemy.Get();
+
+	// ===== 巡逻队五型怪：与关卡守卫 ARuinsPatrolGuard 同一套攻击流程（L0 2026-12-26）=====
+	// 目标选择/感知/编队直驱不动：只有 CurrentEnemy 有效的成员才进到这里；由 DriveStrikeCombat 驱动
+	// TryBeginStrike / TickStrike / EndStrike（含前摇、多段命中、特殊技、法术弹/激光），不再走一次性 PerformMelee 或弩射击。
+	if (AMJEnemyBase* MJEnemy = Cast<AMJEnemyBase>(Character))
+	{
+		if (!Enemy)
+		{
+			if (MJEnemy->IsStrikeActive())
+			{
+				MJEnemy->EndStrike();
+			}
+			FinishLatentTask(OwnerComp, EBTNodeResult::Succeeded);
+			return;
+		}
+		LogAtkState(MJEnemy, Enemy, MJEnemy->IsStrikeActive());
+		if (MJEnemy->DriveStrikeCombat(AIController, Enemy, DeltaSeconds))
+		{
+			FinishLatentTask(OwnerComp, EBTNodeResult::Succeeded);
+		}
+		return;
+	}
+
+	// ===== 以下为守卫（ARuinsPatrolGuard）等非 AMJEnemyBase 敌人的原有武器开火链路，保持原样 =====
 	if (!Enemy)
 	{
 		LogFireBail(Character, TEXT("没有目标（CurrentEnemy 为空）"));
 		FinishLatentTask(OwnerComp, EBTNodeResult::Succeeded);
 		return;
-	}
-
-	// ==== 近战优先（2026-12-02）====
-	// 就近有目标就先砍一刀，再考虑开火。放在弹药/换弹判定之前是有意的：
-	// 远程型"没子弹 → 换弹 → return"那条路会一直卡住，贴脸时连还手都没有；
-	// 近战走的是 AMJEnemyBase 的独立实现，不吃武器状态。
-	// 五种怪共用这一处，所以不用改二进制行为树 BT_MJEnemy。
-	// 注意这里是 TickTask（返回 void）：用 FinishLatentTask(Succeeded) 结束本节点，
-	// 让行为树下一帧重新进节点——冷却没好的话 CanMelee 为 false，自然落到下面的开火逻辑。
-	AMJEnemyBase* MJEnemy = Cast<AMJEnemyBase>(Character);
-	if (MJEnemy)
-	{
-		const bool bMeleeReady = MJEnemy->CanMelee(Enemy);
-		LogAtkState(MJEnemy, Enemy, bMeleeReady);
-		if (bMeleeReady)
-		{
-			MJEnemy->PerformMelee(Enemy);
-			FinishLatentTask(OwnerComp, EBTNodeResult::Succeeded);
-			return;
-		}
-		// 近战型（L0 2026-12-16：除远程型外的四型）：只走 PerformMelee，
-		// 冷却/距离未满足时留在本节点等待目标进入范围，绝不落到下面的武器开火分支。
-		if (MJEnemy->IsMeleeOnly())
-		{
-			// 追不上兜底（这张图导航常不连通 / 只能算出部分路径，MoveToActor 会停在半路）：
-			// 目标在近战范围外、且 0.75 秒内距离没有缩短，就用直线 MoveToActor 重新追，直到够得着。
-			const float Distance = FVector::Dist2D(Character->GetActorLocation(), Enemy->GetActorLocation());
-			if (Distance > MJEnemy->MeleeRange && Character->GetWorld())
-			{
-				struct FMeleeChaseState
-				{
-					float LastDistance = 0.f;
-					double LastProgressTime = 0.0;
-					double LastDirectRequestTime = 0.0;
-				};
-				static TMap<TWeakObjectPtr<AActor>, FMeleeChaseState> GMeleeChaseStates;
-				const double Now = Character->GetWorld()->GetTimeSeconds();
-				FMeleeChaseState& State = GMeleeChaseStates.FindOrAdd(Character);
-				if (State.LastProgressTime <= 0.0 || State.LastDistance <= 0.f)
-				{
-					State.LastDistance = Distance;
-					State.LastProgressTime = Now;
-				}
-				if (Distance < State.LastDistance - 25.f || Distance > State.LastDistance + 150.f)
-				{
-					State.LastDistance = Distance;
-					State.LastProgressTime = Now;
-				}
-				else if ((Now - State.LastProgressTime) >= 0.75 && (Now - State.LastDirectRequestTime) >= 0.75)
-				{
-					State.LastDirectRequestTime = Now;
-					AIController->MoveToActor(Enemy, FMath::Max(50.f, Character->GetPreferredAttackRange()),
-						/*bStopOnOverlap*/ true, /*bUsePathfinding*/ false, /*bCanStrafe*/ false,
-						/*FilterClass*/ nullptr, /*bAllowPartialPath*/ true);
-				}
-				if (GMeleeChaseStates.Num() > 128)
-				{
-					for (auto It = GMeleeChaseStates.CreateIterator(); It; ++It)
-					{
-						if (!It.Key().IsValid())
-						{
-							It.RemoveCurrent();
-						}
-					}
-				}
-			}
-			return;
-		}
 	}
 
 	if (!Character->AICharacterAsset)
@@ -247,7 +219,7 @@ void UBTTaskNode_Fire::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* NodeMe
 		// 角色前向。默认朝向策略是"面朝速度方向"，横着走时开枪会像在打侧后方，所以这一下显式转体。
 		Character->FaceTargetYaw(Enemy);
 		Weapon->Fire(StartLocation, AimDirection);
-		Weapon->StopFire();   
+		Weapon->StopFire();
 
 		// 自证日志：只有"真的走到 Fire()"才会打。2026-11-25 加——
 		// 之前守卫会"发现玩家 → 切战斗树"，但 WeaponData 为空导致弹药恒为 0，

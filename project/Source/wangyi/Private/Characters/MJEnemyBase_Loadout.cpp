@@ -21,6 +21,10 @@ void AMJEnemyBase::LoadTypeDefaults(const TCHAR* Type, const TCHAR* MonsterFolde
 	else if (FCString::Stricmp(Type, TEXT("Heavy")) == 0)   TypeRole = EEnemyRole::HeavyMelee;
 	else                                                    TypeRole = EEnemyRole::Basic;
 
+	// 守卫同款战斗风格（L0 2026-12-26）：TypeRole → ERuinsCombatStyle + 五个守卫 BP 的数值。
+	// 必须在构造期就落好（CDO 也带着守卫数值），BeginPlay 的 ApplyTypeLoadout 再按它算交战距离。
+	ApplyCombatStyleDefaults();
+
 	// ---- 数值资产与 AI 参数（由 MJCreateEnemyData 命令let 生成；不在则留空，照旧跑构造函数里的默认值）----
 	{
 		const FString DataPath = FString::Printf(TEXT("/Game/Data/DA_Enemy_%s.DA_Enemy_%s"), Type, Type);
@@ -62,42 +66,36 @@ void AMJEnemyBase::LoadTypeDefaults(const TCHAR* Type, const TCHAR* MonsterFolde
 	WalkAnimation = LoadAnim(TEXT("Walk"));
 	DeathAnimation = LoadAnim(TEXT("Death"));
 
-	if (UAnimSequence* First = LoadAnim(AttackA))
+	// 守卫 BP 的两段攻击动画就是这套命名：AttackA=普通攻击（AttackAnimation），AttackB=特殊技（SpecialAnimation）。
+	// 苔石守卫/幽蓝墓卫在守卫 BP 里也没有 SpecialAnimation，所以 Basic/Scout 只传一个动作名，不补特殊技。
+	AttackAnimation = LoadAnim(AttackA);
+	if (AttackAnimation)
 	{
-		AttackAnimations.Add(First);
+		AttackAnimations.Add(AttackAnimation);
 	}
-	if (AttackB)
+	SpecialAnimation = AttackB ? LoadAnim(AttackB) : nullptr;
+	if (SpecialAnimation)
 	{
-		if (UAnimSequence* Second = LoadAnim(AttackB))
-		{
-			AttackAnimations.Add(Second);
-		}
+		AttackAnimations.Add(SpecialAnimation);
 	}
 }
 
 void AMJEnemyBase::ApplyTypeLoadout()
 {
-	// ==== 型别装备（L0 2026-12-16：远程型用弩，其余四型用近战；不改 Content 二进制资产）====
+	// ==== 型别装备（L0 2026-12-16；2026-12-26 攻击改为守卫同款风格）====
+	// 武器只保留"外观/握持"语义：Ranged（Sentinel）仍挂弩视觉（AWeapon_Crossbow），
+	// 但 BTTaskNode_Fire 对 AMJEnemyBase 一律走守卫风格打击，不再调用弩的 Fire/换弹（不留两套射击逻辑）。
 	if (TypeRole == EEnemyRole::Ranged)
 	{
-		// 远程型：弩（AWeapon_Shooting 链路 + 运行时弩数据 + SM_探路手弩 视觉）
 		WeaponClass = AWeapon_Crossbow::StaticClass();
-		// 被贴脸时的近战兜底：范围/伤害若被配成 0 给合理默认，但主要手段仍是弩
-		if (MeleeRange <= 0.f) MeleeRange = 150.f;
-		if (MeleeDamage <= 0.f) MeleeDamage = 15.f;
-		if (MeleeWindup < 0.f) MeleeWindup = 0.25f;
-		if (MeleeInterval <= 0.f) MeleeInterval = 1.2f;
-		return;
+	}
+	else
+	{
+		WeaponClass = AWeapon_Melee::StaticClass();
 	}
 
-	// 其余四型（Basic / Scout / Support / Heavy）：只走近战，武器槽放近战武器（不走开火分支）
-	WeaponClass = AWeapon_Melee::StaticClass();
-	if (MeleeRange <= 0.f) MeleeRange = 180.f;       // 支援型以前是 0（不攻击），本需求要求它也能近战
-	if (MeleeDamage <= 0.f) MeleeDamage = 20.f;
-	if (MeleeWindup < 0.f) MeleeWindup = 0.3f;
-	if (MeleeInterval <= 0.f) MeleeInterval = 1.2f;
-
-	// 追击必须停在近战够得着的距离：数据资产里的远程 AttackRange（如侦察型 900）不能把近战怪停在远处
-	const float DesiredStop = FMath::Max(50.f, MeleeRange - 20.f);
-	AttackRange = (AttackRange > 0.f) ? FMath::Min(AttackRange, DesiredStop) : DesiredStop;
+	// 交战停步距离对齐守卫行为树的 ApproachRadius：GetStrikeRange() * 0.85。
+	// 数据资产里的 AttackRange 只能把它再拉近，不能把 Caster/King/Sentinel 拉到近战距离去。
+	const float StyleStop = FMath::Max(50.f, GetStrikeRange() * .85f);
+	AttackRange = (AttackRange > 0.f) ? FMath::Min(AttackRange, StyleStop) : StyleStop;
 }

@@ -54,23 +54,41 @@ bool FMJMeleeAttackTest::RunTest(const FString& Parameters)
 	const float ScoutRange = MeleeRangeOf(AMJEnemy_Scout::StaticClass(), TEXT("侦察型"));
 	const float SupportRange = MeleeRangeOf(AMJEnemy_Support::StaticClass(), TEXT("支援型"));
 
-	// 近战型：剑/巨剑，贴身就能砍
-	TestTrue(TEXT("基础型有近战手段（范围 > 0）"), BasicRange > 0.f);
-	TestTrue(TEXT("强力型有近战手段（范围 > 0）"), HeavyRange > 0.f);
-	// 远程型/侦察型：主要手段仍是远程，近战只是"被贴脸时的兜底"，所以范围更短
-	TestTrue(TEXT("远程型贴身也能还手（范围 > 0）"), RangedRange > 0.f);
-	TestTrue(TEXT("远程型近战范围比基础型短"), RangedRange > 0.f && RangedRange < BasicRange);
-	TestTrue(TEXT("侦察型贴身也能还手（范围 > 0）"), ScoutRange > 0.f);
-	TestTrue(TEXT("侦察型近战范围比基础型短"), ScoutRange > 0.f && ScoutRange < BasicRange);
-	// 支援型（L0 2026-12-16 改口径：远程型用弩、其余四型含支援型都用近战）→ 必须也有近战范围
-	TestTrue(TEXT("支援型也能近战（范围 > 0）"), SupportRange > 0.f);
+	// 2026-12-26 守卫同款风格（方案 B）：五型的近战距离/伤害/前摇/间隔/施法距离都对齐关卡守卫 BP 实测值
+	// （Stone=苔石守卫、Caster=幽蓝墓卫、Sentinel=日轮圣卫、Warden=深庭典狱长、King=无冕之王）。
+	// 之前"远程型近战范围比基础型短 / 侦察型贴脸"的旧口径已被 L0 取代，这里改为钉死守卫档位。
+	TestTrue(TEXT("基础型（Stone）近战范围 = 170"), FMath::IsNearlyEqual(BasicRange, 170.f));
+	TestTrue(TEXT("强力型（Warden）近战范围 = 245"), FMath::IsNearlyEqual(HeavyRange, 245.f));
+	TestTrue(TEXT("远程型（Sentinel）近战范围 = 270"), FMath::IsNearlyEqual(RangedRange, 270.f));
+	TestTrue(TEXT("侦察型（Caster）近战范围 = 150"), FMath::IsNearlyEqual(ScoutRange, 150.f));
+	TestTrue(TEXT("支援型（King）近战范围 = 240"), FMath::IsNearlyEqual(SupportRange, 240.f));
+
+	auto StyleOf = [](UClass* Class) -> ERuinsCombatStyle { return Class->GetDefaultObject<AMJEnemyBase>()->CombatStyle; };
+	TestTrue(TEXT("基础型 → Stone"), StyleOf(AMJEnemy_Basic::StaticClass()) == ERuinsCombatStyle::Stone);
+	TestTrue(TEXT("侦察型 → Caster"), StyleOf(AMJEnemy_Scout::StaticClass()) == ERuinsCombatStyle::Caster);
+	TestTrue(TEXT("远程型 → Sentinel"), StyleOf(AMJEnemy_Ranged::StaticClass()) == ERuinsCombatStyle::Sentinel);
+	TestTrue(TEXT("强力型 → Warden"), StyleOf(AMJEnemy_Heavy::StaticClass()) == ERuinsCombatStyle::Warden);
+	TestTrue(TEXT("支援型 → King"), StyleOf(AMJEnemy_Support::StaticClass()) == ERuinsCombatStyle::King);
 
 	if (const AMJEnemyBase* BasicCDO = AMJEnemy_Basic::StaticClass()->GetDefaultObject<AMJEnemyBase>())
 	{
-		// 伤害/节奏的默认值：改了会直接影响手感，所以也钉住"必须为正"
+		// 伤害/节奏的默认值：改了会直接影响手感，所以也钉住"必须为正"与守卫档位
 		TestTrue(TEXT("近战伤害默认为正"), BasicCDO->MeleeDamage > 0.f);
 		TestTrue(TEXT("近战间隔默认为正（否则每帧连击）"), BasicCDO->MeleeInterval > 0.f);
 		TestTrue(TEXT("近战前摇非负"), BasicCDO->MeleeWindup >= 0.f);
+		TestTrue(TEXT("Stone 近战伤害 = 守卫默认 12"), FMath::IsNearlyEqual(BasicCDO->MeleeDamage, 12.f));
+		TestTrue(TEXT("Stone 前摇 = 守卫 BP 0.5"), FMath::IsNearlyEqual(BasicCDO->MeleeWindup, .5f));
+		TestTrue(TEXT("Stone 攻击间隔 = 守卫默认 1.5"), FMath::IsNearlyEqual(BasicCDO->MeleeInterval, 1.5f));
+	}
+	if (const AMJEnemyBase* RangedCDO = AMJEnemy_Ranged::StaticClass()->GetDefaultObject<AMJEnemyBase>())
+	{
+		TestTrue(TEXT("Sentinel 施法距离 = 守卫 BP 1200"), FMath::IsNearlyEqual(RangedCDO->CastRange, 1200.f));
+		TestTrue(TEXT("Sentinel 近战伤害 = 守卫 BP 21"), FMath::IsNearlyEqual(RangedCDO->MeleeDamage, 21.f));
+	}
+	if (const AMJEnemyBase* SupportCDO = AMJEnemy_Support::StaticClass()->GetDefaultObject<AMJEnemyBase>())
+	{
+		TestTrue(TEXT("King 施法距离 = 守卫 BP 1200"), FMath::IsNearlyEqual(SupportCDO->CastRange, 1200.f));
+		TestTrue(TEXT("King 近战伤害 = 守卫 BP 30"), FMath::IsNearlyEqual(SupportCDO->MeleeDamage, 30.f));
 	}
 
 	// ==== ③ 真实实例：CanMelee 的距离判定与目标有效性 ====

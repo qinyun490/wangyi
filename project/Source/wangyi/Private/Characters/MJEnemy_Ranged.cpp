@@ -23,12 +23,9 @@ AMJEnemy_Ranged::AMJEnemy_Ranged()
 	SightRadius = 1800.f;
 	HearingRadius = 300.f;
 
-	// 远程：拉开距离打，别贴上来
-	AttackRange = 1200.f;
-
-	// 近战（2026-12-02）：远程型不是"不会近战"，而是"被贴脸时只能拿枪托砸一下"——
-	// 距离比基础型的 200 更短，保证它的主要手段仍然是远程，近战只是兜底。
-	MeleeRange = 150.f;
+	// 交战距离（2026-12-26 守卫 Sentinel 档）：CastRange 1200 → 停步 1200*0.85；近战范围 270
+	AttackRange = 1020.f;
+	MeleeRange = 270.f;
 
 	// 移速走统一入口（内含上限夹紧）
 	ApplyWalkSpeed(380.f);

@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "AI/EnemyCharacter.h"
+#include "AI/RuinsPatrolGuard.h"
 #include "Data/MJEnemyTypes.h"
 #include "MJEnemyBase.generated.h"
 
@@ -11,6 +12,8 @@ class UEnemyData;
 class UStaticMeshComponent;
 class USkeletalMesh;
 class UAnimSequence;
+class UPointLightComponent;
+class AAIController;
 
 /**
  * 怪物基类。
@@ -134,6 +137,64 @@ public:
 	/** 是否只走近战（非远程型）：BTTaskNode_Fire 据此跳过武器开火分支 */
 	bool IsMeleeOnly() const { return TypeRole != EEnemyRole::Ranged; }
 
+	// ==== 守卫同款战斗风格（L0 2026-12-26：「巡逻队怪物攻击方式与已有的怪物一致」方案 B）====
+	// 五种怪按模型原型映射到关卡守卫 ARuinsPatrolGuard 的 ERuinsCombatStyle（Basic→Stone、Scout→Caster、
+	// Ranged→Sentinel、Heavy→Warden、Support→King），由 BTTaskNode_Fire 驱动 TryBeginStrike/TickStrike/EndStrike：
+	// 前摇、多段命中时刻、特殊技（SpecialAnimation）、法术弹 ARuinsSpellBolt、激光 ARuinsBossBeam、蓄力灯颜色，
+	// 以及 MeleeDamage/AttackInterval/MeleeRange/CastRange/KeepDistance 等数值都与守卫同一套。
+	// 数值来源：守卫 C++ 默认值 + 五个守卫蓝图（BP_苔石守卫/幽蓝墓卫/日轮圣卫/深庭典狱长/无冕之王）的覆盖值。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Combat", meta = (DisplayName = "战斗风格"))
+	ERuinsCombatStyle CombatStyle = ERuinsCombatStyle::Stone;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Combat", meta = (DisplayName = "施法距离", ClampMin = "100"))
+	float CastRange = 1000.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Combat", meta = (DisplayName = "远程保持距离", ClampMin = "0"))
+	float KeepDistance = 420.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Visual", meta = (DisplayName = "普通攻击动画"))
+	TObjectPtr<UAnimSequence> AttackAnimation;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Visual", meta = (DisplayName = "特殊攻击动画"))
+	TObjectPtr<UAnimSequence> SpecialAnimation;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Combat", meta = (DisplayName = "光束半径（厘米）", ClampMin = "1", ClampMax = "60"))
+	float LaserRadius = 13.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy|Combat", meta = (DisplayName = "单束持续时间（秒）", ClampMin = ".04", ClampMax = "1.5"))
+	float LaserDuration = .32f;
+
+	// ---- 纯函数规则（不碰世界，自动化测试可直接测；公式逐行对齐守卫）----
+	static ERuinsCombatStyle CombatStyleForRole(EEnemyRole Role);
+	static void GetCombatStyleDefaults(ERuinsCombatStyle Style, float& OutMeleeDamage, float& OutMeleeRange,
+		float& OutAttackWindup, float& OutCastRange, float& OutAttackInterval, float& OutKeepDistance);
+	static bool IsHybridStyle(ERuinsCombatStyle Style);
+	static bool ShouldUseSpecial(ERuinsCombatStyle Style, bool bHasSpecialAnim, float Distance, float MeleeRange, int32 AttackNumber);
+	static bool ShouldCastStrike(ERuinsCombatStyle Style, bool bSpecial);
+	static float GetStrikeRangeFor(ERuinsCombatStyle Style, bool bHasSpecialAnim, float InCastRange, float InMeleeRange);
+	static float PickStrikeImpactRange(ERuinsCombatStyle Style, bool bSpecial, float InCastRange, float InMeleeRange);
+	static TArray<float> BuildStrikeImpactTimes(ERuinsCombatStyle Style, bool bSpecial, bool bAnimPresent, float RecoveryEnd, float AttackWindup);
+	static FLinearColor GetCastLightColor(ERuinsCombatStyle Style);
+
+	// 按 TypeRole 落 CombatStyle 与守卫数值（LoadTypeDefaults 调用）
+	void ApplyCombatStyleDefaults();
+
+	// ---- 守卫同款攻击流程（BTTaskNode_Fire 每帧驱动）----
+	bool CanSeeTarget(const ACombatCharacter* Target, float Radius) const;
+	float GetStrikeRange() const;
+	bool TryBeginStrike(AActor* Target);
+	bool TickStrike(AActor* Target, float DeltaSeconds);
+	void EndStrike();
+	bool DriveStrikeCombat(class AAIController* AI, AActor* Target, float DeltaSeconds);
+	bool IsStrikeActive() const { return bStrikeActive; }
+	bool IsStrikeSpecial() const { return bStrikeSpecial; }
+	bool IsStrikeCasting() const { return bStrikeCasting; }
+	float GetStrikeImpactRange() const { return StrikeImpactRange; }
+	float GetStrikeRecoveryEnd() const { return StrikeRecoveryEnd; }
+	float GetStrikeAttackTime() const { return StrikeAttackTime; }
+	const TArray<float>& GetStrikeImpactTimes() const { return StrikeImpactTimes; }
+	UPointLightComponent* GetCastLight() const { return CastLight; }
+
 	// 把角色的视力距离写进感知组件
 	UFUNCTION(BlueprintCallable, Category = "Enemy")
 	void ApplyPerception();
@@ -183,6 +244,9 @@ public:
 	// 开火前播一段攻击动作（由 BTTaskNode_Fire 调用）
 	virtual void PlayAttackAnimation() override;
 
+	virtual void Died() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
 	// 最近一次受击的部位与结算明细（供 HUD/调试显示这次打中的部位倍率）
 	UPROPERTY(BlueprintReadOnly, Category = "Enemy|Body")
 	EHitPart LastHitPart = EHitPart::Torso;
@@ -224,6 +288,28 @@ protected:
 	void SetupBodyPart(UStaticMeshComponent* Part, const TCHAR* MeshPath, const TCHAR* Tag, const FVector& RelativeLocation, const FVector& RelativeScale);
 
 private:
+	// ==== 守卫同款攻击状态（2026-12-26）====
+	void BeginStrike(ACombatCharacter* Player);
+	void ResolveStrike(ACombatCharacter* Player);
+	void ClearStrikeBeam();
+	void UpdateStrikeApproach(class AAIController* AI, AActor* Target, float DeltaSeconds);
+
+	bool bStrikeActive = false;
+	bool bStrikeSpecial = false;
+	bool bStrikeCasting = false;
+	float StrikeAttackTime = 0.f;
+	float StrikeRecoveryEnd = 0.f;
+	float StrikeImpactRange = 0.f;
+	int32 StrikeAttackNumber = 0;
+	int32 StrikeNextImpact = 0;
+	double NextStrikeTime = 0.0;
+	TArray<float> StrikeImpactTimes;
+	UPROPERTY() TObjectPtr<class ARuinsBossBeam> StrikeBeam;
+	UPROPERTY() TObjectPtr<UPointLightComponent> CastLight;
+	float ChaseLastDistance = 0.f;
+	double ChaseLastProgressTime = 0.0;
+	double ChaseNextRetreatTime = 0.0;
+
 	// 前摇结束后真正结算这一下（PerformMelee 用定时器排到 MeleeWindup 之后）
 	void ResolveMeleeHit(AActor* Target);
 

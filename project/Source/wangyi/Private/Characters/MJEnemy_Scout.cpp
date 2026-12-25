@@ -23,8 +23,8 @@ AMJEnemy_Scout::AMJEnemy_Scout()
 	SightRadius = 1700.f;
 	HearingRadius = 1300.f;
 
-	// 近战（L0 2026-12-16：其余四型都用近战）：交战距离改为贴脸，近战范围 150
-	AttackRange = 150.f;
+	// 交战距离（2026-12-26 守卫 Caster 档）：CastRange 1000 → 停步 1000*0.85；近战仍是 Caster 的 150
+	AttackRange = 850.f;
 	MeleeRange = 150.f;
 
 	// 移速走统一入口（内含上限夹紧）：零资产/数据资产之后都会再套一次

@@ -8,6 +8,7 @@
 #include "AI/AIDataAsset.h"
 #include "Animation/AnimSequence.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Data/UEnemyData.h"
 #include "Engine/DamageEvents.h"
@@ -86,6 +87,14 @@ AMJEnemyBase::AMJEnemyBase()
 		Movement->bUseRVOAvoidance = true;
 		Movement->AvoidanceConsiderationRadius = 240.f;
 	}
+
+	// 守卫同款蓄力灯（2026-12-26）：平时强度 0，施法职业 BeginStrike 时按风格点亮（颜色/强度对齐 ARuinsPatrolGuard）。
+	CastLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("SpellWindup"));
+	CastLight->SetupAttachment(GetCapsuleComponent());
+	CastLight->SetRelativeLocation(FVector(35.f, 0.f, 30.f));
+	CastLight->SetAttenuationRadius(320.f);
+	CastLight->SetCastShadows(false);
+	CastLight->SetIntensity(0.f);
 }
 
 void AMJEnemyBase::BeginPlay()

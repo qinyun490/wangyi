@@ -23,8 +23,9 @@ AMJEnemy_Heavy::AMJEnemy_Heavy()
 	SightRadius = 300.f;
 	HearingRadius = 200.f;
 
-	// 攻击距离随变体走：近战型贴脸挥砍、远程型远远地射巨弩
-	AttackRange = bMeleeVariant ? 200.f : 1500.f;
+	// 交战距离（2026-12-26 守卫 Warden 档）：不再按"远程变体"拉开，一律 245*0.85；
+	// bMeleeVariant 现在只决定伤害倍率（历史变体保留）
+	AttackRange = 208.f;
 
 	// 移速走统一入口（内含上限夹紧）
 	ApplyWalkSpeed(220.f);
