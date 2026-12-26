@@ -216,10 +216,12 @@ void ARuinsMapCharacter::Tick(float DeltaSeconds)
         }
     }
     if(StoragePanel && !SearchedChest.IsExplicitlyNull() && (!SearchedChest.IsValid() || !SearchedChest->CanSearch(this)))CloseStorage();
-    // 交互目标与提示由交互组件在客户端检测；打开背包或不可操作时关闭提交入口。
+    // 关卡解密密码面板：死亡/结算/切图等失去探索资格时自动关闭（先还原输入模式，避免卡在 UIOnly）。
+    if (PasswordPanel && (!CanExplore() || IsTacticalMapOpen())) ClosePasswordPanel(false);
+    // 交互目标与提示由交互组件在客户端检测；打开背包、密码面板或不可操作时关闭提交入口。
     if (Interaction)
     {
-        Interaction->SetInteractionEnabled(!bInventoryOpen && CanControl());
+        Interaction->SetInteractionEnabled(!bInventoryOpen && CanControl() && !IsPasswordPanelOpen());
         RefreshInteraction();
     }
 }
@@ -320,6 +322,7 @@ void ARuinsMapCharacter::UnPossessed()
 {
     if (HasAuthority()) CloseRaidContainerAuthority();
     CloseStorageLocal(false);
+    ClosePasswordPanel(false);
     CancelItemUse();
     Locomotion->StopAttack();
     RemoveMapWidgets();

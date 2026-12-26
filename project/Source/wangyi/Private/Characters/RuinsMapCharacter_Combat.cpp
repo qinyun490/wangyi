@@ -309,6 +309,7 @@ void ARuinsMapCharacter::EndPlay(const EEndPlayReason::Type Reason)
 {
     if (HasAuthority()) CloseRaidContainerAuthority();
     CloseStorageLocal(false);
+    ClosePasswordPanel(false);
     RemoveMapWidgets();
     CancelItemUse();
     Super::EndPlay(Reason);
@@ -317,6 +318,7 @@ void ARuinsMapCharacter::EndPlay(const EEndPlayReason::Type Reason)
 void ARuinsMapCharacter::MapInteract()
 {
     if (!CanControl() || bInventoryOpen) return;
+    if (IsPasswordPanelOpen()) return;
 
     // 本地单机：调查地点只需要本地记录；联机由服务器在撤离结算时确认。
     if (!HasNetworkRaidStatus())

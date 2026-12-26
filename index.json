@@ -1004,6 +1004,87 @@
                             "checkTarget":  "project/Source/wangyi/Private/AI/RuinsSquadDirector_MarchSweep.cpp",
                             "symbol":  "CVarRuinsSquadMarchCollisionDiag",
                             "status":  "ok"
+                        },
+                        {
+                            "id":  "PUZZLE-01",
+                            "doc":  "docs/关卡解密-密码箱与密码纸条.md §1/§3",
+                            "designPoint":  "一次 raid 一套：随机 4 位密码（每位 0-9）+ 8 张纸条（每位置 2 张：箱源 1 + 怪源 1）",
+                            "checkType":  "symbol",
+                            "checkTarget":  "project/Source/wangyi/Private/Tests/PuzzleTests.cpp",
+                            "symbol":  "Wangyi.Puzzle.CodeAndNotes",
+                            "status":  "ok"
+                        },
+                        {
+                            "id":  "PUZZLE-02",
+                            "doc":  "docs/关卡解密-密码箱与密码纸条.md §1/§3",
+                            "designPoint":  "线索聚合：集齐箱源 4 张或怪源 4 张即可还原完整密码并用线索串打开",
+                            "checkType":  "symbol",
+                            "checkTarget":  "project/Source/wangyi/Private/Tests/PuzzleTests.cpp",
+                            "symbol":  "Wangyi.Puzzle.Clues",
+                            "status":  "ok"
+                        },
+                        {
+                            "id":  "PUZZLE-03",
+                            "doc":  "docs/关卡解密-密码箱与密码纸条.md §1/§3.2",
+                            "designPoint":  "三次尝试规则：错 1/2 次仍可继续、第 3 次错永久锁死且正确码也拒绝、第 3 次正确仍打开、取消/未提交/无效输入不消耗次数",
+                            "checkType":  "symbol",
+                            "checkTarget":  "project/Source/wangyi/Private/Tests/PuzzleTests.cpp",
+                            "symbol":  "Wangyi.Puzzle.Attempts",
+                            "status":  "ok"
+                        },
+                        {
+                            "id":  "PUZZLE-04",
+                            "doc":  "docs/关卡解密-密码箱与密码纸条.md §5.2",
+                            "designPoint":  "中央密码箱固定奖励清单：9 堆 37 格装入 6x7 容器，物品全部来自正式物品表",
+                            "checkType":  "symbol",
+                            "checkTarget":  "project/Source/wangyi/Private/Tests/PuzzleTests.cpp",
+                            "symbol":  "Wangyi.Puzzle.Rewards",
+                            "status":  "ok"
+                        },
+                        {
+                            "id":  "PUZZLE-05",
+                            "doc":  "docs/关卡解密-密码箱与密码纸条.md §3.3/§4",
+                            "designPoint":  "世界初始化：地图中心密码箱 + 箱源纸条绑不同容器（不足 4 个退化补位，最多等 12 秒），幂等一次 raid 一套",
+                            "checkType":  "symbol",
+                            "checkTarget":  "project/Source/wangyi/Private/Gameplay/RuinsPuzzleWorld.cpp",
+                            "symbol":  "EnsureInitialized",
+                            "status":  "ok"
+                        },
+                        {
+                            "id":  "PUZZLE-06",
+                            "doc":  "docs/关卡解密-密码箱与密码纸条.md §3.3",
+                            "designPoint":  "怪物死亡掉怪源纸条：AEnemyCharacter::Died 钩子（ARuinsPatrolGuard 经 Super::Died 覆盖），最多 4 张",
+                            "checkType":  "symbol",
+                            "checkTarget":  "project/Source/wangyi/Private/AI/EnemyCharacter.cpp",
+                            "symbol":  "NotifyEnemyDied",
+                            "status":  "ok"
+                        },
+                        {
+                            "id":  "PUZZLE-07",
+                            "doc":  "docs/关卡解密-密码箱与密码纸条.md §5.1",
+                            "designPoint":  "地图中心密码箱：未解锁开密码面板、锁死给提示、已打开/解锁后复用 AExtractionChest 搜刮面板",
+                            "checkType":  "symbol",
+                            "checkTarget":  "project/Source/wangyi/Private/Gameplay/RuinsPuzzleActors.cpp",
+                            "symbol":  "OpenVault",
+                            "status":  "ok"
+                        },
+                        {
+                            "id":  "PUZZLE-08",
+                            "doc":  "docs/关卡解密-密码箱与密码纸条.md §6",
+                            "designPoint":  "密码输入 Slate 面板：0-9/退格/Enter/Esc、已找到线索、剩余次数与已锁死/已打开状态",
+                            "checkType":  "symbol",
+                            "checkTarget":  "project/Source/wangyi/Private/UI/RuinsPasswordPanel.cpp",
+                            "symbol":  "SRuinsPasswordPanel::OnKeyDown",
+                            "status":  "ok"
+                        },
+                        {
+                            "id":  "PUZZLE-09",
+                            "doc":  "docs/关卡解密-密码箱与密码纸条.md §5.1",
+                            "designPoint":  "密码箱解锁后的固定奖励开启入口：不掷物品池，装入奖励后沿用观察者/搜刮/转移流程",
+                            "checkType":  "symbol",
+                            "checkTarget":  "project/Source/wangyi/Private/Gameplay/ExtractionActors_Reward.cpp",
+                            "symbol":  "OpenWithReward",
+                            "status":  "ok"
                         }
                        ],
     "openQuestions":  [

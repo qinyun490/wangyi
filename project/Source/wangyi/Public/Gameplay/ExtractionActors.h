@@ -4,6 +4,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Interaction/IInteractableInterface.h"
+#include "Gameplay/RuinsReward.h"
 #include "ExtractionActors.generated.h"
 class UBoxComponent;
 class ACombatCharacter;
@@ -73,6 +74,8 @@ public:
  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="容器", meta=(DisplayName="遗物标识")) FName RelicID;
  UPROPERTY(ReplicatedUsing=OnRep_Opened, BlueprintReadOnly, Category="容器", meta=(DisplayName="已开启")) bool bOpened=false;
  UFUNCTION(BlueprintCallable, Category="容器", meta=(DisplayName="开启容器")) bool Open(UPARAM(DisplayName="玩家") ACombatCharacter* Player);
+ /** 固定奖励容器（密码箱等）：不掷物品池，按清单顺序装入奖励后沿用同一套观察/搜刮/转移流程。 */
+ bool OpenWithReward(ACombatCharacter* Player, const TArray<FRuinsRewardStack>& Rewards, int32 Width, int32 Height);
  UFUNCTION(BlueprintImplementableEvent, Category="容器", meta=(DisplayName="容器开启时")) void OnOpened();
  UFUNCTION(BlueprintImplementableEvent, Category="容器", meta=(DisplayName="容器解锁时")) void OnUnlocked();
  // IInteractableInterface

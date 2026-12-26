@@ -37,6 +37,7 @@ void ARuinsMapCharacter::ToggleTacticalMap()
         CloseTacticalMap();
         return;
     }
+    if(IsPasswordPanelOpen())return;
     if(!CanControl())return;
     AttachMinimap();
     auto* Local=ChartOwner.Get();

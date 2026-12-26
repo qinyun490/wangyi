@@ -11,6 +11,7 @@
 #include "AIController.h"
 #include "BrainComponent.h"
 #include "Gameplay/ExtractionActors.h"
+#include "Gameplay/RuinsPuzzleSubsystem.h"
 #include "Inventory/InventoryComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
@@ -165,6 +166,8 @@ void ARuinsMapGameMode::Tick(float DeltaSeconds)
     if (IsRunning() && PatrolLevelCheck <= 0.f)
     {
         PatrolLevelCheck = 1.f;
+        // 关卡解密：raid 开始且子关卡/容器就绪后生成地图中心密码箱与纸条（幂等；容器未加载时等待/退化）。
+        if (auto* Puzzle = GetWorld()->GetSubsystem<URuinsPuzzleSubsystem>()) Puzzle->EnsureInitialized();
         // 诊断（2026-12-02 加）：只在"还没刷过任何一层"时每秒打一次，用来量清卡在哪一步——
         // 是流送层没到、还是可见性没置、还是名字没匹配上。刷过之后就不再刷屏。
         if (PopulatedPatrolLevels.Num() == 0)

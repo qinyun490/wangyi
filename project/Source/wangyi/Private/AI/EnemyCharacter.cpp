@@ -5,6 +5,7 @@
 #include "Components/WidgetComponent.h"
 #include "UI/EnemyHealthWidget.h"
 #include "Gameplay/RaidLoot.h"
+#include "Gameplay/RuinsPuzzleSubsystem.h"
 #include "Perception/AIPerceptionComponent.h"
 #include "Perception/AIPerceptionSystem.h"
 #include "Perception/AISenseConfig_Sight.h"
@@ -167,6 +168,8 @@ void AEnemyCharacter::Died()
     DeathStart = State ? State->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
     if(LastAttacker)if(auto* P=Cast<ARuinsMapCharacter>(LastAttacker->GetPawn()))++P->RaidKills.FindOrAdd(GetClass()->GetFName());
     GetDefault<URaidLootSettings>()->DropFor(this);
+    // 关卡解密：怪物死亡处掉落怪源密码纸条（最多 4 张；守卫等所有 AEnemyCharacter 子类都经此处）。
+    if (auto* Puzzle = GetWorld()->GetSubsystem<URuinsPuzzleSubsystem>()) Puzzle->NotifyEnemyDied(this);
     AAIController* AI = Cast<AAIController>(GetController());
     if (AI)
     {

@@ -30,6 +30,7 @@ struct FInventoryItem;
 class UStaticMeshComponent;
 class UTexture2D;
 class ULocalPlayer;
+class ARuinsCryptexChest;
 
 UCLASS(meta=(DisplayName="遗迹探索角色"))
 class WANGYI_API ARuinsMapCharacter : public AMyCharacter
@@ -64,6 +65,10 @@ public:
     UFUNCTION(BlueprintCallable,Category="背包", meta=(DisplayName="关闭背包")) void CloseStorage();
     UFUNCTION(BlueprintCallable,Category="地图|测绘",meta=(DisplayName="开关遗迹地图")) void ToggleTacticalMap();
     UFUNCTION(BlueprintPure,Category="地图|测绘",meta=(DisplayName="大地图是否已打开")) bool IsTacticalMapOpen() const { return TacticalMapPanel.IsValid(); }
+    /** 关卡解密：打开/关闭密码箱输入面板（仅单机/主机本地权威；取消不消耗尝试次数）。 */
+    bool OpenPasswordPanel(ARuinsCryptexChest* Chest);
+    void ClosePasswordPanel(bool bCancelled = true);
+    UFUNCTION(BlueprintPure,Category="地图|解密",meta=(DisplayName="密码面板是否已打开")) bool IsPasswordPanelOpen() const { return PasswordPanel.IsValid(); }
     UFUNCTION(BlueprintPure,Category="地图|测绘",meta=(DisplayName="小地图是否可见")) bool IsMinimapVisible() const;
     UFUNCTION(BlueprintPure,Category="地图|测绘",meta=(DisplayName="当前位于地下图层")) bool IsOnUndergroundMap() const;
     TWeakObjectPtr<class AExtractionChest> SearchedChest;
@@ -135,6 +140,12 @@ private:
     TSharedPtr<SWidget> StoragePanel;
     TWeakObjectPtr<APlayerController> StorageController;
     TArray<TWeakObjectPtr<AActor>> HiddenForStorage;
+    // 关卡解密密码面板：Slate 控件、控制它的本地 PC、当前密码箱；取消/关闭不消耗尝试次数。
+    TSharedPtr<SWidget> PasswordPanel;
+    TWeakObjectPtr<APlayerController> PasswordController;
+    TWeakObjectPtr<ARuinsCryptexChest> PasswordChest;
+    bool bCursorBeforePassword = false;
+    void SubmitPasswordFromPanel(const FString& Code);
     bool CanControl() const;
     bool CanExplore() const;
     bool ResolveRaidContainer(const FRaidContainerRef& Ref, UInventoryComponent*& OutInventory,

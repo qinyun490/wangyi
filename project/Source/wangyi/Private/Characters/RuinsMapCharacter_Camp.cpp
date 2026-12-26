@@ -34,6 +34,8 @@ void ARuinsMapCharacter::ToggleStorage()
     // 依赖的都是这个逻辑状态，不是那个面板。真机 PIE 有 viewport 所以看不出来，
     // 但"逻辑状态依赖 UI 能不能建"本身就是错的耦合。
     if(bInventoryOpen){CloseStorage();return;}
+    // 密码输入面板与仓库都是全屏面板：先关密码面板再开仓库会丢输入状态，直接拒绝切换。
+    if(IsPasswordPanelOpen())return;
     // 自 main 并入①：大地图开着的时候不叠一层仓库面板（两个都是全屏 + UIOnly 输入，
     // 同时开会互相抢焦点，关掉其中一个就回不到游戏）。
     if(IsTacticalMapOpen()) return;
