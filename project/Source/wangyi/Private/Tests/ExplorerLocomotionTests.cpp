@@ -6,6 +6,7 @@
 #include "Animation/AnimSingleNodeInstance.h"
 #include "Characters/ExplorerLocomotion.h"
 #include "Characters/RuinsMapCharacter.h"
+#include "MyCharacter.h"
 #include "Quests/CampResident.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -42,8 +43,24 @@ bool FCheckExplorerPawn::Update()
     Movement->Velocity = FVector::ZeroVector;
     Motion->TickComponent(.5f, LEVELTICK_All, nullptr);
     Check(MOVE_Walking, FVector::ZeroVector, TEXT("待机"), true);
+    // Idle→Walk has a dead band: the 4~6 cm/s residual speed jitter while blocked
+    // must not toggle Idle/Walk (which used to restart the walk clip every frame).
+    Check(MOVE_Walking, FVector(6,0,0), TEXT("待机"), true);
+    Check(MOVE_Walking, FVector(4,0,0), TEXT("待机"), true);
     Check(MOVE_Walking, FVector(275,0,0), TEXT("行走"), true);
+    // A bump/slowdown while sprinting can drop speed below the old 650/620
+    // thresholds. The pose selector must use the sprint intent, not absolute speed.
+    AMyCharacter* Explorer = Cast<AMyCharacter>(Pawn);
+    if (Explorer) Explorer->SetSprinting(true);
+    if (Explorer) Check(MOVE_Walking, FVector(650,0,0), TEXT("奔跑"), true);
     Check(MOVE_Walking, FVector(950,0,0), TEXT("奔跑"), true);
+    if (Explorer)
+    {
+        // One frame without sprint intent (e.g. stamina refresh tick) must not
+        // drop to Walk and restart the run clip.
+        Explorer->SetSprinting(false);
+        Check(MOVE_Walking, FVector(600,0,0), TEXT("奔跑"), true);
+    }
     Check(MOVE_Falling, FVector(120,0,360), TEXT("起跳"), false);
     Check(MOVE_Falling, FVector(120,0,-260), TEXT("下落"), false);
     Check(MOVE_Walking, FVector::ZeroVector, TEXT("落地"), false, .30f);

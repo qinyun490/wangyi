@@ -165,6 +165,7 @@ void AMJEnemyBase::Tick(float DeltaTime)
 		}
 	}
 	Super::Tick(DeltaTime);
+	UpdateWalkAnimationRate(DeltaTime);
 
 	// 发现玩家的那一帧做一次性行为（远程型首发即射、侦察型射信号箭）
 	const bool bNowHasTarget = CurrentEnemy.IsValid();
@@ -227,35 +228,7 @@ void AMJEnemyBase::ApplyEnemyData()
 }
 
 // LoadTypeDefaults 与 ApplyTypeLoadout 实现见 MJEnemyBase_Loadout.cpp
-// （L0 2026-12-16 加入型别装备映射后本文件会超 400 行，按职责拆出）
-
-void AMJEnemyBase::StartWalkAnimation()
-{
-	if (GRuinsNoAnim > 0) { return; }   // 分诊：不播动画
-
-	if (WalkAnimation && GetMesh())
-	{
-		USkeletalMeshComponent* BodyMesh = GetMesh();
-		BodyMesh->PlayAnimation(WalkAnimation, true);
-		// 2026-12-23 个体差异：随机起始相位 + 微调播放速率，避免整队同一步态像"一只怪"
-		const float AnimLen = WalkAnimation->GetPlayLength();
-		if (AnimLen > 0.f)
-		{
-			BodyMesh->SetPosition(FMath::FRandRange(0.f, AnimLen), false);
-		}
-		BodyMesh->SetPlayRate(FMath::FRandRange(0.88f, 1.14f));
-	}
-}
-
-void AMJEnemyBase::RestoreWalkAnimation()
-{
-	// 死亡中不回到行走循环，否则"尸体"会重新走起来
-	if (IsDying())
-	{
-		return;
-	}
-	StartWalkAnimation();
-}
+// 行走循环及按位移配速见 MJEnemyBase_Walk.cpp（本文件保持 ≤400 行）
 
 void AMJEnemyBase::PlayAttackAnimation()
 {
@@ -273,6 +246,7 @@ void AMJEnemyBase::PlayAttackAnimation()
 
 	// 单节点动画没有"播完"通知，用时长当计时；播完自动回到行走循环
 	GetMesh()->PlayAnimation(Anim, false);
+	GetMesh()->SetPlayRate(1.f);   // 行走动画按位移会超过 1 倍速，攻击动作不能继承这个速率
 	GetWorldTimerManager().SetTimer(AttackAnimTimer, this, &AMJEnemyBase::RestoreWalkAnimation,
 		FMath::Max(0.05f, Anim->GetPlayLength()), false);
 }

@@ -278,6 +278,13 @@ protected:
 	// 攻击动作播完回到行走循环；死亡中不回来，避免"尸体重新走起来"
 	void RestoreWalkAnimation();
 
+	// 按实际移动速度配行走动画速率（调度器直驱时 GetVelocity() 恒为 0，需按位移估算）
+	void UpdateWalkAnimationRate(float DeltaSeconds);
+	float WalkBaseRate = 1.f;
+	float WalkSpeedEstimate = 0.f;
+	double WalkSampleTime = -1.0;
+	FVector WalkSampleLocation = FVector::ZeroVector;
+
 	FTimerHandle AttackAnimTimer;
 	int32 NextAttackAnimation = 0;
 

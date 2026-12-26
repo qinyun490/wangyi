@@ -39,5 +39,7 @@ private:
     bool bOrientBeforeAttack = false;
     float LandingRemaining = 0.f;
     bool bWasAirborne = false;
+    // 冲刺意图短暂保持：0 体力时 bWantsToSprint 会在体力恢复/消耗周期上抖动，别让动画跟着逐帧重播。
+    float SprintIntentRemaining = 0.f;
     void UpdatePose(float Delta);
 };

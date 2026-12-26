@@ -5,6 +5,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "MyCharacter.h"
 #include "UObject/ConstructorHelpers.h"
 
 UExplorerLocomotion::UExplorerLocomotion()
@@ -95,6 +96,13 @@ void UExplorerLocomotion::UpdatePose(float Delta)
 {
     ACharacter* Owner = CastChecked<ACharacter>(GetOwner());
     auto* Mesh = Owner->GetMesh();
+    // 冲刺意图短暂保持：0 体力时 bWantsToSprint 会随体力恢复/消耗周期抖动，避免动画跟着逐帧重播。
+    const AMyCharacter* Explorer = Cast<AMyCharacter>(Owner);
+    const bool bSprinting = Explorer && Explorer->IsSprinting();
+    if (Explorer)
+    {
+        SprintIntentRemaining = bSprinting ? 0.15f : FMath::Max(0.f, SprintIntentRemaining - Delta);
+    }
     if (Attack)
     {
         if (Owner->HasAuthority()) Owner->SetActorRotation(FRotator(0, Owner->GetControlRotation().Yaw, 0));
@@ -142,9 +150,15 @@ void UExplorerLocomotion::UpdatePose(float Delta)
         else
         {
             bLoop = true;
-            if (Speed > 5.f)
+            // 起步阈值高于停止阈值：贴墙/减速时速度会在 5 附近抖，原来会在待机与行走间每帧来回切、反复重播走路。
+            const bool bWasIdle = (Current == Idle);
+            if (Speed > (bWasIdle ? 20.f : 5.f))
             {
-                const bool bRun = Speed > (Current == Run ? 620.f : 650.f);
+                // 跑/走看“是否按住冲刺”，不看绝对速度：碰撞/减速会让冲刺速度掉到 600 左右，
+                // 原来的 650/620 硬阈值会在边界反复 Run↔Walk，每切一次都从第 0 帧重播奔跑。
+                const bool bRun = Explorer
+                    ? (bSprinting || SprintIntentRemaining > 0.f)
+                    : Speed > (Current == Run ? 620.f : 650.f);
                 Next = bRun ? Run : Walk;
                 Rate = FMath::Clamp(Speed / (bRun ? 720.f : 360.f), .55f, 1.7f);
             }
