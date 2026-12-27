@@ -4,6 +4,8 @@
 #include "Gameplay/RuinsPuzzleSubsystem.h"
 #include "Gameplay/RuinsPuzzleActors.h"
 #include "Gameplay/ExtractionActors.h"
+#include "Gameplay/RaidLoot.h"
+#include "Inventory/InventoryComponent.h"
 #include "Characters/RuinsMapCharacter.h"
 #include "Engine/World.h"
 #include "Engine/Level.h"
@@ -48,6 +50,25 @@ FVector NoteSpot(UWorld* World, const FVector& Anchor, float Radius, FRandomStre
     }
     const FVector Candidate = RingOffset(Anchor, Radius, Random);
     return FVector(Candidate.X, Candidate.Y, Anchor.Z + FallbackLift);
+}
+
+// 把一张箱源纸条物品放进容器的 Loot 网格：先按物品池尺寸准备格子与物品表，再用 ReceiveLoot 找空位，
+// 绝不覆盖已有物品；且放在物品池 Roll 之前（Roll 只会绕开已占格，不会挤掉纸条）。
+bool AddChestNoteItem(AExtractionChest* Chest, FName ItemID, int32& OutX, int32& OutY)
+{
+    OutX = OutY = INDEX_NONE;
+    if (!Chest || !Chest->Loot || ItemID.IsNone()) return false;
+    const URaidLootSettings* Settings = GetDefault<URaidLootSettings>();
+    const FRaidLootPool* Pool = Settings ? Settings->Find(Chest->LootPool) : nullptr;
+    if (!Pool) return false;
+    UInventoryComponent* Loot = Chest->Loot;
+    Loot->GridWidth = FMath::Clamp(Pool->Width, 1, 8);
+    Loot->GridHeight = FMath::Clamp(Pool->Height, 1, 9);
+    if (!Loot->ItemTable && Settings) Loot->ItemTable = Settings->ItemDefinitions.LoadSynchronous();
+    if (Loot->ReceiveLoot(ItemID, 1) <= 0) return false;
+    for (const FInventoryItem& Item : Loot->GetGridItems())
+        if (Item.ItemID == ItemID) { OutX = Item.GridX; OutY = Item.GridY; break; }
+    return true;
 }
 
 // 地图中心：优先导航世界包围盒，其次可见关卡静态网格包围盒；XY 取包围盒中心，Z 用向下射线贴地。
@@ -176,22 +197,33 @@ bool URuinsPuzzleSubsystem::EnsureInitialized()
     NewChest->EnsureVault();
     Chest = NewChest;
 
-    // 容器洗牌：每张箱源纸条绑定不同容器；不足 4 个时用尽全部，其余放到中央密码箱旁并报退化。
+    // 容器洗牌：每张箱源纸条绑定不同容器并放进该容器 Loot 的格子；不足 4 个或放不下时，
+    // 剩余纸条仍退化到中央密码箱旁的世界拾取物并报退化。
     for (int32 Index = Containers.Num() - 1; Index > 0; --Index)
         Containers.Swap(Index, Random.RandRange(0, Index));
     int32 Bound = 0;
+    int32 NextContainer = 0;
     int32 Degraded = 0;
     for (int32 NoteIndex = 0; NoteIndex < Notes.Num(); ++NoteIndex)
     {
         if (Notes[NoteIndex].Source != ERuinsPuzzleNoteSource::Chest) continue;
         if (Notes[NoteIndex].State != ERuinsPuzzleNoteState::Pending) continue;
-        if (Bound < Containers.Num() && Bound < NotesPerSource)
+        bool bPlaced = false;
+        while (NextContainer < Containers.Num() && Bound < NotesPerSource)
         {
-            AExtractionChest* Host = Containers[Bound++];
-            const FVector Spot = NoteSpot(World, Host->GetActorLocation(), Random.FRandRange(85.f, 120.f), Random, Host, 30.f);
-            SpawnNoteActor(NoteIndex, Spot, FString::Printf(TEXT("容器:%s"), *Host->GetName()));
+            AExtractionChest* Host = Containers[NextContainer++];
+            int32 GridX = INDEX_NONE, GridY = INDEX_NONE;
+            if (!AddChestNoteItem(Host, Notes[NoteIndex].ItemID, GridX, GridY)) continue;
+            Notes[NoteIndex].State = ERuinsPuzzleNoteState::Spawned;
+            Notes[NoteIndex].Host = FString::Printf(TEXT("容器:%s"), *Host->GetName());
+            Host->SyncLoot(); // 立刻写进本局搜刮记录，容器流送卸载/重载也不丢纸条
+            ++Bound;
+            bPlaced = true;
+            UE_LOG(LogTemp, Display, TEXT("[Puzzle] 箱源纸条[%d] 已放入容器：容器=%s 物品=%s 格子=(%d,%d) 第 %d 位"),
+                NoteIndex, *Host->GetName(), *Notes[NoteIndex].ItemID.ToString(), GridX, GridY, Notes[NoteIndex].Slot + 1);
+            break;
         }
-        else
+        if (!bPlaced)
         {
             ++Degraded;
             const FVector Spot = NoteSpot(World, ChestLocation, Random.FRandRange(130.f, 180.f), Random, nullptr, 25.f);
@@ -205,7 +237,7 @@ bool URuinsPuzzleSubsystem::EnsureInitialized()
     UE_LOG(LogTemp, Display, TEXT("[Puzzle] 中央密码箱：位置=%s 中心取法=%s 奖励容器=%s（%dx%d）"),
         *ChestLocation.ToCompactString(), *CenterSource, bVaultReady ? TEXT("已生成") : TEXT("缺失"),
         ARuinsCryptexChest::RewardWidth, ARuinsCryptexChest::RewardHeight);
-    UE_LOG(LogTemp, Display, TEXT("[Puzzle] 纸条分配：共 %d 张 = 箱源 %d + 怪源 %d；每位置 2 张；可见候选容器=%d；已绑定容器=%d；退化补位=%d；怪源待掉落=%d"),
+    UE_LOG(LogTemp, Display, TEXT("[Puzzle] 纸条分配：共 %d 张 = 箱源 %d + 怪源 %d；每位置 2 张；可见候选容器=%d；已放入容器=%d；退化补位=%d；怪源待掉落=%d"),
         Notes.Num(), NotesPerSource, NotesPerSource, Containers.Num(), Bound, Degraded, GetPendingMonsterNotes());
     for (const int32 Index : {0, 1, 2, 3})
         if (Notes.IsValidIndex(Index))

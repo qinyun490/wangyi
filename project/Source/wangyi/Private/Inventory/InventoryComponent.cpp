@@ -1,4 +1,5 @@
 #include "Inventory/InventoryComponent.h"
+#include "Inventory/InventoryPuzzleNotes.h"
 #include "Engine/DataTable.h"
 #include "Systems/MJGameConfigData.h"
 
@@ -72,6 +73,8 @@ const FItemDefinition* UInventoryComponent::GetDefinition(FName ItemID) const
         return Entries;
     }();
     for(const auto& D:Gear) if(D.ItemID==ItemID) return &D;
+    // 关卡解密纸条：只存在于代码兜底，不依赖物品总表资产；拾取后由子系统自动消耗。
+    if (const FItemDefinition* Note = FindPuzzleNoteDefinition(ItemID)) return Note;
     if (ItemID == TEXT("RuinsShard"))
 	{
 		static const FItemDefinition Shard = [] {

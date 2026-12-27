@@ -146,6 +146,8 @@ private:
     TWeakObjectPtr<ARuinsCryptexChest> PasswordChest;
     bool bCursorBeforePassword = false;
     void SubmitPasswordFromPanel(const FString& Code);
+    /** 背包里的密码纸条物品自动计入线索并消耗（仅权威端调用）。 */
+    void ConsumePuzzleNoteItems();
     bool CanControl() const;
     bool CanExplore() const;
     bool ResolveRaidContainer(const FRaidContainerRef& Ref, UInventoryComponent*& OutInventory,

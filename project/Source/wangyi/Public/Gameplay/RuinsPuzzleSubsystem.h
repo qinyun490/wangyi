@@ -1,4 +1,4 @@
-// 系统：关卡解密 / 职责：一次 raid 一套的密码箱谜题——随机 4 位密码、8 张线索纸条（每位 2 张：箱 1 怪 1）、3 次尝试与永久锁死、地图中心密码箱与纸条生成 / 信号：无 / 方法：Get, GenerateCode, ResetForRaid, SubmitCode, RevealNote, GetClueCode, GetStatusText, EnsureInitialized, NotifyEnemyDied, CollectNote / 依赖：UWorldSubsystem, ARuinsCryptexChest, ARuinsPasswordNote, AExtractionChest, ARuinsMapCharacter
+// 系统：关卡解密 / 职责：一次 raid 一套的密码箱谜题——随机 4 位密码、8 张线索纸条（每位 2 张：箱 1 怪 1）、3 次尝试与永久锁死、地图中心密码箱与纸条生成、纸条物品按 ItemID 揭示 / 信号：无 / 方法：Get, GenerateCode, ResetForRaid, SubmitCode, RevealNote, RevealNoteByItem, ConsumeNoteItem, GetClueCode, GetStatusText, EnsureInitialized, NotifyEnemyDied, CollectNote / 依赖：UWorldSubsystem, ARuinsCryptexChest, ARuinsPasswordNote, AExtractionChest, ARuinsMapCharacter, UInventoryComponent
 // 挂载场景：L_Ruins_v009 raid；ARuinsMapGameMode::Tick 每秒调用 EnsureInitialized，怪物死亡与纸条交互时调用对应入口
 #pragma once
 
@@ -11,6 +11,7 @@ class AExtractionChest;
 class ARuinsCryptexChest;
 class ARuinsMapCharacter;
 class ARuinsPasswordNote;
+class UInventoryComponent;
 
 UENUM(meta=(DisplayName="密码纸条来源"))
 enum class ERuinsPuzzleNoteSource : uint8
@@ -46,6 +47,8 @@ struct FRuinsPuzzleNote
     ERuinsPuzzleNoteState State = ERuinsPuzzleNoteState::Pending;
     TWeakObjectPtr<ARuinsPasswordNote> Actor;
     FString Host;
+    /** 箱源纸条对应的背包物品 ID（PuzzleNote1..4，按 Slot 对应）；怪源纸条仍用世界拾取物，为空。 */
+    FName ItemID = NAME_None;
 };
 
 /** 输入面板的 4 位数字缓冲：追加/退格/清空都只是 UI 状态，与尝试次数无关。 */
@@ -85,6 +88,14 @@ public:
     void ResetForRaid(FRandomStream& Random);
     ERuinsPuzzleCodeResult SubmitCode(const FString& Input);
     bool RevealNote(int32 NoteIndex);
+    /** 第 Slot 位箱源纸条的物品 ID（PuzzleNote1..4）；非法位返回 None。 */
+    static FName MakeNoteItemID(int32 Slot);
+    /** 按纸条物品 ID 找纸条下标（只匹配箱源纸条）；找不到返回 INDEX_NONE。 */
+    int32 FindNoteIndexByItem(FName ItemID) const;
+    /** 按纸条物品 ID 揭示线索；已揭示时幂等（仍返回 true）。非纸条物品返回 false。 */
+    bool RevealNoteByItem(FName ItemID);
+    /** 把玩家背包里的一张纸条物品计入线索并消耗；成功返回 true，OutNoteIndex 为纸条下标。 */
+    bool ConsumeNoteItem(UInventoryComponent* Inventory, int32 UID, int32& OutNoteIndex);
     FString GetClueCode() const;
     bool IsCodeFullyKnown() const;
     int32 GetKnownDigit(int32 Slot) const;

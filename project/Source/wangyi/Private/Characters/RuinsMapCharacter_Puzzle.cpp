@@ -4,6 +4,7 @@
 #include "Characters/RuinsMapCharacter.h"
 #include "Gameplay/RuinsPuzzleActors.h"
 #include "Gameplay/RuinsPuzzleSubsystem.h"
+#include "Inventory/InventoryComponent.h"
 #include "UI/RuinsPasswordPanel.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/GameViewportClient.h"
@@ -68,6 +69,39 @@ void ARuinsMapCharacter::ClosePasswordPanel(bool bCancelled)
     if (MinimapPanel) MinimapPanel->SetVisibility(EVisibility::HitTestInvisible);
     // 取消(Esc/取消按钮)只关面板：没有调用 SubmitCode，尝试次数保持原样。
     if (bCancelled) ShowNotice(TEXT("已取消输入 · 密码尝试次数未消耗"));
+}
+
+void ARuinsMapCharacter::ConsumePuzzleNoteItems()
+{
+    if (!HasAuthority() || !InventoryComponent) return;
+    URuinsPuzzleSubsystem* Puzzle = URuinsPuzzleSubsystem::Get(this);
+    if (!Puzzle) return;
+    // 先按 UID 快照要处理的纸条，边遍历边改网格会破坏下标。只扫玩家自己的背包，不碰容器 Loot。
+    TArray<int32> NoteUIDs;
+    for (const FInventoryItem& Item : InventoryComponent->GetGridItems())
+        if (Puzzle->FindNoteIndexByItem(Item.ItemID) != INDEX_NONE) NoteUIDs.Add(Item.UID);
+    for (const int32 UID : NoteUIDs)
+    {
+        FInventoryItem Item;
+        if (!InventoryComponent->FindItem(UID, Item)) continue;
+        const int32 NoteIndex = Puzzle->FindNoteIndexByItem(Item.ItemID);
+        if (NoteIndex == INDEX_NONE) continue;
+        const int32 Slot = Puzzle->GetNoteSlot(NoteIndex);
+        const bool bNewlyKnown = Puzzle->GetKnownDigit(Slot) < 0;
+        int32 ConsumedIndex = INDEX_NONE;
+        // ConsumeNoteItem 失败（例如物品刚被移走）时不发提示，下一次 Tick 再处理。
+        if (!Puzzle->ConsumeNoteItem(InventoryComponent, UID, ConsumedIndex)) continue;
+        const int32 Digit = Puzzle->GetKnownDigit(Slot);
+        NotifyRaidInteraction(FString::Printf(TEXT("密码纸条：第 %d 位是 %c"), Slot + 1, TCHAR('0' + Digit)));
+        if (bNewlyKnown)
+        {
+            int32 Known = 0;
+            for (int32 Index = 0; Index < URuinsPuzzleSubsystem::CodeLength; ++Index)
+                if (Puzzle->GetKnownDigit(Index) >= 0) ++Known;
+            UE_LOG(LogTemp, Display, TEXT("[Puzzle] 纸条物品已自动消耗：物品=%s 第 %d 位；已揭示 %d / %d 位"),
+                *Item.ItemID.ToString(), Slot + 1, Known, URuinsPuzzleSubsystem::CodeLength);
+        }
+    }
 }
 
 void ARuinsMapCharacter::SubmitPasswordFromPanel(const FString& Code)

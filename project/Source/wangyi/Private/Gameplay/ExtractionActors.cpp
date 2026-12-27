@@ -46,12 +46,12 @@ AExtractionChest::AExtractionChest()
  Loot=CreateDefaultSubobject<UInventoryComponent>(TEXT("Loot"));Loot->Slots.Reset();
  PrimaryActorTick.bCanEverTick=true;
 }
-// 交互三件套保留 develop 这版：头文件里 IInteractableInterface 的三个 override 声明着，
-// 没有定义会链接期炸；main 侧改成了 CanSearch + 储物面板，但那三个 override 仍然要有人实现。
+// 旧接口三件套保留给守卫/Boss/旧交互组件：玩家 E 链路的 UInteractionComponent 会兼容调用它。
+// 已开启的容器仍可再次交互（“查看容器”）：FinishSearch/Open 对 bOpened 已有“只观察不重掷”的分支。
 bool AExtractionChest::CanInteract_Implementation(AActor* Interactor) const
 {
  if (!Interactor) return false;
- if (bOpened || bLocked) return false;
+ if (bLocked) return false;
  ACombatCharacter* Player=Cast<ACombatCharacter>(Interactor);
  if (!Player || Player->Health<=0.f) return false;
  return GetDistanceTo(Player) <= 200.f;
@@ -60,7 +60,7 @@ bool AExtractionChest::CanInteract_Implementation(AActor* Interactor) const
 FText AExtractionChest::GetPrompt_Implementation() const
 {
  if (bLocked) return FText::FromString(TEXT("箱子已锁定"));
- if (bOpened) return FText::FromString(TEXT("已开启"));
+ if (bOpened) return FText::FromString(TEXT("查看容器"));
  return FText::FromString(TEXT("开启宝箱"));
 }
 

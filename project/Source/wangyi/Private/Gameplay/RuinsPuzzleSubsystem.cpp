@@ -2,6 +2,7 @@
 // 挂载场景：随 URuinsPuzzleSubsystem 编译；世界侧生成/钩子见 RuinsPuzzleWorld.cpp
 
 #include "Gameplay/RuinsPuzzleSubsystem.h"
+#include "Inventory/InventoryComponent.h"
 #include "Engine/World.h"
 
 static TAutoConsoleVariable<int32> CVarRuinsPuzzleDebugCode(
@@ -39,8 +40,10 @@ void URuinsPuzzleSubsystem::ResetForRaid(FRandomStream& Random)
         Note.Slot = Slot;
         Note.Digit = SecretCode[Slot];
         Note.Source = ERuinsPuzzleNoteSource::Chest;
+        Note.ItemID = MakeNoteItemID(Slot);
         ChestNotes.Add(Note);
         Note.Source = ERuinsPuzzleNoteSource::Monster;
+        Note.ItemID = NAME_None;
         MonsterNotes.Add(Note);
     }
     auto Shuffle = [&Random](TArray<FRuinsPuzzleNote>& Items)
@@ -95,6 +98,44 @@ bool URuinsPuzzleSubsystem::RevealNote(int32 NoteIndex)
     if (KnownDigits.Num() != CodeLength) KnownDigits.Init(-1, CodeLength);
     KnownDigits[Note.Slot] = int32(Note.Digit - TEXT('0'));
     Note.State = ERuinsPuzzleNoteState::Collected;
+    return true;
+}
+
+FName URuinsPuzzleSubsystem::MakeNoteItemID(int32 Slot)
+{
+    return Slot >= 0 && Slot < CodeLength
+        ? FName(*FString::Printf(TEXT("PuzzleNote%d"), Slot + 1)) : NAME_None;
+}
+
+int32 URuinsPuzzleSubsystem::FindNoteIndexByItem(FName ItemID) const
+{
+    if (ItemID.IsNone()) return INDEX_NONE;
+    for (int32 Index = 0; Index < Notes.Num(); ++Index)
+        if (Notes[Index].ItemID == ItemID) return Index;
+    return INDEX_NONE;
+}
+
+bool URuinsPuzzleSubsystem::RevealNoteByItem(FName ItemID)
+{
+    const int32 Index = FindNoteIndexByItem(ItemID);
+    if (Index == INDEX_NONE) return false;
+    // RevealNote 对已拾取的纸条返回 false；这里把“线索已经知道”视为幂等成功。
+    RevealNote(Index);
+    return GetKnownDigit(Notes[Index].Slot) >= 0;
+}
+
+bool URuinsPuzzleSubsystem::ConsumeNoteItem(UInventoryComponent* Inventory, int32 UID, int32& OutNoteIndex)
+{
+    OutNoteIndex = INDEX_NONE;
+    if (!Inventory) return false;
+    FInventoryItem Item;
+    if (!Inventory->FindItem(UID, Item)) return false;
+    const int32 Index = FindNoteIndexByItem(Item.ItemID);
+    if (Index == INDEX_NONE) return false;
+    // 先记线索再消耗；消耗失败时物品仍在背包，下一次 Tick 会重试且不会重复发提示。
+    if (!RevealNoteByItem(Item.ItemID)) return false;
+    if (!Inventory->ConsumeOne(Item.ItemID, Item.UID)) return false;
+    OutNoteIndex = Index;
     return true;
 }
 

@@ -1,5 +1,6 @@
 #include "Gameplay/InteractionComponent.h"
 #include "Gameplay/Interactable.h"
+#include "Interaction/IInteractableInterface.h"
 #include "Engine/World.h"
 #include "Engine/Level.h"
 #include "EngineUtils.h"
@@ -15,18 +16,73 @@ constexpr float AimRadius = 60.f;
 // 容器外观、地面等紧贴目标的命中点视为目标自身，不算遮挡。
 constexpr float TargetSurfaceAllowance = 50.f;
 
+// 新接口 IInteractable 是玩家 E 链路的主口径；地图上既有的 AExtractionChest 等仍实现旧
+// IInteractableInterface。这里做一层只读适配，避免给同一 Actor 同时挂两套同名 BlueprintNativeEvent
+// （UHT 会冲突），也不改动旧接口本身。
+bool SupportsInteraction(AActor* Actor)
+{
+    return Actor && (Actor->Implements<UInteractable>() || Actor->Implements<UInteractableInterface>());
+}
+
+bool CanInteractWith(AActor* Target, AActor* Interactor)
+{
+    if (!Target) return false;
+    if (Target->Implements<UInteractable>())
+        return IInteractable::Execute_CanInteract(Target, Interactor);
+    if (Target->Implements<UInteractableInterface>())
+        return IInteractableInterface::Execute_CanInteract(Target, Interactor);
+    return false;
+}
+
+FString InteractionTextOf(AActor* Target, AActor* Interactor)
+{
+    if (!Target) return FString();
+    if (Target->Implements<UInteractable>())
+        return IInteractable::Execute_GetInteractionText(Target, Interactor);
+    if (Target->Implements<UInteractableInterface>())
+    {
+        const FString Text = IInteractableInterface::Execute_GetPrompt(Target).ToString();
+        // 旧接口的提示不带按键前缀，HUD 只识别 "E  " 开头的提示。
+        return Text.IsEmpty() || Text.StartsWith(TEXT("E  ")) ? Text : FString::Printf(TEXT("E  %s"), *Text);
+    }
+    return FString();
+}
+
+float InteractionRadiusOf(AActor* Target)
+{
+    if (!Target) return 0.f;
+    if (Target->Implements<UInteractable>())
+        return IInteractable::Execute_GetInteractionRadius(Target);
+    // 旧接口没有半径；地图容器/金币的旧 CanInteract 都按约 200cm 判定。
+    return Target->Implements<UInteractableInterface>() ? 200.f : 0.f;
+}
+
 FVector InteractionLocationOf(AActor* Target)
 {
-    const FVector Location = IInteractable::Execute_GetInteractionLocation(Target);
-    return Location.IsNearlyZero() ? Target->GetActorLocation() : Location;
+    if (!Target) return FVector::ZeroVector;
+    if (Target->Implements<UInteractable>())
+    {
+        const FVector Location = IInteractable::Execute_GetInteractionLocation(Target);
+        return Location.IsNearlyZero() ? Target->GetActorLocation() : Location;
+    }
+    return Target->GetActorLocation();
+}
+
+void ExecuteInteraction(AActor* Target, AActor* Interactor)
+{
+    if (!Target) return;
+    if (Target->Implements<UInteractable>())
+        IInteractable::Execute_Interact(Target, Interactor);
+    else if (Target->Implements<UInteractableInterface>())
+        IInteractableInterface::Execute_Interact(Target, Interactor);
 }
 
 AActor* ResolveInteractableFromHit(AActor* HitActor)
 {
     for (int32 Depth = 0; HitActor && Depth < 4; ++Depth)
     {
-        if (HitActor->Implements<UInteractable>()) return HitActor;
-        if (AActor* Owner = HitActor->GetOwner(); Owner && Owner->Implements<UInteractable>()) return Owner;
+        if (SupportsInteraction(HitActor)) return HitActor;
+        if (AActor* Owner = HitActor->GetOwner(); SupportsInteraction(Owner)) return Owner;
         HitActor = HitActor->GetAttachParentActor();
     }
     return nullptr;
@@ -95,7 +151,7 @@ void UInteractionComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void UInteractionComponent::RegisterCandidate(AActor* Actor)
 {
-    if (!IsValid(Actor) || !Actor->Implements<UInteractable>()) return;
+    if (!IsValid(Actor) || !SupportsInteraction(Actor)) return;
     for (const TWeakObjectPtr<AActor>& Existing : Candidates)
         if (Existing.Get() == Actor) return;
     Candidates.Add(Actor);
@@ -186,7 +242,7 @@ bool UInteractionComponent::DetectTarget(AActor*& OutTarget, FString& OutPrompt)
         Eye + Direction * TraceDistance, ECC_Visibility, Query);
     AActor* HitTarget = bHit ? ResolveInteractableFromHit(Hit.GetActor()) : nullptr;
     const float HitDistance = bHit ? Hit.Distance : TNumericLimits<float>::Max();
-    if (HitTarget && !IInteractable::Execute_CanInteract(HitTarget, Owner)) HitTarget = nullptr;
+    if (HitTarget && !CanInteractWith(HitTarget, Owner)) HitTarget = nullptr;
 
     // 没有碰撞的交互对象：同一条相机射线与它们的交互位置求交，不做全场景扫描。
     AActor* RayTarget = nullptr;
@@ -195,8 +251,8 @@ bool UInteractionComponent::DetectTarget(AActor*& OutTarget, FString& OutPrompt)
     {
         AActor* Candidate = Candidates[Index].Get();
         if (!Candidate) continue; // 失效引用直接跳过；列表只保存弱引用，不做额外分配。
-        if (Candidate == Owner || Candidate == HitTarget || !Candidate->Implements<UInteractable>()) continue;
-        if (!IInteractable::Execute_CanInteract(Candidate, Owner)) continue;
+        if (Candidate == Owner || Candidate == HitTarget || !SupportsInteraction(Candidate)) continue;
+        if (!CanInteractWith(Candidate, Owner)) continue;
 
         const FVector Location = InteractionLocationOf(Candidate);
         FVector Closest;
@@ -214,11 +270,11 @@ bool UInteractionComponent::DetectTarget(AActor*& OutTarget, FString& OutPrompt)
     if (!Target) return false;
 
     // 与服务器使用同一距离公式，避免射线比目标交互半径更长时提示出会被拒绝的目标。
-    const float Reach = IInteractable::Execute_GetInteractionRadius(Target) + ServerRangePadding;
+    const float Reach = InteractionRadiusOf(Target) + ServerRangePadding;
     if (FVector::DistSquared(Owner->GetActorLocation(), InteractionLocationOf(Target)) > FMath::Square(Reach))
         return false;
 
-    const FString Prompt = IInteractable::Execute_GetInteractionText(Target, Owner);
+    const FString Prompt = InteractionTextOf(Target, Owner);
     if (Prompt.IsEmpty()) return false;
 
     OutTarget = Target;
@@ -261,7 +317,7 @@ bool UInteractionComponent::HandleAuthorityInteract(AActor* Candidate, int32 Req
     AActor* Owner = GetOwner();
     LastAuthoritySeconds = GetWorld()->GetTimeSeconds();
     ActiveRequestId = RequestId;
-    IInteractable::Execute_Interact(Candidate, Owner);
+    ExecuteInteraction(Candidate, Owner);
     ActiveRequestId = 0;
     return true;
 }
@@ -271,13 +327,13 @@ bool UInteractionComponent::ValidateAuthorityTarget(AActor* Candidate) const
     AActor* Owner = GetOwner();
     UWorld* World = GetWorld();
     if (!Owner || !Owner->HasAuthority() || !World) return false;
-    if (!IsValid(Candidate) || !Candidate->Implements<UInteractable>()) return false;
+    if (!IsValid(Candidate) || !SupportsInteraction(Candidate)) return false;
 
     // 目标自身的资格检查（是否上锁、是否已开启、玩家是否存活等）。
-    if (!IInteractable::Execute_CanInteract(Candidate, Owner)) return false;
+    if (!CanInteractWith(Candidate, Owner)) return false;
 
     const FVector TargetLocation = InteractionLocationOf(Candidate);
-    const float Radius = IInteractable::Execute_GetInteractionRadius(Candidate) + ServerRangePadding;
+    const float Radius = InteractionRadiusOf(Candidate) + ServerRangePadding;
     if (FVector::DistSquared(Owner->GetActorLocation(), TargetLocation) > FMath::Square(Radius))
         return false;
 

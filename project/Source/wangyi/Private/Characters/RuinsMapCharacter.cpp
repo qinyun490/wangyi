@@ -180,6 +180,8 @@ bool ARuinsMapCharacter::CanContinueItemUse() const
 void ARuinsMapCharacter::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    // 纸条物品种类只在背包里短暂存在：拿到手即由权威端消耗并计入线索（不占格、不留在背包）。
+    if (HasAuthority()) ConsumePuzzleNoteItems();
     // 服务器与客户端都用 GAS 的负重倍率设置 CMC 的 MaxWalkSpeed；预测与权威模拟取同一速度。
     if (const URuinsAttributes* Stats = GetVitals())
     {
