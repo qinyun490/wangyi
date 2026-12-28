@@ -45,6 +45,7 @@ public:
         // true = 本队由"随机边缘出生 → 自动路径 → 另一侧离场"生成：Points 是**运行时临时点位**，
         // 离场/清队时必须 Destroy，不能像旧固定路线那样留着（那些点属于关卡）。
         bool bEdgeTransit = false;
+        bool bBossSquad = false;       // 首领巡逻队（单只 Ranged/Heavy/Support）还是小怪巡逻队（L0 2026-12-29）
         int32 SpawnEdge = -1;          // 出生边（0=西/1=东/2=南/3=北）
         int32 DestEdge = -1;           // 目的地边
         float SpawnTimeSeconds = 0.f;  // 生成时刻：离场日志的"用时"
@@ -314,8 +315,14 @@ private:
     bool TrySpawnOne(bool bDungeon);
 
     // ==== 边缘过境（Ruins.SquadMode=1，实现见 RuinsSquadDirector_Edge.cpp）====
-    // 从随机边缘生成一支：取样 → 导航吸附 → 临时路点 → 编制 → 记日志
-    bool TrySpawnEdgeSquad(bool bDungeon);
+    // 从指定层的"离玩家最近边界"生成一支：边界取样 → 导航吸附 → 临时路点 → 两种队型 → 记日志
+    bool TrySpawnEdgeSquad(int32 LayerIndex);
+
+    // 玩家 Z 最接近哪一层的可走范围（地表/地下优先玩家所在层）；无可用层返回 -1
+    int32 PickEdgeLayerForPlayer(const FVector& PlayerLocation);
+
+    // 场上存活边缘队数（地表+地下、两种队型合计）：达到 Ruins.SquadMaxCount 后不再刷新
+    int32 CountEdgeSquads() const;
 
     // 本层可走范围缓存（导航边界优先；只查一次，后续取样不再查导航）
     void CacheLevelBounds(FLevelRoutes& Layer);
@@ -345,15 +352,9 @@ private:
     FMarchSteerResult SteerMarchActor(AActor* Actor, const FVector& TargetLocation, float MaxStepCm,
         const FRotator& TargetRotation, float PreferredAngleDeg, const TArray<AActor*>* IgnoredActors = nullptr) const;
 
-
     // 生成路径时逐段胶囊扫掠预检：被挡就尝试中点 V 形绕行 / 整段横向偏移插点；OutRepaired/OutUnrepaired 记修正与未修正段数
     bool RepairMarchPath(UWorld* World, TArray<FVector>& Path, float Radius, float HalfHeight,
         int32& OutRepaired, int32& OutUnrepaired) const;
-
-    // 玩家附近的动态加载（L0 2026-12-16，实现见 RuinsSquadDirector_LoadRange.cpp）：
-    // 任一成员离玩家超过 Ruins.UnloadRadius → 整队销毁 + 临时点位走 DestroyTempPoint 清理 + 关闭 FSquad 条目。
-    // 不受冻结状态影响（冻结推进只负责 LoadRadius 外、Unload 内那段）。返回卸载的队数
-    int32 TickUnloadFarSquads();
 
     // 销毁一支边缘队本次生成的临时路点（旧固定路线的点位属于关卡，绝不销毁）
     void ReleaseSquadPoints(FSquad& Squad);

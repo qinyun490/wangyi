@@ -219,7 +219,7 @@ void ARuinsSquadDirector::AuditTempPoints(float DeltaSeconds)
             }
         }
 
-        // 动态加载自证（L0 2026-12-16）：场上队伍成员离玩家的最远距离应始终 <= Ruins.UnloadRadius
+        // 存活统计自证：最远距离只作观测（2026-12-29 起边缘队不再按玩家距离卸载，走到目的地边界才离场）
         float FarthestCm = -1.f;
         if (const APlayerController* PC = World->GetFirstPlayerController())
         {

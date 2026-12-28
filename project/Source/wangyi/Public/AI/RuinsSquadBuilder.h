@@ -1,8 +1,10 @@
-// 系统：刷怪 / 职责：遗迹巡逻编队生成——把巡逻单位从"单体"改成"有编制的队伍"：先定队伍总人数再按比例分型（侦察/支援/基础/远程），沿 ARuinsPatrolPoint 路点路线刷出；强力型不进队、单独刷；地下层按总数封顶 / 信号：无 / 方法：ComposeSquad, SpawnSquadsForLevel / 依赖：ARuinsPatrolPoint, AMJEnemy_*, ULevel
-// 挂载场景：由 ARuinsMapGameMode 在子关卡加载后调用（替代原先 ARuinsPatrolGuard::Populate 的单体刷法）
+// 系统：刷怪 / 职责：遗迹巡逻编队生成——旧固定点位模式按比例编队；边缘过境两种队型（小怪队=无首领的 Basic/Scout 较多只、首领队=单只 Ranged/Heavy/Support）与首领概率、路径起点刷队 / 信号：无 / 方法：ComposeSquad, ComposeEdgeSquad, RollEdgeSquadKind, BuildEdgeSquadOnPath, SpawnSquadsForLevel / 依赖：ARuinsPatrolPoint, AMJEnemy_*, ULevel, FRandomStream
+// 挂载场景：由 ARuinsMapGameMode 在子关卡加载后调用（旧模式）；边缘过境由 ARuinsSquadDirector::TrySpawnEdgeSquad 调用
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Math/RandomStream.h"
+#include "Templates/SubclassOf.h"
 
 class ARuinsPatrolPoint;
 class AEnemyCharacter;
@@ -11,7 +13,7 @@ class ULevel;
 /**
  * 巡逻编队生成器。
  *
- * 口径（需求方 2026-12-02 定）：
+ * 口径（需求方 2026-12-02 定，**仅旧固定点位模式 Ruins.SquadMode=0**）：
  *   1. 所有怪只有五种类型：基础 / 远程 / 支援 / 侦察 / 强力；
  *   2. 寻路复用巡逻守卫那套路点（ARuinsPatrolPoint），不再另起一套；
  *   3. 巡逻单位从"单体"变成"队伍"：侦察 1~3、支援 1、基础 3~5、远程 1~5；
@@ -19,6 +21,7 @@ class ULevel;
  *   5. 地下层按总数封顶，减少地下怪物数量。
  *
  * 队伍规模按"先定总人数再按比例分型"取，避免直接随机出 14 只挤在窄路上（会互顶）。
+ * 边缘过境（默认）另行按 ESquadKind 分两种队型，见 ComposeEdgeSquad。
  */
 class WANGYI_API FRuinsSquadBuilder
 {
@@ -48,6 +51,24 @@ public:
     static constexpr int32 SquadSizeMedium = 9;
     static constexpr int32 SquadSizeLarge = 12;
 
+    /** 边缘过境的两种巡逻队（L0 2026-12-29） */
+    enum class ESquadKind : uint8
+    {
+        Normal,   // 小怪巡逻队：不含首领，Basic(M01) + Scout(M02)，数量较多
+        Boss      // 首领巡逻队：只有 1 只，从 Ranged(B01)/Heavy(B02)/Support(H01) 随机
+    };
+
+    /** 边缘过境刷新掷骰：Stream.FRand() < BossChance 则首领队；概率夹到 [0,1]（纯函数，可单测） */
+    static ESquadKind RollEdgeSquadKind(float BossChance, FRandomStream& Stream);
+
+    /**
+     * 边缘过境的两种队型构成（纯函数，可单测）：
+     *  - Normal：只含 Basic + Scout，成员数在 NormalSize 的 ±2 内随机（默认 12 → 10~14），至少各 1 只
+     *  - Boss：恰好 1 只，从 Ranged / Heavy / Support 随机一种
+     */
+    static void ComposeEdgeSquad(ESquadKind Kind, int32 NormalSize, FRandomStream& Stream,
+        TArray<TSubclassOf<AEnemyCharacter>>& OutOrder);
+
     /**
      * 按"先定总人数再按比例分型"给出队伍构成，并把每型夹在需求方给的区间里：
      * 侦察 1~3 / 支援固定 1 / 基础 3~5 / 远程 1~5。
@@ -67,12 +88,13 @@ public:
         TArray<AEnemyCharacter*>& OutMembers, int32 MaxMembers = MAX_int32);
 
     /**
-     * 边缘过境专用：沿一条"临时生成的穿越路径"刷一支队伍。
-     * 与 BuildSquad 的差别只有站位——全体成员从**路径起点附近**一起进场（沿首段拉开），
-     * 不再按比例铺满整条路线；路线本身由队伍共享（领队走点、跟随者跟队）。
+     * 边缘过境专用：按两种队型沿一条"临时生成的穿越路径"刷一支队伍。
+     * 全体成员从**路径起点附近**一起进场（沿首段拉开），共享同一条路径；
+     * 多成员时第一个为领队，单只首领队不设跟随者。
      */
-    static int32 BuildSquadOnPath(ULevel* Level, const TArray<ARuinsPatrolPoint*>& Points, int32 Strength,
-        TArray<AEnemyCharacter*>& OutMembers, int32 MaxMembers = MAX_int32, bool bIncludeHeavy = false);
+    static int32 BuildEdgeSquadOnPath(ULevel* Level, const TArray<ARuinsPatrolPoint*>& Points,
+        ESquadKind Kind, int32 NormalSize, FRandomStream& Stream,
+        TArray<AEnemyCharacter*>& OutMembers, int32 MaxMembers = MAX_int32);
 
     /**
      * 扫一个子关卡里的路点、按路线刷编队。
@@ -86,6 +108,6 @@ private:
     static AEnemyCharacter* SpawnOnRoute(ULevel* Level, TSubclassOf<AEnemyCharacter> Class,
         const TArray<ARuinsPatrolPoint*>& Points, int32 StartIndex, float LateralOffset);
 
-    /** 在指定世界坐标刷一只（SpawnOnRoute / BuildSquadOnPath 共用；生成耗时计入仪表） */
+    /** 在指定世界坐标刷一只（SpawnOnRoute / BuildEdgeSquadOnPath 共用；生成耗时计入仪表） */
     static AEnemyCharacter* SpawnAtLocation(ULevel* Level, TSubclassOf<AEnemyCharacter> Class, const FVector& Location);
 };

@@ -1,8 +1,6 @@
-// 系统：刷怪 / 职责：边缘过境实现——随机边缘生成一支、临时路点落地、被 LOD 冻结时沿路径廉价推进、到另一侧边缘离场并清理临时点位 / 信号：无 / 方法：TickEdgeTransit, TrySpawnEdgeSquad, CacheLevelBounds, TickFrozenAdvance, TickExitDespawn, ReleaseSquadPoints, RemoveEmptySquads, EndPlay / 依赖：ARuinsSquadDirector, FRuinsSquadTransit, FRuinsSquadBuilder, ARuinsPatrolPoint, AEnemyCharacter, AMJEnemyBase, UNavigationSystemV1
-// 挂载场景：ARuinsSquadDirector::Tick 每帧调用（Ruins.SquadMode=1）；TickExitDespawn 从 RuinsSquadDirector.cpp 拆到这里（2026-12-10）
-
+// 系统：刷怪 / 职责：边缘过境实现——在离玩家最近的地图边界生成一支、临时路点落地、被 LOD 冻结时沿路径廉价推进、走到对侧地图边界才离场并清理临时点位 / 信号：无 / 方法：TickEdgeTransit, TrySpawnEdgeSquad, PickEdgeLayerForPlayer, CountEdgeSquads, CacheLevelBounds, TickFrozenAdvance, TickExitDespawn, ReleaseSquadPoints, RemoveEmptySquads, EndPlay / 依赖：ARuinsSquadDirector, FRuinsSquadTransit, FRuinsSquadBuilder, ARuinsPatrolPoint, AEnemyCharacter, AMJEnemyBase, UNavigationSystemV1
+// 挂载场景：ARuinsSquadDirector::Tick 每帧调用（Ruins.SquadMode=1）；2026-12-29 起不再按玩家距离卸载边缘队（走到目的地边界才离场）
 #include "AI/RuinsSquadDirector.h"
-
 #include "AI/BTTaskNode_Patrol.h"
 #include "AI/EnemyCharacter.h"
 #include "AI/RuinsPatrolPoint.h"
@@ -16,17 +14,19 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "NavigationSystem.h"
+#include "NavigationPath.h"
 #include "Systems/RuinsPerfStats.h"
-
 namespace
 {
-    // 导航吸附范围：边缘取样点常落在导航网格外沿，XY 给足 10 米才能吸到里侧的可走面
+    // 导航吸附范围：边界取样点常落在导航网格外沿，XY 给足 10 米才能吸到里侧的可走面
     const FVector EdgeProjectExtent(1000.f, 1000.f, 400.f);
     // 路径点自由空间检查：胶囊中心 = 地面点 + 半高(88) + 贴地余量(2)
     constexpr float EdgeCapsuleCenterLiftCm = 90.f;
+    // 预检失败会每 1 秒重试一次：日志限频到 5 秒一条，避免刷屏
+    double GLastEdgeRepairLogTime = -1000.0;
 
-    /** 2026-12-23 贴地：以玩家所在高度为参照向下打一条 WorldStatic 射线，把点落到地面。
-     *  防 ProjectPointToNavigation 在多层地形里飘到屋顶/上层平台 —— 之前路径点 Z 取包围盒中点，怪物就在天上飞。 */
+    /** 2026-12-23 贴地：以导航投影高度为参照向下打一条 WorldStatic 射线，把点落到地面。
+     *  防 ProjectPointToNavigation 在多层地形里飘到屋顶/上层平台。 */
     bool SnapPointToGround(UWorld* World, FVector& InOutPoint, float RefZ)
     {
         if (!World) return false;
@@ -42,15 +42,6 @@ namespace
             return true;
         }
         return false;
-    }
-    /** 方向 → 最近的边名（日志里给出生/目的地一个直观方位；动态加载后不再是地图四边） */
-    int32 EdgeFromDirection(const FVector& Direction)
-    {
-        if (FMath::Abs(Direction.X) >= FMath::Abs(Direction.Y))
-        {
-            return Direction.X >= 0.f ? FRuinsSquadTransit::East : FRuinsSquadTransit::West;
-        }
-        return Direction.Y >= 0.f ? FRuinsSquadTransit::North : FRuinsSquadTransit::South;
     }
 
     /** 生成一个临时巡逻点（运行时 Actor）：隐藏、无碰撞、非闭环，队伍离场时由调度器 Destroy */
@@ -77,7 +68,6 @@ namespace
         return Point;
     }
 }
-
 bool ARuinsSquadDirector::TickEdgeTransit(float DeltaSeconds)
 {
     if (GRuinsSquadMode <= 0) return false;
@@ -85,77 +75,126 @@ bool ARuinsSquadDirector::TickEdgeTransit(float DeltaSeconds)
     if (!bEdgeModeLogged)
     {
         bEdgeModeLogged = true;
-        UE_LOG(LogTemp, Display, TEXT("[Squad] 模式：边缘过境（Ruins.SquadMode=%d，每 %.1f 秒一支，上限 地表%d/地下%d）"),
-            GRuinsSquadMode, GRuinsSquadSpawnInterval, SurfaceCap, DungeonCap);
+        UE_LOG(LogTemp, Display, TEXT("[Squad] 模式：边缘过境（Ruins.SquadMode=%d，每 %.1f 秒一队，最多 %d 队，小怪队 %d 人、首领概率 %.0f%%）"),
+            GRuinsSquadMode, GRuinsSquadSpawnInterval, GRuinsSquadMaxCount, GRuinsSquadNormalSize, GRuinsSquadBossChance * 100.f);
     }
-
-    // ① 冻结推进：每帧调用；内部按 Ruins.SquadFrozenInterval（默认 0.2s）批量位移，
-    //    平均速度仍是"步行速度 × 经过时间"。只服务非边缘队（边缘过境队已改由 ①.2 直驱行进）。
+    // ① 冻结推进（只服务非边缘队）；①.2 直驱行进（边缘队非战斗时沿路径摆位）
     TickFrozenAdvance(DeltaSeconds);
-
-    // ①.2 调度器直驱行进（2026-12-21 治"原地打转"）：边缘过境队非战斗时沿路径按弧长推进（队头 + 队形），
-    //     战斗时交回真实移动；脱战后从当前位置重新锚到最近路径段继续走。
     TickMarchEdgeSquads(DeltaSeconds);
-
-    // ①.5 动态加载卸载（L0 2026-12-16）：任一成员离玩家 > Ruins.UnloadRadius → 整队卸载。
-    //      每帧判、**不看 LOD 是否冻结**：冻结推进只负责 LoadRadius 外、Unload 内那段。
-    TickUnloadFarSquads();
-
-    // ② 到边离场：每帧判。**不看** LOD 状态——冻结中的队伍走到终点同样要能离场。
+    // ①.5 不再按玩家距离卸载边缘队：中途玩家远离不销毁，走到目的地边界才由 TickExitDespawn 离场
     TickExitDespawn();
-
-    // ③ 错峰生成：每过一个间隔只尝试"一支"；从 0 逐步补到上限，不一次刷满。
-    SpawnTimer -= DeltaSeconds;
+    // ② 刷新时钟：满员时继续走、到 0 停住；名额腾出后下一帧立即补一队（不空等一个完整间隔）
+    SpawnTimer = FRuinsSquadTransit::AdvanceSpawnClock(SpawnTimer, DeltaSeconds);
     if (SpawnTimer > 0.f) return true;
-    SpawnTimer = FMath::Max(1.f, GRuinsSquadSpawnInterval);
-
-    // 挑"填充率最低"的一层（地表 30 / 地下 12 按比例摊，不会先把地表刷满再刷地下）
-    int32 BestLayer = -1;
-    float BestFill = 2.f;
-    for (int32 i = 0; i < Levels.Num(); ++i)
-    {
-        const int32 Cap = Levels[i].bDungeon ? DungeonCap : SurfaceCap;
-        const int32 Alive = CountAlive(Levels[i].bDungeon);
-        if (Alive >= Cap) continue;
-        const float Fill = (Cap > 0) ? (float)Alive / (float)Cap : 1.f;
-        if (Fill < BestFill)
-        {
-            BestFill = Fill;
-            BestLayer = i;
-        }
-    }
-    if (BestLayer < 0) return true;   // 两层都满：等离场/死亡腾名额
-
-    if (!TrySpawnEdgeSquad(Levels[BestLayer].bDungeon))
-    {
-        SpawnTimer = 1.f;             // 本层这次没刷出来（导航/路径未就绪）→ 1 秒后再试，不空等一个完整间隔
-    }
-    return true;
-}
-
-bool ARuinsSquadDirector::TrySpawnEdgeSquad(bool bDungeon)
-{
-    UWorld* World = GetWorld();
-    if (!World) return false;
-
-    // 动态加载（L0 2026-12-16）：所有取样都以玩家为圆心；没有玩家 pawn 就不生成。
-    APlayerController* PC = World->GetFirstPlayerController();
+    if (!FRuinsSquadTransit::CanSpawnEdgeSquad(CountEdgeSquads(), GRuinsSquadMaxCount)) return true;
+    // ③ 优先玩家所在层（玩家 Z 最接近该层可走范围）；无玩家 pawn（死亡/未就绪）跳过
+    APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
     APawn* Player = PC ? PC->GetPawn() : nullptr;
     if (!Player)
     {
         UE_LOG(LogTemp, Verbose, TEXT("[Squad] 边缘生成：玩家 pawn 不存在（死亡/未就绪），本拍跳过"));
+        SpawnTimer = 1.f;
+        return true;
+    }
+    const int32 LayerIndex = PickEdgeLayerForPlayer(Player->GetActorLocation());
+    if (LayerIndex < 0)
+    {
+        SpawnTimer = 1.f;
+        return true;
+    }
+    if (!TrySpawnEdgeSquad(LayerIndex))
+    {
+        SpawnTimer = 1.f;             // 本层这次没刷出来（导航/路径未就绪）→ 1 秒后再试，不空等一个完整间隔
+    }
+    else
+    {
+        SpawnTimer = FMath::Max(1.f, GRuinsSquadSpawnInterval);
+    }
+    return true;
+}
+int32 ARuinsSquadDirector::CountEdgeSquads() const
+{
+    // 活着的边缘队：有至少一只存活成员才算（全灭后立刻腾出名额）；地表/地下、两种队型合并计数
+    int32 Count = 0;
+    for (const FSquad& Squad : Squads)
+    {
+        if (!Squad.bEdgeTransit) continue;
+        for (const TWeakObjectPtr<AEnemyCharacter>& Member : Squad.Members)
+        {
+            const AEnemyCharacter* Enemy = Member.Get();
+            if (IsValid(Enemy) && Enemy->Health > 0.f && !Enemy->IsDying())
+            {
+                ++Count;
+                break;
+            }
+        }
+    }
+    return Count;
+}
+
+int32 ARuinsSquadDirector::PickEdgeLayerForPlayer(const FVector& PlayerLocation)
+{
+    int32 BestLayer = -1;
+    float BestDistance = FLT_MAX;
+    for (int32 i = 0; i < Levels.Num(); ++i)
+    {
+        FLevelRoutes& Layer = Levels[i];
+        if (!Layer.bBoundsReady)
+        {
+            CacheLevelBounds(Layer);
+        }
+        if (!Layer.Bounds.IsValid) continue;
+
+        // 玩家 Z 落在这层的可走高度内 → 距离 0；否则取到区间最近的垂直距离
+        float Distance = 0.f;
+        if (PlayerLocation.Z < Layer.Bounds.Min.Z)
+        {
+            Distance = Layer.Bounds.Min.Z - PlayerLocation.Z;
+        }
+        else if (PlayerLocation.Z > Layer.Bounds.Max.Z)
+        {
+            Distance = PlayerLocation.Z - Layer.Bounds.Max.Z;
+        }
+        if (Distance < BestDistance)
+        {
+            BestDistance = Distance;
+            BestLayer = i;
+        }
+    }
+    return BestLayer;
+}
+bool ARuinsSquadDirector::TrySpawnEdgeSquad(int32 LayerIndex)
+{
+    UWorld* World = GetWorld();
+    if (!World || !Levels.IsValidIndex(LayerIndex)) return false;
+
+    FLevelRoutes& Layer = Levels[LayerIndex];
+    ULevel* Level = Layer.Level.Get();
+    if (!Level) return false;
+    const bool bDungeon = Layer.bDungeon;
+    if (!Layer.bBoundsReady)
+    {
+        CacheLevelBounds(Layer);
+    }
+    if (!Layer.Bounds.IsValid)
+    {
+        if (!Layer.bBoundsWarned)
+        {
+            Layer.bBoundsWarned = true;
+            UE_LOG(LogTemp, Warning, TEXT("[Squad] 边缘生成：%s 层拿不到可走范围，跳过（上层地图/子关卡可能还没加载好）"),
+                bDungeon ? TEXT("地下") : TEXT("地表"));
+        }
         return false;
     }
+
+    APlayerController* PC = World->GetFirstPlayerController();
+    APawn* Player = PC ? PC->GetPawn() : nullptr;
+    if (!Player) return false;
     const FVector PlayerLocation = Player->GetActorLocation();
 
     UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
     const ANavigationData* NavData = NavSys ? NavSys->GetDefaultNavDataInstance(FNavigationSystem::DontCreate) : nullptr;
     if (!NavSys || !NavData) return false;
-
-    // 采样区间 [SpawnMinDistance, LoadRadius]；若临时把 LoadRadius 压到 <= SpawnMinDistance（验收卸载用的紧配置），
-    // 下限退到 LoadRadius 的一半，保证仍能在加载圈内取样而不是一只都不刷。
-    const float SampleMax = FMath::Max(GRuinsLoadRadius, 1.f);
-    const float SampleMin = (GRuinsSpawnMinDistance >= SampleMax) ? SampleMax * 0.5f : FMath::Max(0.f, GRuinsSpawnMinDistance);
 
     // 2026-12-24：路径点/预检的自由空间检查忽略同类怪物（它们只是"路过的队伍"，不是墙）
     TArray<AActor*> IgnoredEnemies;
@@ -167,171 +206,142 @@ bool ARuinsSquadDirector::TrySpawnEdgeSquad(bool bDungeon)
         }
     }
 
-    for (FLevelRoutes& Layer : Levels)
+    // ---- 1) 边界取样：出生边 = 离玩家最近的地图边界，目的地 = 对侧边界 ----
+    FRandomStream Stream((int32)(FMath::Rand() ^ (int32)(FPlatformTime::Cycles() & 0x7fffffff)));
+    TArray<FVector> RawPath;
+    int32 StartEdge = -1;
+    int32 DestEdge = -1;
+    if (!FRuinsSquadTransit::BuildBoundaryPath(Layer.Bounds, PlayerLocation, Stream, RawPath, StartEdge, DestEdge))
     {
-        if (Layer.bDungeon != bDungeon) continue;
-        ULevel* Level = Layer.Level.Get();
-        if (!Level) continue;
+        return false;
+    }
 
-        if (!Layer.bBoundsReady)
-        {
-            CacheLevelBounds(Layer);
-        }
-        if (!Layer.Bounds.IsValid)
-        {
-            if (!Layer.bBoundsWarned)
-            {
-                Layer.bBoundsWarned = true;
-                UE_LOG(LogTemp, Warning, TEXT("[Squad] 边缘生成：%s 层拿不到可走范围，跳过（上层地图/子关卡可能还没加载好）"),
-                    bDungeon ? TEXT("地下") : TEXT("地表"));
-            }
-            continue;
-        }
-        const float RefZ = PlayerLocation.Z;   // 以玩家所在高度为基准（不能用包围盒 Z 中点：高低落差大，中点悬在半空）
+    // ---- 2) 边界端点导航吸附 → 再向下贴地；端点吸不上/落到别的楼层就放弃本次 ----
+    // 投影 Z 范围给到本层高度（山坡/高低差），仍要求落点 Z 在本层可走范围内
+    const FVector ProjectExtent(EdgeProjectExtent.X, EdgeProjectExtent.Y,
+        FMath::Max(EdgeProjectExtent.Z, Layer.Bounds.GetSize().Z));
+    auto ResolvePoint = [&](const FVector& Candidate, FVector& Out) -> bool
+    {
+        FVector Query = Candidate;
+        Query.Z = PlayerLocation.Z;
+        FNavLocation Projected;
+        if (!NavSys->ProjectPointToNavigation(Query, Projected, ProjectExtent, NavData)) return false;
+        Out = Projected.Location;
+        if (!SnapPointToGround(World, Out, Projected.Location.Z)) return false;   // 打不到地面 = 不可走
+        if (Out.Z < Layer.Bounds.Min.Z - 400.f || Out.Z > Layer.Bounds.Max.Z + 400.f) return false;
+        // 出生点/路点必须是自由空间：标准胶囊落在点上不得与建筑/动态体重叠
+        return IsMarchCapsuleFree(World, FVector(Out.X, Out.Y, Out.Z + EdgeCapsuleCenterLiftCm), nullptr, &IgnoredEnemies);
+    };
 
-        // ---- 1) 玩家附近取样：出生点/目的地在 [SpawnMinDistance, LoadRadius] 内、方向相对（≥120°） ----
-        FRandomStream Stream((int32)(FMath::Rand() ^ (int32)(FPlatformTime::Cycles() & 0x7fffffff)));
-        TArray<FVector> RawPath;
-        if (!FRuinsSquadTransit::BuildPlayerCenteredPath(PlayerLocation, SampleMin, SampleMax, Stream, RawPath))
-        {
-            continue;
-        }
+    FVector StartPoint;
+    if (!ResolvePoint(RawPath[0], StartPoint)) return false;
+    FVector EndPoint;
+    if (!ResolvePoint(RawPath.Last(), EndPoint)) return false;
 
-        // ---- 2) 导航吸附（在玩家高度平面附近）→ 再向下贴地；端点吸不上/落到别的楼层就放弃本次，中间点失败就丢弃 ----
-        auto ResolvePoint = [&](const FVector& Candidate, FVector& Out) -> bool
-        {
-            FVector Query = Candidate;
-            Query.Z = RefZ;
-            FNavLocation Projected;
-            if (!NavSys->ProjectPointToNavigation(Query, Projected, EdgeProjectExtent, NavData)) return false;
-            Out = Projected.Location;
-            if (!SnapPointToGround(World, Out, RefZ)) return false;   // 打不到地面 = 不可走
-            if (FMath::Abs(Out.Z - RefZ) > 400.f) return false;       // 离玩家楼层太远 → 吸到上层/屋顶了，宁可放弃
-            // 2026-12-24 出生点/路点必须是自由空间：标准胶囊落在点上不得与建筑/动态体重叠（端点失败=放弃本次重采样）
-            return IsMarchCapsuleFree(World, FVector(Out.X, Out.Y, Out.Z + EdgeCapsuleCenterLiftCm), nullptr, &IgnoredEnemies);
-        };
+    // 长距离横穿不能靠"直线走廊 + 局部绕行"：实测整段穿建筑修不完。改用导航系统求一条可走路径；
+    // 导航只给出部分路径（导航网格不连通）时，用它当前能走到的前缀 + 目的地，再交给下面逐段预检。
+    UNavigationPath* NavPath = UNavigationSystemV1::FindPathToLocationSynchronously(World, StartPoint, EndPoint, nullptr);
+    if (!NavPath || NavPath->PathPoints.Num() < 2) return false;
+    TArray<FVector> Path = NavPath->PathPoints;
+    if (NavPath->IsPartial()) Path.Add(EndPoint);
+    Path[0] = StartPoint;
+    Path.Last() = EndPoint;
 
-        TArray<FVector> Path;
-        Path.Reserve(RawPath.Num());
-        FVector StartPoint;
-        if (!ResolvePoint(RawPath[0], StartPoint)) continue;
-        const float StartDist = FVector::Dist2D(StartPoint, PlayerLocation);
-        if (StartDist < SampleMin || StartDist > SampleMax) continue;
-        Path.Add(StartPoint);
-
-        for (int32 i = 1; i < RawPath.Num() - 1; ++i)
-        {
-            FVector MidPoint;
-            if (ResolvePoint(RawPath[i], MidPoint))
-            {
-                Path.Add(MidPoint);
-            }
-        }
-
-        FVector EndPoint;
-        if (!ResolvePoint(RawPath.Last(), EndPoint)) continue;
-        const float EndDist = FVector::Dist2D(EndPoint, PlayerLocation);
-        if (EndDist < SampleMin || EndDist > SampleMax) continue;
-        Path.Add(EndPoint);
-        if (Path.Num() < 2) continue;
-
-        // ---- 2.5) 路径段胶囊预检（2026-12-24 加强）：逐段胶囊扫掠；被挡先试中点 V 形绕行、再试整段横向偏移
-        //          （最大 ±1200cm），修正点同样贴地且在自由空间。整条路径一段都过不去就丢弃本次（下一拍重采样）；
-        //          有可走段的路径保留，未修正段由运行时"候选方向扫掠 + 被挡不推进弧长"兜底（绝不穿墙）。 ----
-        int32 RepairedSegments = 0;
-        int32 UnrepairedSegments = 0;
-        RepairMarchPath(World, Path, 34.f, 88.f, RepairedSegments, UnrepairedSegments);
-        if (Path.Num() < 2) continue;
-        const int32 TotalRepairSegments = Path.Num() - 1;
-        if (RepairedSegments > 0 || UnrepairedSegments > 0)
-        {
-            UE_LOG(LogTemp, Display, TEXT("[Squad] 路径预检（胶囊扫掠）：修正 %d 段、未修正 %d 段、最终 %d 点"),
-                RepairedSegments, UnrepairedSegments, Path.Num());
-        }
+    // ---- 2.5) 路径段胶囊预检：逐段扫掠；被挡先试中点 V 形绕行、再试整段横向偏移。
+    //          只要还有未修正段就丢弃本次（绝不穿墙/无路径硬刷），下一拍重采样。 ----
+    int32 RepairedSegments = 0;
+    int32 UnrepairedSegments = 0;
+    RepairMarchPath(World, Path, 34.f, 88.f, RepairedSegments, UnrepairedSegments);
+    if (Path.Num() < 2) return false;
+    const int32 TotalRepairSegments = Path.Num() - 1;
+    const double Now = World->GetTimeSeconds();
+    if ((RepairedSegments > 0 || UnrepairedSegments > 0) && (Now - GLastEdgeRepairLogTime) >= 5.0)
+    {
+        GLastEdgeRepairLogTime = Now;
+        UE_LOG(LogTemp, Display, TEXT("[Squad] 路径预检（胶囊扫掠）：修正 %d 段、未修正 %d 段、最终 %d 点"),
+            RepairedSegments, UnrepairedSegments, Path.Num());
         if (UnrepairedSegments > 0)
         {
-            // 2026-12-24：没修好的段运行时只能靠局部绕行，长墙/大建筑绕不过去 → 整队卡在墙前（实测 0 离场）。
-            // 现在只要还有未修正段就丢弃本次生成并重采样，保证上路的路径每一段都胶囊可通行。
             UE_LOG(LogTemp, Display, TEXT("[Squad] 路径预检：%d/%d 段未修正 → 丢弃本次生成并重采样"),
                 UnrepairedSegments, TotalRepairSegments);
-            continue;
         }
-
-        // ---- 3) 用 ARuinsPatrolPoint 落地：运行时临时点位，bClosedLoop=false，离场时销毁 ----
-        TArray<ARuinsPatrolPoint*> TempPoints;
-        TempPoints.Reserve(Path.Num());
-        for (int32 i = 0; i < Path.Num(); ++i)
-        {
-            if (ARuinsPatrolPoint* Point = SpawnTempPoint(World, Level, Path[i], i))
-            {
-                TempPoints.Add(Point);
-                // 记账（2026-12-10）：生成即登记，离场/全灭/清账时由 DestroyTempPoint 记销毁 ——
-                // 累计生成 == 累计销毁 + 当前 这条守恒就是"有没有漏"的唯一判据。
-                RegisterTempPoint(Point);
-            }
-        }
-        if (TempPoints.Num() < 2)
-        {
-            for (ARuinsPatrolPoint* Point : TempPoints)
-            {
-                DestroyTempPoint(Point);
-            }
-            continue;
-        }
-
-        // ---- 4) 按编制刷一支：所有成员从起点侧一起进场，共享同一条路径 ----
-        const float Roll = Stream.FRand();
-        const int32 Strength = (Roll < 0.7f) ? 1 : ((Roll < 0.9f) ? 2 : 3);
-        const int32 Cap = bDungeon ? DungeonCap : SurfaceCap;
-        const int32 Room = Cap - CountAlive(bDungeon);
-        TArray<AEnemyCharacter*> Members;
-        // 强力型：每 HeavyEveryNRoutes 支边缘队带一只（挂在队头压阵）
-        const bool bWithHeavy = ((Layer.EdgeSerial + 1) % FRuinsSquadBuilder::HeavyEveryNRoutes) == 0;
-        const int32 Built = FRuinsSquadBuilder::BuildSquadOnPath(Level, TempPoints, Strength, Members, Room, bWithHeavy);
-        if (Built <= 0)
-        {
-            for (ARuinsPatrolPoint* Point : TempPoints)
-            {
-                DestroyTempPoint(Point);
-            }
-            continue;
-        }
-
-        const int32 StartEdge = EdgeFromDirection(StartPoint - PlayerLocation);
-        const int32 DestEdge = EdgeFromDirection(EndPoint - PlayerLocation);
-
-        FSquad Squad;
-        Squad.Points = TempPoints;
-        Squad.bDungeon = bDungeon;
-        Squad.bTransit = true;          // 走到终点可以离场
-        Squad.bEdgeTransit = true;      // 本次的临时点位由调度器负责销毁
-        Squad.SpawnEdge = StartEdge;
-        Squad.DestEdge = DestEdge;
-        Squad.SpawnTimeSeconds = World->GetTimeSeconds();
-        Squad.MarchPathRepairCount = RepairedSegments;
-        Squad.MarchPathUnrepairedCount = UnrepairedSegments;
-        Squad.RouteName = FName(*FString::Printf(TEXT("%s边缘队%d"),
-            bDungeon ? TEXT("地下") : TEXT("地表"), ++Layer.EdgeSerial));
-        for (AEnemyCharacter* Member : Members)
-        {
-            // 生成当帧就交给调度器直驱（关 CharacterMovement）：避免首帧 CharacterMovement 自己挤墙/被判卡住
-            if (IsValid(Member)) Member->SetSchedulerDriven(true);
-            Squad.Members.Add(Member);
-        }
-
-        const FVector& Spawn = Path[0];
-        const FVector& Destination = Path.Last();
-        UE_LOG(LogTemp, Display, TEXT("[Squad] 边缘生成 %s：从 %s 侧 (%.0f, %.0f)（距玩家 %.0fm/Z=%.0f，允许 %.0f~%.0fm）→ %s 侧 (%.0f, %.0f)（距玩家 %.0fm/Z=%.0f），路径 %d 点（%d 只%s）"),
-            *Squad.RouteName.ToString(), FRuinsSquadTransit::EdgeName(StartEdge), Spawn.X, Spawn.Y,
-            StartDist / 100.f, Spawn.Z, SampleMin / 100.f, SampleMax / 100.f,
-            FRuinsSquadTransit::EdgeName(DestEdge), Destination.X, Destination.Y, EndDist / 100.f, Destination.Z,
-            Path.Num(), Built, bWithHeavy ? TEXT("，含强力型") : TEXT(""));
-        PushSquadEvent(FString::Printf(TEXT("边缘生成 %s（%d 只）"), *Squad.RouteName.ToString(), Built));
-
-        Squads.Add(MoveTemp(Squad));
-        return true;
     }
-    return false;
+    if (UnrepairedSegments > 0)
+    {
+        return false;
+    }
+
+    // ---- 3) 用 ARuinsPatrolPoint 落地：运行时临时点位，bClosedLoop=false，离场时销毁 ----
+    TArray<ARuinsPatrolPoint*> TempPoints;
+    TempPoints.Reserve(Path.Num());
+    for (int32 i = 0; i < Path.Num(); ++i)
+    {
+        if (ARuinsPatrolPoint* Point = SpawnTempPoint(World, Level, Path[i], i))
+        {
+            TempPoints.Add(Point);
+            // 记账（2026-12-10）：生成即登记，离场/全灭/清账时由 DestroyTempPoint 记销毁 ——
+            // 累计生成 == 累计销毁 + 当前 这条守恒就是"有没有漏"的唯一判据。
+            RegisterTempPoint(Point);
+        }
+    }
+    if (TempPoints.Num() < 2)
+    {
+        for (ARuinsPatrolPoint* Point : TempPoints)
+        {
+            DestroyTempPoint(Point);
+        }
+        return false;
+    }
+
+    // ---- 4) 按两种队型刷一支：每次刷新独立掷骰（10% 首领队），全部从起点侧一起进场 ----
+    const FRuinsSquadBuilder::ESquadKind Kind = FRuinsSquadBuilder::RollEdgeSquadKind(GRuinsSquadBossChance, Stream);
+    const bool bBoss = (Kind == FRuinsSquadBuilder::ESquadKind::Boss);
+    TArray<AEnemyCharacter*> Members;
+    const int32 Built = FRuinsSquadBuilder::BuildEdgeSquadOnPath(Level, TempPoints, Kind, GRuinsSquadNormalSize,
+        Stream, Members, MAX_int32);
+    if (Built <= 0)
+    {
+        for (ARuinsPatrolPoint* Point : TempPoints)
+        {
+            DestroyTempPoint(Point);
+        }
+        return false;
+    }
+
+    FSquad Squad;
+    Squad.Points = TempPoints;
+    Squad.bDungeon = bDungeon;
+    Squad.bTransit = true;          // 走到终点可以离场
+    Squad.bEdgeTransit = true;      // 本次的临时点位由调度器负责销毁
+    Squad.bBossSquad = bBoss;
+    Squad.SpawnEdge = StartEdge;
+    Squad.DestEdge = DestEdge;
+    Squad.SpawnTimeSeconds = World->GetTimeSeconds();
+    Squad.MarchPathRepairCount = RepairedSegments;
+    Squad.MarchPathUnrepairedCount = UnrepairedSegments;
+    Squad.RouteName = FName(*FString::Printf(TEXT("%s边缘队%d"),
+        bDungeon ? TEXT("地下") : TEXT("地表"), ++Layer.EdgeSerial));
+    for (AEnemyCharacter* Member : Members)
+    {
+        // 生成当帧就交给调度器直驱（关 CharacterMovement）：避免首帧 CharacterMovement 自己挤墙/被判卡住
+        if (IsValid(Member)) Member->SetSchedulerDriven(true);
+        Squad.Members.Add(Member);
+    }
+
+    const FVector& Spawn = Path[0];
+    const FVector& Destination = Path.Last();
+    const float StartDist = FVector::Dist2D(Spawn, PlayerLocation);
+    const float EndDist = FVector::Dist2D(Destination, PlayerLocation);
+    UE_LOG(LogTemp, Display, TEXT("[Squad] 边缘生成 %s：队型=%s，成员 %d 只，从 %s 边界 (%.0f, %.0f)（距玩家 %.0fm）→ %s 边界 (%.0f, %.0f)（距玩家 %.0fm），路径 %d 点，领队=%s"),
+        *Squad.RouteName.ToString(), bBoss ? TEXT("首领") : TEXT("小怪"), Built,
+        FRuinsSquadTransit::EdgeName(StartEdge), Spawn.X, Spawn.Y, StartDist / 100.f,
+        FRuinsSquadTransit::EdgeName(DestEdge), Destination.X, Destination.Y, EndDist / 100.f,
+        Path.Num(), Members.Num() > 0 ? *GetNameSafe(Members[0]) : TEXT("<无>"));
+    PushSquadEvent(FString::Printf(TEXT("边缘生成 %s（%s %d 只）"), *Squad.RouteName.ToString(),
+        bBoss ? TEXT("首领") : TEXT("小怪"), Built));
+
+    Squads.Add(MoveTemp(Squad));
+    return true;
 }
 
 void ARuinsSquadDirector::CacheLevelBounds(FLevelRoutes& Layer)
@@ -387,4 +397,3 @@ void ARuinsSquadDirector::CacheLevelBounds(FLevelRoutes& Layer)
             Size.X / 100.f, Size.Y / 100.f);
     }
 }
-

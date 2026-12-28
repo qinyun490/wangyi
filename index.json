@@ -918,7 +918,7 @@
                            {
                                "id":  "SQUAD-16",
                                "doc":  "docs/Agent/03_文件框架设计.md §3.16",
-                               "designPoint":  "边缘过境错峰生成：每 Ruins.SquadSpawnInterval 只尝试一支，从 0 补到上限（30/12）",
+                               "designPoint":  "边缘过境错峰生成：每 Ruins.SquadSpawnInterval（默认 15s）尝试一支；2026-12-29 起上限改由 Ruins.SquadMaxCount=4 控制（§3.18），旧 30/12 只留给 SquadMode=0",
                                "checkType":  "symbol",
                                "checkTarget":  "project/Source/wangyi/Private/AI/RuinsSquadDirector_Edge.cpp",
                                "symbol":  "TickEdgeTransit",
@@ -1003,6 +1003,42 @@
                             "checkType":  "symbol",
                             "checkTarget":  "project/Source/wangyi/Private/AI/RuinsSquadDirector_MarchSweep.cpp",
                             "symbol":  "CVarRuinsSquadMarchCollisionDiag",
+                            "status":  "ok"
+                        },
+                        {
+                            "id":  "SQUAD-26",
+                            "doc":  "docs/Agent/03_文件框架设计.md §3.18",
+                            "designPoint":  "地图边界取样：出生边=离玩家最近的地图边界、目的地=对侧边界（West↔East/South↔North）、两端内缩 2~5m 随机抖动",
+                            "checkType":  "symbol",
+                            "checkTarget":  "project/Source/wangyi/Private/AI/RuinsSquadTransit.cpp",
+                            "symbol":  "BuildBoundaryPath/NearestEdge",
+                            "status":  "ok"
+                        },
+                        {
+                            "id":  "SQUAD-27",
+                            "doc":  "docs/Agent/03_文件框架设计.md §3.18",
+                            "designPoint":  "边缘过境两种队型：小怪队=不含首领的 Basic(M01)+Scout(M02) 10~14 只；首领队=单只 Ranged(B01)/Heavy(B02)/Support(H01)；每次 10% 概率首领",
+                            "checkType":  "symbol",
+                            "checkTarget":  "project/Source/wangyi/Private/AI/RuinsSquadBuilder.cpp",
+                            "symbol":  "ComposeEdgeSquad/RollEdgeSquadKind",
+                            "status":  "ok"
+                        },
+                        {
+                            "id":  "SQUAD-28",
+                            "doc":  "docs/Agent/03_文件框架设计.md §3.18",
+                            "designPoint":  "刷新时钟与总数上限：Ruins.SquadSpawnInterval 默认 15s、Ruins.SquadMaxCount 默认 4；满员时钟停 0，名额腾出下一帧补",
+                            "checkType":  "symbol",
+                            "checkTarget":  "project/Source/wangyi/Private/AI/RuinsSquadTransit.cpp",
+                            "symbol":  "AdvanceSpawnClock/CanSpawnEdgeSquad",
+                            "status":  "ok"
+                        },
+                        {
+                            "id":  "SQUAD-29",
+                            "doc":  "docs/Agent/03_文件框架设计.md §3.18",
+                            "designPoint":  "回归测试：边界出生/对侧目的地/内缩/横穿（SquadBoundary）、两种队型与 10% 概率（SquadTypes）、时钟与 4 队上限（SquadRefresh）",
+                            "checkType":  "symbol",
+                            "checkTarget":  "project/Source/wangyi/Private/Tests/SquadBoundaryTests.cpp",
+                            "symbol":  "Wangyi.AI.SquadBoundary/Wangyi.AI.SquadTypes/Wangyi.AI.SquadRefresh",
                             "status":  "ok"
                         },
                         {

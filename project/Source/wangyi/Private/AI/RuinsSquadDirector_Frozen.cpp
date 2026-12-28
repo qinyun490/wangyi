@@ -203,10 +203,11 @@ int32 ARuinsSquadDirector::TickExitDespawn()
         else if (Squad.bEdgeTransit)
         {
             const double Elapsed = Now - Squad.SpawnTimeSeconds;
-            UE_LOG(LogTemp, Display, TEXT("[Squad] %s 抵达 %s 边缘 → 离场（%d 只，用时 %.1fs）"),
-                *Squad.RouteName.ToString(), FRuinsSquadTransit::EdgeName(Squad.DestEdge), Removed, Elapsed);
-            PushSquadEvent(FString::Printf(TEXT("离场 %s（%d 只，%.0fs）"),
-                *Squad.RouteName.ToString(), Removed, Elapsed));
+            UE_LOG(LogTemp, Display, TEXT("[Squad] %s 抵达 %s 边界（目的地）→ 离场（%s，%d 只，用时 %.1fs）"),
+                *Squad.RouteName.ToString(), FRuinsSquadTransit::EdgeName(Squad.DestEdge),
+                Squad.bBossSquad ? TEXT("首领") : TEXT("小怪"), Removed, Elapsed);
+            PushSquadEvent(FString::Printf(TEXT("离场 %s（%s，%d 只，%.0fs）"),
+                *Squad.RouteName.ToString(), Squad.bBossSquad ? TEXT("首领") : TEXT("小怪"), Removed, Elapsed));
         }
         else
         {

@@ -1,4 +1,4 @@
-// 系统：刷怪 / 职责：边缘过境路径工具与本模式开关（Ruins.SquadMode / SquadSpawnInterval / SquadFrozenAdvance）的实现 / 信号：无 / 方法：见头文件 / 依赖：见头文件
+// 系统：刷怪 / 职责：边缘过境路径工具与模式开关（Ruins.SquadMode / SquadSpawnInterval / SquadNormalSize / SquadBossChance / SquadMaxCount / SquadFrozen*）的实现 / 信号：无 / 方法：见头文件 / 依赖：见头文件
 // 挂载场景：见头文件
 #include "AI/RuinsSquadTransit.h"
 
@@ -10,14 +10,35 @@ int32 GRuinsSquadMode = 1;
 static FAutoConsoleVariableRef GRuinsSquadModeRef(
     TEXT("Ruins.SquadMode"),
     GRuinsSquadMode,
-    TEXT("巡逻队生成方式：1=边缘过境（默认：随机边缘出生→自动路径→另一侧离场，错峰一支支刷）；0=旧固定点位+手工路点+一次刷满"),
+    TEXT("巡逻队生成方式：1=边缘过境（默认：离玩家最近的地图边界出生→自动路径横穿→对侧边界离场，错峰一支支刷）；0=旧固定点位+手工路点+一次刷满"),
     ECVF_Default);
 
-float GRuinsSquadSpawnInterval = 6.f;
+float GRuinsSquadSpawnInterval = 15.f;
 static FAutoConsoleVariableRef GRuinsSquadSpawnIntervalRef(
     TEXT("Ruins.SquadSpawnInterval"),
     GRuinsSquadSpawnInterval,
-    TEXT("边缘过境：每多少秒只尝试生成一支队伍（默认 6.0；从 0 逐步补到上限，不一次刷满）"),
+    TEXT("边缘过境刷新时钟：每多少秒只尝试生成一支队伍（默认 15.0；最多 Ruins.SquadMaxCount 队）"),
+    ECVF_Default);
+
+int32 GRuinsSquadNormalSize = 12;
+static FAutoConsoleVariableRef GRuinsSquadNormalSizeRef(
+    TEXT("Ruins.SquadNormalSize"),
+    GRuinsSquadNormalSize,
+    TEXT("边缘过境小怪队人数（默认 12；实际在 ±2 内随机 → 10~14；首领队恒 1）"),
+    ECVF_Default);
+
+float GRuinsSquadBossChance = 0.1f;
+static FAutoConsoleVariableRef GRuinsSquadBossChanceRef(
+    TEXT("Ruins.SquadBossChance"),
+    GRuinsSquadBossChance,
+    TEXT("边缘过境刷新时替换为首领队的概率（默认 0.1 = 10%；1.0 可在验收时强制首领队）"),
+    ECVF_Default);
+
+int32 GRuinsSquadMaxCount = 4;
+static FAutoConsoleVariableRef GRuinsSquadMaxCountRef(
+    TEXT("Ruins.SquadMaxCount"),
+    GRuinsSquadMaxCount,
+    TEXT("边缘过境场上队伍总数上限（地表+地下、两种队型合计，默认 4；达到上限后不再刷新）"),
     ECVF_Default);
 
 int32 GRuinsSquadFrozenAdvance = 1;
@@ -32,28 +53,6 @@ static FAutoConsoleVariableRef GRuinsSquadFrozenIntervalRef(
     TEXT("Ruins.SquadFrozenInterval"),
     GRuinsSquadFrozenInterval,
     TEXT("边缘过境：冻结推进的批量间隔（秒，默认 0.2=5Hz；远处看不见，批量位移换取帧时间）"),
-    ECVF_Default);
-
-// ==== 玩家附近动态加载（L0 2026-12-16）====
-float GRuinsLoadRadius = 8000.f;
-static FAutoConsoleVariableRef GRuinsLoadRadiusRef(
-    TEXT("Ruins.LoadRadius"),
-    GRuinsLoadRadius,
-    TEXT("动态加载：队伍只在玩家这个半径（厘米，默认 8000=80m）内生成/存在；范围外不生成、已存在的到 UnloadRadius 就卸载"),
-    ECVF_Default);
-
-float GRuinsUnloadRadius = 10000.f;
-static FAutoConsoleVariableRef GRuinsUnloadRadiusRef(
-    TEXT("Ruins.UnloadRadius"),
-    GRuinsUnloadRadius,
-    TEXT("动态加载：卸载半径（厘米，默认 10000=100m，必须 > LoadRadius 形成滞回）；任一成员离玩家超过它 → 整队卸载并清理临时路点"),
-    ECVF_Default);
-
-float GRuinsSpawnMinDistance = 3000.f;
-static FAutoConsoleVariableRef GRuinsSpawnMinDistanceRef(
-    TEXT("Ruins.SpawnMinDistance"),
-    GRuinsSpawnMinDistance,
-    TEXT("动态加载：最小生成距离（厘米，默认 3000=30m）；不在玩家脸上凭空刷"),
     ECVF_Default);
 
 namespace
@@ -223,32 +222,52 @@ bool FRuinsSquadTransit::BuildRawPath(const FBox& Bounds, FRandomStream& Stream,
     return true;
 }
 
-bool FRuinsSquadTransit::BuildPlayerCenteredPath(const FVector& PlayerLocation, float MinRadius, float MaxRadius,
-    FRandomStream& Stream, TArray<FVector>& OutPoints)
+int32 FRuinsSquadTransit::NearestEdge(const FBox& Bounds, const FVector& NearPoint)
+{
+    const float DistWest = FMath::Abs(NearPoint.X - Bounds.Min.X);
+    const float DistEast = FMath::Abs(NearPoint.X - Bounds.Max.X);
+    const float DistSouth = FMath::Abs(NearPoint.Y - Bounds.Min.Y);
+    const float DistNorth = FMath::Abs(NearPoint.Y - Bounds.Max.Y);
+
+    // 并列时按 西/东/南/北 的固定顺序，保证同一玩家位置不会随机换边
+    if (DistWest <= DistEast && DistWest <= DistSouth && DistWest <= DistNorth) return West;
+    if (DistEast <= DistSouth && DistEast <= DistNorth) return East;
+    return (DistSouth <= DistNorth) ? South : North;
+}
+
+bool FRuinsSquadTransit::BuildBoundaryPath(const FBox& Bounds, const FVector& NearPoint, FRandomStream& Stream,
+    TArray<FVector>& OutPoints, int32& OutStartEdge, int32& OutDestEdge)
 {
     OutPoints.Reset();
-    if (MaxRadius <= 0.f) return false;
+    OutStartEdge = -1;
+    OutDestEdge = -1;
+    if (!Bounds.IsValid) return false;
 
-    const float MinR = FMath::Clamp(MinRadius, 0.f, MaxRadius);
-    const float MaxR = FMath::Max(MinR, MaxRadius);
+    const FVector Size = Bounds.GetSize();
+    const float Diag = FMath::Sqrt(Size.X * Size.X + Size.Y * Size.Y);
+    if (Diag < 500.f) return false;   // 退化包围盒：采出来的"边界"没有意义
 
-    // 出生点：半径 [MinR, MaxR] 均匀、角度均匀；目的地：另一侧随机（夹角 120°~240°）
-    const float SpawnAngle = Stream.FRandRange(0.f, 2.f * PI);
-    const float SpawnRadius = Stream.FRandRange(MinR, MaxR);
-    const float DestAngle = SpawnAngle + FMath::DegreesToRadians(Stream.FRandRange(120.f, 240.f));
-    const float DestRadius = Stream.FRandRange(MinR, MaxR);
+    OutStartEdge = NearestEdge(Bounds, NearPoint);
+    OutDestEdge = (OutStartEdge == West) ? East : (OutStartEdge == East) ? West
+        : (OutStartEdge == South) ? North : South;
 
-    const FVector Start = PlayerLocation + FVector(FMath::Cos(SpawnAngle) * SpawnRadius, FMath::Sin(SpawnAngle) * SpawnRadius, 0.f);
-    const FVector End = PlayerLocation + FVector(FMath::Cos(DestAngle) * DestRadius, FMath::Sin(DestAngle) * DestRadius, 0.f);
+    // 出生/目的地都从边界内侧 2~5 米取点：出生边随机抖动、目的地取对侧边随机抖动
+    const float Inset = Stream.FRandRange(EdgeInsetMin, EdgeInsetMax);
+    const FVector Start = SampleEdgePoint(Bounds, OutStartEdge, Stream, Inset);
+    const FVector End = SampleEdgePoint(Bounds, OutDestEdge, Stream, Inset);
 
-    const FVector Delta = End - Start;
-    const FVector Dir = Delta.GetSafeNormal2D();
+    const FVector Dir = (End - Start).GetSafeNormal2D();
     if (Dir.IsNearlyZero()) return false;
     const FVector Right(-Dir.Y, Dir.X, 0.f);
 
-    // 中间点：3~5 段等分，横向抖动沿用边缘模式的 5%~10% 基数（这里以弦长为基数）
+    // 中间点：等分 3~5 个，每个加 5%~10% 短边的横向抖动，再夹回内缩后的包围盒
     const int32 MidCount = Stream.RandRange(3, 5);
-    const float JitterBase = FMath::Max(1000.f, Delta.Size2D());
+    const float JitterBase = FMath::Max(1000.f, FMath::Min(Size.X, Size.Y));
+    const float InX = FMath::Min(Inset, FMath::Max(0.f, Size.X * 0.25f));
+    const float InY = FMath::Min(Inset, FMath::Max(0.f, Size.Y * 0.25f));
+    const float X0 = Bounds.Min.X + InX, X1 = Bounds.Max.X - InX;
+    const float Y0 = Bounds.Min.Y + InY, Y1 = Bounds.Max.Y - InY;
+
     OutPoints.Reserve(MidCount + 2);
     OutPoints.Add(Start);
     for (int32 i = 1; i <= MidCount; ++i)
@@ -257,10 +276,23 @@ bool FRuinsSquadTransit::BuildPlayerCenteredPath(const FVector& PlayerLocation, 
         FVector Point = FMath::Lerp(Start, End, T);
         const float Amplitude = Stream.FRandRange(0.05f, 0.10f) * JitterBase;
         Point += Right * (Stream.FRandRange(-1.f, 1.f) * Amplitude);
+        Point.X = FMath::Clamp(Point.X, X0, X1);
+        Point.Y = FMath::Clamp(Point.Y, Y0, Y1);
         OutPoints.Add(Point);
     }
     OutPoints.Add(End);
     return true;
+}
+
+float FRuinsSquadTransit::AdvanceSpawnClock(float Timer, float DeltaSeconds)
+{
+    // 满员/无事可做时 Timer 停在 0，不会变成负数，也不会偷偷攒下一次的额度
+    return FMath::Max(0.f, Timer - FMath::Max(0.f, DeltaSeconds));
+}
+
+bool FRuinsSquadTransit::CanSpawnEdgeSquad(int32 AliveEdgeSquads, int32 MaxSquads)
+{
+    return MaxSquads > 0 && AliveEdgeSquads < MaxSquads;
 }
 
 float FRuinsSquadTransit::PathLength(const TArray<FVector>& Points)

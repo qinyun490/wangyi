@@ -1,4 +1,4 @@
-// 系统：刷怪 / 职责：遗迹巡逻编队生成的实现——收集路点路线、按编制组成队伍、沿路线错开刷出、地下层封顶 / 信号：无 / 方法：见头文件 / 依赖：见头文件
+// 系统：刷怪 / 职责：遗迹巡逻编队生成的实现——旧固定点位模式的路线编队；边缘过境两种队型（小怪 Basic/Scout、单只首领）/ 信号：无 / 方法：见头文件 / 依赖：见头文件
 // 挂载场景：见头文件
 #include "AI/RuinsSquadBuilder.h"
 
@@ -40,6 +40,44 @@ int32 FRuinsSquadBuilder::SquadSizeForStrength(int32 Strength)
 {
     const int32 S = FMath::Clamp(Strength, 1, 3);
     return (S >= 3) ? SquadSizeLarge : (S == 2 ? SquadSizeMedium : SquadSizeSmall);
+}
+
+FRuinsSquadBuilder::ESquadKind FRuinsSquadBuilder::RollEdgeSquadKind(float BossChance, FRandomStream& Stream)
+{
+    // 每次刷新独立掷骰：< 概率则首领队，否则小怪队（0/1 边界也能正确强制）
+    return (Stream.FRand() < FMath::Clamp(BossChance, 0.f, 1.f)) ? ESquadKind::Boss : ESquadKind::Normal;
+}
+
+void FRuinsSquadBuilder::ComposeEdgeSquad(ESquadKind Kind, int32 NormalSize, FRandomStream& Stream,
+    TArray<TSubclassOf<AEnemyCharacter>>& OutOrder)
+{
+    OutOrder.Reset();
+
+    if (Kind == ESquadKind::Boss)
+    {
+        // 首领队：只有一个首领，从 Ranged(B01) / Heavy(B02) / Support(H01) 随机一种
+        const int32 Pick = Stream.RandRange(0, 2);
+        OutOrder.Add(Pick == 0 ? AMJEnemy_Ranged::StaticClass()
+            : (Pick == 1 ? AMJEnemy_Heavy::StaticClass() : AMJEnemy_Support::StaticClass()));
+        return;
+    }
+
+    // 小怪队：只用 Basic(M01) + Scout(M02)，**不含首领单位**；人数在 NormalSize ±2 内随机
+    const int32 Base = FMath::Clamp(NormalSize, 1, 40);
+    const int32 MinCount = FMath::Max(1, Base - 2);
+    const int32 MaxCount = FMath::Max(MinCount, Base + 2);
+    const int32 Count = Stream.RandRange(MinCount, MaxCount);
+    OutOrder.Reserve(Count);
+    for (int32 i = 0; i < Count; ++i)
+    {
+        OutOrder.Add(Stream.FRand() < 0.5f ? AMJEnemy_Basic::StaticClass() : AMJEnemy_Scout::StaticClass());
+    }
+    // 两种小怪都要在场（全队同一种太单调）；成员 ≥2 时固定前两只各一种，其余仍随机
+    if (OutOrder.Num() >= 2)
+    {
+        OutOrder[0] = AMJEnemy_Basic::StaticClass();
+        OutOrder[1] = AMJEnemy_Scout::StaticClass();
+    }
 }
 
 int32 FRuinsSquadBuilder::BuildSquad(ULevel* Level, const TArray<ARuinsPatrolPoint*>& Points, int32 Strength,
@@ -129,29 +167,18 @@ AEnemyCharacter* FRuinsSquadBuilder::SpawnAtLocation(ULevel* Level, TSubclassOf<
     return Enemy;
 }
 
-int32 FRuinsSquadBuilder::BuildSquadOnPath(ULevel* Level, const TArray<ARuinsPatrolPoint*>& Points, int32 Strength,
-    TArray<AEnemyCharacter*>& OutMembers, int32 MaxMembers, bool bIncludeHeavy)
+int32 FRuinsSquadBuilder::BuildEdgeSquadOnPath(ULevel* Level, const TArray<ARuinsPatrolPoint*>& Points,
+    ESquadKind Kind, int32 NormalSize, FRandomStream& Stream,
+    TArray<AEnemyCharacter*>& OutMembers, int32 MaxMembers)
 {
     OutMembers.Reset();
     if (!Level || Points.Num() < 2 || MaxMembers <= 0) return 0;
 
-    const FSquadRoster Roster = ComposeSquad(SquadSizeForStrength(Strength));
-
-    // 与 BuildSquad 同一套排位：侦察探路 → 基础 → 远程 → 支援压队尾
+    // 两种队型共用同一套"从起点侧一起进场"的站位，只是编制不同
     TArray<TSubclassOf<AEnemyCharacter>> Order;
-    for (int32 i = 0; i < Roster.Scout;   ++i) Order.Add(AMJEnemy_Scout::StaticClass());
-    for (int32 i = 0; i < Roster.Basic;   ++i) Order.Add(AMJEnemy_Basic::StaticClass());
-    for (int32 i = 0; i < Roster.Ranged;  ++i) Order.Add(AMJEnemy_Ranged::StaticClass());
-    for (int32 i = 0; i < Roster.Support; ++i) Order.Add(AMJEnemy_Support::StaticClass());
+    ComposeEdgeSquad(Kind, NormalSize, Stream, Order);
+    if (Order.Num() == 0) return 0;
 
-    // 强力型：新玩法没有"每条路线单独刷一只 heavy"的机会，改成每 N 支边缘队挂在队头压阵
-    // （作为领队，全队按它的速度推进；排队尾会因为它慢而掉队）
-    if (bIncludeHeavy) Order.Insert(AMJEnemy_Heavy::StaticClass(), 0);
-
-    // 强力型：新玩法没有"每条路线单独刷一只 heavy"的机会，改成每 N 支边缘队**挂在队头**压阵
-    // （作为领队，全队自然按它的速度推进；排在队尾会因为它慢而掉队）。
-
-    // 全体从路径起点侧一起进场：沿首段往后拉开，横向错开（避免胶囊重叠），不铺满整条路线
     const FVector Start = Points[0]->GetActorLocation();
     FVector Direction = (Points[1]->GetActorLocation() - Start).GetSafeNormal2D();
     if (Direction.IsNearlyZero()) Direction = FVector::ForwardVector;
@@ -167,7 +194,7 @@ int32 FRuinsSquadBuilder::BuildSquadOnPath(ULevel* Level, const TArray<ARuinsPat
         const float Lateral = (float)((Slot % 3) - 1) * 70.f;          // -70 / 0 / +70
         FVector Location = Start + Direction * Along + Right * Lateral
             + FVector(0.f, 0.f, HalfHeight + 2.f);
-        // 2026-12-24 初始站位必须在自由空间：被占就收一收纵距/横偏（退回路径线）；仍被占就少放一只
+        // 初始站位必须在自由空间：被占就收一收纵距/横偏（退回路径线）；仍被占就少放一只
         bool bFree = ARuinsSquadDirector::IsMarchCapsuleFree(World, Location);
         if (!bFree)
         {
@@ -195,7 +222,7 @@ int32 FRuinsSquadBuilder::BuildSquadOnPath(ULevel* Level, const TArray<ARuinsPat
         }
     }
 
-    // 队头领队：第一个刷出来的是侦察型，其余跟着它走（与 BuildSquad 完全一致）
+    // 多成员时第一个为领队，其余跟着它走；单只首领队跳过（没有跟随者）
     if (OutMembers.Num() > 1)
     {
         AEnemyCharacter* Leader = OutMembers[0];
