@@ -1,4 +1,4 @@
-// 系统：UI-关卡解密 / 职责：密码箱输入面板（Slate）——键盘/鼠标输入 4 位数字、退格、确认、取消；显示输入位、已找到线索、剩余次数/锁死 / 信号：OnSubmit(四位数字串), OnCancel / 方法：Construct, OnKeyDown, SlotText, ClueText, StatusText, Submit / 依赖：URuinsPuzzleSubsystem, FRuinsPasswordEntry
+// 系统：UI-关卡解密 / 职责：密码箱滚轮面板（Slate）——4 个 0-9 循环滚轮，W/S 调当前位、A/D 移光标（夹住）、Enter 提交、Esc 取消；显示当前滚轮、已找到线索、剩余次数/锁死/已打开 / 信号：OnSubmit(四位数字串), OnCancel / 方法：Construct, OnKeyDown, WheelText, WheelBorderColor, WheelDigitColor, ClueText, StatusText, StatusColor, Submit, Cancel / 依赖：URuinsPuzzleSubsystem, FRuinsPasswordWheels
 // 挂载场景：ARuinsMapCharacter::OpenPasswordPanel 以 FInputModeUIOnly 把本面板挂到本地玩家视口
 #pragma once
 
@@ -25,22 +25,23 @@ public:
     virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 private:
-    FText SlotText(int32 Slot) const;
+    FText WheelText(int32 Slot) const;
+    FSlateColor WheelBorderColor(int32 Slot) const;
+    FSlateColor WheelDigitColor(int32 Slot) const;
     FText ClueText(int32 Slot) const;
     FText StatusText() const;
     FSlateColor StatusColor() const;
     bool AcceptsInput() const;
-    FReply TypeDigit(int32 Digit);
-    FReply Backspace();
+    FReply Adjust(int32 Delta);
+    FReply MoveCursor(int32 Delta);
     FReply Submit();
     void Cancel();
-    FReply OnDigitButton(int32 Digit);
-    FReply OnBackspaceButton();
+    FReply OnControlButton(int32 Action);
     FReply OnConfirmButton();
     FReply OnCancelButton();
 
     TWeakObjectPtr<URuinsPuzzleSubsystem> Puzzle;
     FRuinsPasswordSubmitted OnSubmit;
     FSimpleDelegate OnCancel;
-    FRuinsPasswordEntry Entry;
+    FRuinsPasswordWheels Wheels;
 };

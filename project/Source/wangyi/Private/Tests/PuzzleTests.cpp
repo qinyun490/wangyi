@@ -149,22 +149,16 @@ bool FRuinsPuzzleAttemptTest::RunTest(const FString&)
     URuinsPuzzleSubsystem* Puzzle = NewObject<URuinsPuzzleSubsystem>();
     if (!TestNotNull(TEXT("谜题子系统"), Puzzle)) return false;
 
-    // 输入缓冲 / 取消 / 未提交：都不应消耗尝试次数。
+    // 滚轮输入 / 取消 / 未提交：都不应消耗尝试次数。
     FRandomStream Random(101);
     Puzzle->ResetForRaid(Random);
     const FString Secret = Puzzle->GetSecretCode();
-    FRuinsPasswordEntry Entry;
-    TestTrue(TEXT("追加数字"), Entry.Append(1));
-    TestTrue(TEXT("追加数字"), Entry.Append(2));
-    TestTrue(TEXT("追加数字"), Entry.Append(3));
-    TestTrue(TEXT("追加数字"), Entry.Append(4));
-    TestFalse(TEXT("最多 4 位"), Entry.Append(5));
-    TestEqual(TEXT("输入满 4 位"), Entry.Digits, FString(TEXT("1234")));
-    TestTrue(TEXT("退格"), Entry.Backspace());
-    TestEqual(TEXT("退格后 3 位"), Entry.Digits.Len(), 3);
-    TestFalse(TEXT("不足 4 位不提交"), Entry.IsComplete());
-    Entry.Clear();
-    TestTrue(TEXT("清空/取消后仍可输入"), Puzzle->CanEnterCode());
+    FRuinsPasswordWheels Wheels;
+    Wheels.Reset();
+    TestEqual(TEXT("滚轮初始 0000"), Wheels.ToCode(), FString(TEXT("0000")));
+    TestTrue(TEXT("拨动滚轮"), Wheels.Adjust(1));
+    TestEqual(TEXT("拨动滚轮后变成 1000"), Wheels.ToCode(), FString(TEXT("1000")));
+    TestTrue(TEXT("取消/清空后仍可输入"), Puzzle->CanEnterCode());
     TestEqual(TEXT("未提交不消耗次数"), Puzzle->GetAttemptsUsed(), 0);
     TestEqual(TEXT("未提交仍是 3 次"), Puzzle->GetRemainingAttempts(), 3);
     TestFalse(TEXT("未提交未锁死"), Puzzle->IsLocked());

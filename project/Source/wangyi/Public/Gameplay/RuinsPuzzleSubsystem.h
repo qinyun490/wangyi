@@ -51,24 +51,46 @@ struct FRuinsPuzzleNote
     FName ItemID = NAME_None;
 };
 
-/** 输入面板的 4 位数字缓冲：追加/退格/清空都只是 UI 状态，与尝试次数无关。 */
-struct FRuinsPasswordEntry
+/** 密码箱 4 个 0-9 循环滚轮：当前选中位（0..3）、W/S 增减当前位、A/D 左右移并夹住、拼成 4 位码串。仅 UI 状态，与尝试次数无关。 */
+struct FRuinsPasswordWheels
 {
-    FString Digits;
-    bool Append(int32 Digit)
+    static constexpr int32 Count = 4;
+    int32 Digits[Count] = { 0, 0, 0, 0 };
+    int32 Cursor = 0;
+
+    /** 每次打开面板：数字全部归 0、光标回到第 1 位。 */
+    void Reset()
     {
-        if (Digits.Len() >= 4 || Digit < 0 || Digit > 9) return false;
-        Digits.AppendChar(TCHAR('0' + Digit));
+        for (int32& Digit : Digits) Digit = 0;
+        Cursor = 0;
+    }
+    bool IsValidIndex(int32 Slot) const { return Slot >= 0 && Slot < Count; }
+    int32 GetDigit(int32 Slot) const { return IsValidIndex(Slot) ? Digits[Slot] : 0; }
+    int32 GetCursor() const { return Cursor; }
+    /** W(+1)/S(-1)：当前位 0-9 循环（9+1→0、0-1→9）；中心位非法或步长非 ±1 时不改。 */
+    bool Adjust(int32 Delta)
+    {
+        if (!IsValidIndex(Cursor) || (Delta != 1 && Delta != -1)) return false;
+        Digits[Cursor] = (Digits[Cursor] + 10 + Delta) % 10;
         return true;
     }
-    bool Backspace()
+    /** A(-1)/D(+1)：光标左右移动一格，到第 1 位/第 4 位夹住（不动且返回 false）。 */
+    bool MoveCursor(int32 Delta)
     {
-        if (Digits.IsEmpty()) return false;
-        Digits.LeftChopInline(1);
+        if (Delta != 1 && Delta != -1) return false;
+        const int32 Next = FMath::Clamp(Cursor + Delta, 0, Count - 1);
+        if (Next == Cursor) return false;
+        Cursor = Next;
         return true;
     }
-    void Clear() { Digits.Reset(); }
-    bool IsComplete() const { return Digits.Len() == 4; }
+    /** 4 位当前数字按位拼成校验码串（如 "0123"）。 */
+    FString ToCode() const
+    {
+        FString Code;
+        Code.Reserve(Count);
+        for (int32 Slot = 0; Slot < Count; ++Slot) Code.AppendChar(TCHAR('0' + GetDigit(Slot)));
+        return Code;
+    }
 };
 
 UCLASS(meta=(DisplayName="关卡密码谜题"))

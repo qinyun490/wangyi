@@ -1071,7 +1071,7 @@
                         {
                             "id":  "PUZZLE-08",
                             "doc":  "docs/关卡解密-密码箱与密码纸条.md §6",
-                            "designPoint":  "密码输入 Slate 面板：0-9/退格/Enter/Esc、已找到线索、剩余次数与已锁死/已打开状态",
+                            "designPoint":  "密码输入 Slate 四滚轮面板：初始 0000/光标第 1 位、W/S 增减当前位（0-9 循环）、A/D 移光标（夹住）、Enter 提交、Esc 取消；显示线索、剩余次数与已锁死/已打开状态",
                             "checkType":  "symbol",
                             "checkTarget":  "project/Source/wangyi/Private/UI/RuinsPasswordPanel.cpp",
                             "symbol":  "SRuinsPasswordPanel::OnKeyDown",
@@ -1147,6 +1147,15 @@
                             "checkType":  "symbol",
                             "checkTarget":  "project/Source/wangyi/Private/Tests/PuzzleNoteItemTests.cpp",
                             "symbol":  "Wangyi.Puzzle.NoteAutoConsume",
+                            "status":  "ok"
+                        },
+                        {
+                            "id":  "PUZZLE-17",
+                            "doc":  "docs/关卡解密-密码箱与密码纸条.md §6.2/§7",
+                            "designPoint":  "密码滚轮纯逻辑回归：初始 0000/光标 0、W/S 0-9 循环增减当前位、A/D 移光标夹住、拼 4 位码串",
+                            "checkType":  "symbol",
+                            "checkTarget":  "project/Source/wangyi/Private/Tests/PuzzleWheelTests.cpp",
+                            "symbol":  "Wangyi.Puzzle.WheelInput",
                             "status":  "ok"
                         }
                        ],

@@ -1,4 +1,4 @@
-// 系统：UI-关卡解密 / 职责：密码箱输入面板实现——Slate 声明式布局 + 键盘/鼠标输入 + 线索/次数/锁死显示 / 信号：见头文件 / 方法：见头文件 / 依赖：SRuinsPasswordPanel, URuinsPuzzleSubsystem, FCoreStyle, SButton, STextBlock
+// 系统：UI-关卡解密 / 职责：密码箱滚轮面板实现——Slate 声明式布局 + 滚轮增减/选位 + 线索/次数/锁死显示 / 信号：见头文件 / 方法：见头文件 / 依赖：SRuinsPasswordPanel, URuinsPuzzleSubsystem, FRuinsPasswordWheels, FCoreStyle, SButton, STextBlock
 // 挂载场景：随 ARuinsMapCharacter::OpenPasswordPanel 创建，输入模式 UIOnly，Esc 取消不提交
 
 #include "UI/RuinsPasswordPanel.h"
@@ -16,6 +16,7 @@ void SRuinsPasswordPanel::Construct(const FArguments& InArgs)
     Puzzle = InArgs._Puzzle;
     OnSubmit = InArgs._OnSubmit;
     OnCancel = InArgs._OnCancel;
+    Wheels.Reset();
 
     const FLinearColor Gold(.83f, .60f, .31f, 1.f);
     const FLinearColor Ivory(.96f, .91f, .77f, 1.f);
@@ -25,69 +26,118 @@ void SRuinsPasswordPanel::Construct(const FArguments& InArgs)
     const FLinearColor PanelInk(.026f, .04f, .043f, 1.f);
     const FSlateBrush* White = FCoreStyle::Get().GetBrush("WhiteBrush");
 
-    // 四个输入位 + 四个线索位（未知位显示下划线；线索只来自已拾取纸条）。
-    TSharedRef<SUniformGridPanel> InputGrid = SNew(SUniformGridPanel).SlotPadding(FMargin(5.f));
+    // 四个滚轮：被选中的滚轮用 [d] + 金色边框高亮；下方标第 N 位。
+    TSharedRef<SUniformGridPanel> WheelGrid = SNew(SUniformGridPanel).SlotPadding(FMargin(6.f, 0.f));
     TSharedRef<SUniformGridPanel> ClueGrid = SNew(SUniformGridPanel).SlotPadding(FMargin(5.f));
-    for (int32 Slot = 0; Slot < 4; ++Slot)
+    for (int32 Slot = 0; Slot < FRuinsPasswordWheels::Count; ++Slot)
     {
-        InputGrid->AddSlot(Slot, 0)
+        WheelGrid->AddSlot(Slot, 0)
         [
-            SNew(SBox).WidthOverride(64.f).HeightOverride(60.f)
+            SNew(SVerticalBox)
+            + SVerticalBox::Slot().AutoHeight()
             [
-                SNew(SBorder).BorderImage(White).BorderBackgroundColor(Rim).Padding(FMargin(2.f))
+                SNew(SBox).WidthOverride(64.f).HeightOverride(64.f)
+                [
+                    SNew(SBorder).BorderImage(White)
+                        .BorderBackgroundColor(TAttribute<FSlateColor>::CreateSP(this, &SRuinsPasswordPanel::WheelBorderColor, Slot))
+                        .Padding(FMargin(3.f))
+                    [
+                        SNew(SBorder).BorderImage(White).BorderBackgroundColor(SlotInk)
+                            .HAlign(HAlign_Center).VAlign(VAlign_Center)
+                        [
+                            SNew(STextBlock)
+                                .Text(TAttribute<FText>::CreateSP(this, &SRuinsPasswordPanel::WheelText, Slot))
+                                .Font(FCoreStyle::GetDefaultFontStyle("Bold", 26))
+                                .ColorAndOpacity(TAttribute<FSlateColor>::CreateSP(this, &SRuinsPasswordPanel::WheelDigitColor, Slot))
+                                .Justification(ETextJustify::Center)
+                        ]
+                    ]
+                ]
+            ]
+            + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 4.f, 0.f, 0.f)
+            [
+                SNew(STextBlock).Text(FText::FromString(FString::Printf(TEXT("第 %d 位"), Slot + 1)))
+                    .Font(FCoreStyle::GetDefaultFontStyle("Regular", 10)).ColorAndOpacity(FSlateColor(Muted))
+            ]
+        ];
+        // 已找到的线索位：未知显示下划线，已揭示显示数字（来自已拾取纸条）。
+        ClueGrid->AddSlot(Slot, 0)
+        [
+            SNew(SBox).WidthOverride(64.f).HeightOverride(46.f)
+            [
+                SNew(SBorder).BorderImage(White).BorderBackgroundColor(Rim).Padding(FMargin(1.f))
                 [
                     SNew(SBorder).BorderImage(White).BorderBackgroundColor(SlotInk)
                         .HAlign(HAlign_Center).VAlign(VAlign_Center)
                     [
-                        SNew(STextBlock)
-                            .Text(TAttribute<FText>::CreateSP(this, &SRuinsPasswordPanel::SlotText, Slot))
-                            .Font(FCoreStyle::GetDefaultFontStyle("Bold", 28))
-                            .ColorAndOpacity(FSlateColor(Ivory))
-                            .Justification(ETextJustify::Center)
+                        SNew(SVerticalBox)
+                        + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+                        [
+                            SNew(STextBlock).Text(FText::FromString(FString::Printf(TEXT("第 %d 位"), Slot + 1)))
+                                .Font(FCoreStyle::GetDefaultFontStyle("Regular", 9)).ColorAndOpacity(FSlateColor(Muted))
+                        ]
+                        + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+                        [
+                            SNew(STextBlock)
+                                .Text(TAttribute<FText>::CreateSP(this, &SRuinsPasswordPanel::ClueText, Slot))
+                                .Font(FCoreStyle::GetDefaultFontStyle("Bold", 18))
+                                .ColorAndOpacity(FSlateColor(Gold))
+                                .Justification(ETextJustify::Center)
+                        ]
                     ]
-                ]
-            ]
-        ];
-        ClueGrid->AddSlot(Slot, 0)
-        [
-            SNew(SBox).WidthOverride(46.f).HeightOverride(40.f)
-            [
-                SNew(SBorder).BorderImage(White).BorderBackgroundColor(SlotInk)
-                    .HAlign(HAlign_Center).VAlign(VAlign_Center)
-                [
-                    SNew(STextBlock)
-                        .Text(TAttribute<FText>::CreateSP(this, &SRuinsPasswordPanel::ClueText, Slot))
-                        .Font(FCoreStyle::GetDefaultFontStyle("Bold", 20))
-                        .ColorAndOpacity(FSlateColor(Gold))
-                        .Justification(ETextJustify::Center)
                 ]
             ]
         ];
     }
 
-    // 屏幕键盘：0-9、退格、确认（也可用物理键盘，见 OnKeyDown）。
-    TSharedRef<SUniformGridPanel> Pad = SNew(SUniformGridPanel).SlotPadding(FMargin(4.f));
-    static const TCHAR* Labels[12] = { TEXT("1"), TEXT("2"), TEXT("3"), TEXT("4"), TEXT("5"), TEXT("6"),
-        TEXT("7"), TEXT("8"), TEXT("9"), TEXT("退格"), TEXT("0"), TEXT("确认") };
-    for (int32 Index = 0; Index < 12; ++Index)
+    // 屏幕按钮与键位同义：左移/加一/减一/右移、确认、取消（鼠标可点，不抢键盘焦点）。
+    TSharedRef<SUniformGridPanel> ControlGrid = SNew(SUniformGridPanel).SlotPadding(FMargin(4.f));
+    const TCHAR* ControlLabels[4] = { TEXT("A 左移"), TEXT("W 加一"), TEXT("S 减一"), TEXT("D 右移") };
+    for (int32 Index = 0; Index < 4; ++Index)
     {
-        TSharedRef<SButton> Key = SNew(SButton)
-            .IsFocusable(false)
-            .ButtonColorAndOpacity(FLinearColor(.10f, .15f, .15f, 1.f))
-            .HAlign(HAlign_Center).VAlign(VAlign_Center)
-            [
-                SNew(STextBlock).Text(FText::FromString(Labels[Index]))
-                    .Font(FCoreStyle::GetDefaultFontStyle("Bold", 15))
-                    .ColorAndOpacity(FSlateColor(Ivory))
-            ];
-        if (Index == 9) Key->SetOnClicked(FOnClicked::CreateSP(this, &SRuinsPasswordPanel::OnBackspaceButton));
-        else if (Index == 11) Key->SetOnClicked(FOnClicked::CreateSP(this, &SRuinsPasswordPanel::OnConfirmButton));
-        else Key->SetOnClicked(FOnClicked::CreateSP(this, &SRuinsPasswordPanel::OnDigitButton, Index < 9 ? Index + 1 : 0));
-        Pad->AddSlot(Index % 3, Index / 3)
+        ControlGrid->AddSlot(Index, 0)
         [
-            SNew(SBox).WidthOverride(98.f).HeightOverride(44.f)[ Key ]
+            SNew(SBox).WidthOverride(68.f).HeightOverride(38.f)
+            [
+                SNew(SButton).IsFocusable(false)
+                    .ButtonColorAndOpacity(FLinearColor(.10f, .15f, .15f, 1.f))
+                    .HAlign(HAlign_Center).VAlign(VAlign_Center)
+                    .OnClicked(FOnClicked::CreateSP(this, &SRuinsPasswordPanel::OnControlButton, Index))
+                [
+                    SNew(STextBlock).Text(FText::FromString(ControlLabels[Index]))
+                        .Font(FCoreStyle::GetDefaultFontStyle("Bold", 12)).ColorAndOpacity(FSlateColor(Ivory))
+                ]
+            ]
         ];
     }
+
+    TSharedRef<SHorizontalBox> ActionRow = SNew(SHorizontalBox)
+        + SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 6.f, 0.f)
+        [
+            SNew(SBox).WidthOverride(138.f).HeightOverride(38.f)
+            [
+                SNew(SButton).IsFocusable(false).ButtonColorAndOpacity(FLinearColor(.16f, .28f, .20f, 1.f))
+                    .HAlign(HAlign_Center).VAlign(VAlign_Center)
+                    .OnClicked(FOnClicked::CreateSP(this, &SRuinsPasswordPanel::OnConfirmButton))
+                [
+                    SNew(STextBlock).Text(FText::FromString(TEXT("确认 (Enter)")))
+                        .Font(FCoreStyle::GetDefaultFontStyle("Bold", 13)).ColorAndOpacity(FSlateColor(Ivory))
+                ]
+            ]
+        ]
+        + SHorizontalBox::Slot().AutoWidth()
+        [
+            SNew(SBox).WidthOverride(138.f).HeightOverride(38.f)
+            [
+                SNew(SButton).IsFocusable(false).ButtonColorAndOpacity(FLinearColor(.16f, .10f, .08f, 1.f))
+                    .HAlign(HAlign_Center).VAlign(VAlign_Center)
+                    .OnClicked(FOnClicked::CreateSP(this, &SRuinsPasswordPanel::OnCancelButton))
+                [
+                    SNew(STextBlock).Text(FText::FromString(TEXT("取消 (Esc)")))
+                        .Font(FCoreStyle::GetDefaultFontStyle("Bold", 13)).ColorAndOpacity(FSlateColor(Ivory))
+                ]
+            ]
+        ];
 
     ChildSlot
     [
@@ -109,14 +159,14 @@ void SRuinsPasswordPanel::Construct(const FArguments& InArgs)
                         SNew(STextBlock).Text(FText::FromString(TEXT("四位密码 · 每局最多输入三次")))
                             .Font(FCoreStyle::GetDefaultFontStyle("Regular", 12)).ColorAndOpacity(FSlateColor(Muted))
                     ]
-                    + SVerticalBox::Slot().AutoHeight().Padding(0.f, 16.f, 0.f, 6.f)
+                    + SVerticalBox::Slot().AutoHeight().Padding(0.f, 16.f, 0.f, 8.f)
                     [
-                        SNew(STextBlock).Text(FText::FromString(TEXT("输入")))
+                        SNew(STextBlock).Text(FText::FromString(TEXT("拨动滚轮")))
                             .Font(FCoreStyle::GetDefaultFontStyle("Bold", 13)).ColorAndOpacity(FSlateColor(Gold))
                     ]
                     + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
                     [
-                        SNew(SBox).WidthOverride(286.f)[ InputGrid ]
+                        SNew(SBox).WidthOverride(292.f)[ WheelGrid ]
                     ]
                     + SVerticalBox::Slot().AutoHeight().Padding(0.f, 14.f, 0.f, 6.f)
                     [
@@ -125,7 +175,7 @@ void SRuinsPasswordPanel::Construct(const FArguments& InArgs)
                     ]
                     + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
                     [
-                        SNew(SBox).WidthOverride(214.f)[ ClueGrid ]
+                        SNew(SBox).WidthOverride(286.f)[ ClueGrid ]
                     ]
                     + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 12.f, 0.f, 2.f)
                     [
@@ -135,26 +185,17 @@ void SRuinsPasswordPanel::Construct(const FArguments& InArgs)
                             .ColorAndOpacity(TAttribute<FSlateColor>::CreateSP(this, &SRuinsPasswordPanel::StatusColor))
                             .Justification(ETextJustify::Center)
                     ]
-                    + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 12.f, 0.f, 4.f)
+                    + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 12.f, 0.f, 0.f)
                     [
-                        Pad
+                        ControlGrid
                     ]
                     + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 6.f, 0.f, 0.f)
                     [
-                        SNew(SBox).WidthOverride(150.f).HeightOverride(38.f)
-                        [
-                            SNew(SButton).IsFocusable(false).ButtonColorAndOpacity(FLinearColor(.16f, .10f, .08f, 1.f))
-                                .HAlign(HAlign_Center).VAlign(VAlign_Center)
-                                .OnClicked(FOnClicked::CreateSP(this, &SRuinsPasswordPanel::OnCancelButton))
-                            [
-                                SNew(STextBlock).Text(FText::FromString(TEXT("取消 (Esc)")))
-                                    .Font(FCoreStyle::GetDefaultFontStyle("Bold", 13)).ColorAndOpacity(FSlateColor(Ivory))
-                            ]
-                        ]
+                        ActionRow
                     ]
                     + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 12.f, 0.f, 0.f)
                     [
-                        SNew(STextBlock).Text(FText::FromString(TEXT("键盘 0-9 输入 · Backspace 退格 · Enter 确认 · Esc 取消")))
+                        SNew(STextBlock).Text(FText::FromString(TEXT("W/S 加减   A/D 选位   Enter 确认   Esc 取消")))
                             .Font(FCoreStyle::GetDefaultFontStyle("Regular", 10)).ColorAndOpacity(FSlateColor(Muted))
                     ]
                 ]
@@ -169,10 +210,26 @@ bool SRuinsPasswordPanel::AcceptsInput() const
     return Sub && Sub->CanEnterCode();
 }
 
-FText SRuinsPasswordPanel::SlotText(int32 Slot) const
+FText SRuinsPasswordPanel::WheelText(int32 Slot) const
 {
-    const bool bTyped = Entry.Digits.IsValidIndex(Slot);
-    return FText::FromString(bTyped ? FString::Chr(Entry.Digits[Slot]) : FString(TEXT("_")));
+    const TCHAR Digit = TCHAR('0' + Wheels.GetDigit(Slot));
+    return FText::FromString(Wheels.GetCursor() == Slot
+        ? FString::Printf(TEXT("[%c]"), Digit)
+        : FString::Printf(TEXT(" %c "), Digit));
+}
+
+FSlateColor SRuinsPasswordPanel::WheelBorderColor(int32 Slot) const
+{
+    const FLinearColor Gold(.83f, .60f, .31f, 1.f);
+    const FLinearColor Rim(.29f, .23f, .14f, 1.f);
+    return FSlateColor(Wheels.GetCursor() == Slot ? Gold : Rim);
+}
+
+FSlateColor SRuinsPasswordPanel::WheelDigitColor(int32 Slot) const
+{
+    const FLinearColor Gold(.83f, .60f, .31f, 1.f);
+    const FLinearColor Ivory(.96f, .91f, .77f, 1.f);
+    return FSlateColor(Wheels.GetCursor() == Slot ? Gold : Ivory);
 }
 
 FText SRuinsPasswordPanel::ClueText(int32 Slot) const
@@ -196,15 +253,15 @@ FSlateColor SRuinsPasswordPanel::StatusColor() const
     return FSlateColor(FLinearColor(.96f, .91f, .77f, 1.f));
 }
 
-FReply SRuinsPasswordPanel::TypeDigit(int32 Digit)
+FReply SRuinsPasswordPanel::Adjust(int32 Delta)
 {
-    if (AcceptsInput()) Entry.Append(Digit);
+    if (AcceptsInput()) Wheels.Adjust(Delta);
     return FReply::Handled();
 }
 
-FReply SRuinsPasswordPanel::Backspace()
+FReply SRuinsPasswordPanel::MoveCursor(int32 Delta)
 {
-    if (AcceptsInput()) Entry.Backspace();
+    if (AcceptsInput()) Wheels.MoveCursor(Delta);
     return FReply::Handled();
 }
 
@@ -212,10 +269,9 @@ FReply SRuinsPasswordPanel::Submit()
 {
     // 保持面板存活到回调返回：OnSubmit 可能关闭面板并释放最后一个引用。
     const TSharedRef<SRuinsPasswordPanel> KeepAlive = SharedThis(this);
-    if (AcceptsInput() && Entry.IsComplete())
+    if (AcceptsInput())
     {
-        const FString Code = Entry.Digits;
-        Entry.Clear();
+        const FString Code = Wheels.ToCode();
         OnSubmit.ExecuteIfBound(Code);
     }
     return FReply::Handled();
@@ -228,8 +284,18 @@ void SRuinsPasswordPanel::Cancel()
     OnCancel.ExecuteIfBound();
 }
 
-FReply SRuinsPasswordPanel::OnDigitButton(int32 Digit) { return TypeDigit(Digit); }
-FReply SRuinsPasswordPanel::OnBackspaceButton() { return Backspace(); }
+FReply SRuinsPasswordPanel::OnControlButton(int32 Action)
+{
+    switch (Action)
+    {
+    case 0: return MoveCursor(-1);
+    case 1: return Adjust(1);
+    case 2: return Adjust(-1);
+    case 3: return MoveCursor(1);
+    default: return FReply::Handled();
+    }
+}
+
 FReply SRuinsPasswordPanel::OnConfirmButton() { return Submit(); }
 FReply SRuinsPasswordPanel::OnCancelButton() { Cancel(); return FReply::Handled(); }
 
@@ -241,27 +307,17 @@ FReply SRuinsPasswordPanel::OnKeyDown(const FGeometry& MyGeometry, const FKeyEve
         if (!InKeyEvent.IsRepeat()) Cancel();
         return FReply::Handled();
     }
-    if (Key == EKeys::BackSpace)
-    {
-        if (!InKeyEvent.IsRepeat()) Backspace();
-        return FReply::Handled();
-    }
     if (Key == EKeys::Enter)
     {
+        // 只响应首次按下：长按 Enter 不允许重复提交、消耗多次机会。
         if (!InKeyEvent.IsRepeat()) Submit();
         return FReply::Handled();
     }
-    static const FKey NumberKeys[10] = { EKeys::Zero, EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four,
-        EKeys::Five, EKeys::Six, EKeys::Seven, EKeys::Eight, EKeys::Nine };
-    static const FKey PadKeys[10] = { EKeys::NumPadZero, EKeys::NumPadOne, EKeys::NumPadTwo, EKeys::NumPadThree,
-        EKeys::NumPadFour, EKeys::NumPadFive, EKeys::NumPadSix, EKeys::NumPadSeven, EKeys::NumPadEight, EKeys::NumPadNine };
-    for (int32 Digit = 0; Digit < 10; ++Digit)
-    {
-        if (Key == NumberKeys[Digit] || Key == PadKeys[Digit])
-        {
-            if (!InKeyEvent.IsRepeat()) TypeDigit(Digit);
-            return FReply::Handled();
-        }
-    }
+    // W/S 调当前位、A/D 移光标；方向键等价。长按的 Key repeat 逐次生效（每来一次回调拨一格），
+    // 便于快速拨动；跨位移动在边界夹住，不会越界。
+    if (Key == EKeys::W || Key == EKeys::Up) return Adjust(1);
+    if (Key == EKeys::S || Key == EKeys::Down) return Adjust(-1);
+    if (Key == EKeys::A || Key == EKeys::Left) return MoveCursor(-1);
+    if (Key == EKeys::D || Key == EKeys::Right) return MoveCursor(1);
     return FReply::Unhandled();
 }
