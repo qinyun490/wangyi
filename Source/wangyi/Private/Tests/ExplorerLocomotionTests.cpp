@@ -48,7 +48,7 @@ static void CheckWeaponAttacks(FAutomationTestBase& Test, ACharacter& Pawn, UAct
     Bag->DropItem(Sword);
     Test.TestTrue(TEXT("Equip crossbow"), Bag->AddItemToSlot(TEXT("ScoutBow"), 0) != INDEX_NONE);
     Fire();
-    Test.TestEqual(TEXT("Empty crossbow stays idle"), Clip(), FString(TEXT("A_探索者_待机")));
+    Test.TestEqual(TEXT("Empty crossbow stays ready"), Clip(), FString(TEXT("A_探索者_远程待机")));
     Bag->AddItemToGrid(TEXT("StoneBolt"), 0, 0, 2);
     Fire();
     Test.TestEqual(TEXT("Click plays crossbow shot"), Clip(), FString(TEXT("A_探索者_手弩射击")));
@@ -59,7 +59,18 @@ static void CheckWeaponAttacks(FAutomationTestBase& Test, ACharacter& Pawn, UAct
     Test.TestEqual(TEXT("Release fires one bolt"), Bolts(), 1);
     Advance(.62f);
     Test.TestEqual(TEXT("Recovery does not fire again"), Bolts(), 1);
-    Test.TestEqual(TEXT("Shot returns to idle"), Clip(), FString(TEXT("A_探索者_待机")));
+    Test.TestEqual(TEXT("Shot returns to ready"), Clip(), FString(TEXT("A_探索者_远程待机")));
+    auto* Movement = Pawn.GetCharacterMovement();
+    Movement->Velocity = FVector(275,0,0);
+    Advance(.016f);
+    Test.TestEqual(TEXT("Walking with crossbow"), Clip(), FString(TEXT("A_探索者_远程行走")));
+    Movement->Velocity = FVector(720,0,0);
+    Advance(.016f);
+    Test.TestEqual(TEXT("Running with crossbow"), Clip(), FString(TEXT("A_探索者_远程奔跑")));
+    Movement->Velocity = FVector::ZeroVector;
+    Bag->LoadContents({});
+    Advance(.016f);
+    Test.TestEqual(TEXT("Unequip restores free hands"), Clip(), FString(TEXT("A_探索者_待机")));
     Bag->ItemTable = OriginalTable;
     Bag->LoadContents(Original);
 }

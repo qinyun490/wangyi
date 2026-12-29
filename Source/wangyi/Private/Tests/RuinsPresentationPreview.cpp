@@ -83,6 +83,12 @@ static FAutoConsoleCommandWithWorld PreviewRuinsPresentation(TEXT("Ruins.Preview
             return;
         }
         if(!Player || !PC || !Mode->IsRunning())return;
+        // 单独采集搜刮演示时，不依赖本局是否随机刷出日轮圣卫。
+        if (State->Step==0 && FParse::Param(FCommandLine::Get(),TEXT("RuinsLootPreview")))
+        {
+            Player->GetCharacterMovement()->DisableMovement();
+            State->Step=6;
+        }
         if(State->Step==0)
         {
             auto* Bag=Player->InventoryComponent;
@@ -153,7 +159,8 @@ static FAutoConsoleCommandWithWorld PreviewRuinsPresentation(TEXT("Ruins.Preview
             PC->SetViewTarget(Player);
             for(TActorIterator<AExtractionChest> It(World);It;++It)
             {
-                if(It->bLocked || It->LootPool!=TEXT("Altar"))continue;
+                // 当前区域可能没有祭坛匣。只尝试玩家能正常搜索的已加载容器。
+                if(It->bLocked || It->LootPool.IsNone() || !It->Loot)continue;
                 // Use a reachable interaction position before aiming the review camera inside the room.
                 const FVector Chest=It->GetActorLocation();
                 FCollisionQueryParams Query(SCENE_QUERY_STAT(ChestPreview),false,Player);
@@ -185,7 +192,7 @@ static FAutoConsoleCommandWithWorld PreviewRuinsPresentation(TEXT("Ruins.Preview
         }
         else if(State->Step==7){
             if(Player->SearchedChest.IsValid()){Shot(TEXT("搜索宝箱"),true);}
-            else{UE_LOG(LogTemp,Error,TEXT("ArtPreview could not reach an altar chest"));}
+            else{UE_LOG(LogTemp,Error,TEXT("ArtPreview could not reach a nonempty container"));FPlatformMisc::RequestExit(false);return;}
         }
         else if(State->Step==8 && Player->SearchedChest.IsValid())
         {

@@ -5,7 +5,18 @@
 #include "HAL/PlatformProcess.h"
 #include "Quests/CampCommerce.h"
 #include "Quests/CampNetworkTypes.h"
+#include "Engine/LocalPlayer.h"
 #include "QuestHubMode.generated.h"
+
+// 安装版引擎的 Game 目标不识别专服模式。无界面监听进程只承载世界，不能占用玩家席位。
+UCLASS()
+class WANGYI_API URaidLocalPlayer : public ULocalPlayer
+{
+    GENERATED_BODY()
+public:
+    virtual bool SpawnPlayActor(const FString& URL, FString& OutError, UWorld* InWorld) override;
+    static bool IsRoomHost(ENetMode Mode);
+};
 
 
 // 大厅负责遗迹排队、房间进程管理与玩家入场分配。
@@ -24,7 +35,7 @@ public:
     UFUNCTION(BlueprintCallable,Category="背包", meta=(DisplayName="打开仓库")) void OpenStorage();
     UFUNCTION(BlueprintCallable,Category="营地交易", meta=(DisplayName="打开营地交易界面")) void OpenCommerce(UPARAM(DisplayName="交易操作") ECampAction Action);
     virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
-    bool HostsNetworkCamp() const { return GetNetMode() == NM_DedicatedServer; }
+    bool HostsNetworkCamp() const { return URaidLocalPlayer::IsRoomHost(GetNetMode()); }
     virtual void PreLogin(const FString& Options, const FString& Address,
         const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage) override;
     virtual FString InitNewPlayer(APlayerController* Controller, const FUniqueNetIdRepl& UniqueId,

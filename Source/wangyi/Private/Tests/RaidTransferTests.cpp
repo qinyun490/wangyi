@@ -38,19 +38,20 @@ bool FRaidTransferAlgorithmsTest::RunTest(const FString&)
     for (const FName& Row : Definitions->GetRowNames())
     {
         const FItemDefinition* Def = Definitions->FindRow<FItemDefinition>(Row, TEXT("RaidTransfer"));
-        if (!Def) continue;
-        if (ItemID.IsNone() && Def->MaxStackSize > 2)
+        // 下面的移动用例每次只留一格，最大测试堆叠为 7。
+        if (!Def || Def->SizeX != 1 || Def->SizeY != 1 || Def->ItemID.IsNone()) continue;
+        if (ItemID.IsNone() && Def->MaxStackSize >= 7)
         {
             ItemID = Def->ItemID;
             StackLimit = FMath::Max(2, Def->MaxStackSize);
         }
-        else if (!BlockedItemID.IsNone() == false && Def->ItemID != ItemID)
+        else if (BlockedItemID.IsNone() && Def->ItemID != ItemID)
         {
             BlockedItemID = Def->ItemID;
         }
     }
     if (!TestTrue(TEXT("物品表存在可堆叠物品"), !ItemID.IsNone() && StackLimit > 2)) return false;
-    if (BlockedItemID.IsNone()) BlockedItemID = ItemID;
+    if (!TestTrue(TEXT("物品表存在另一种单格物品"), !BlockedItemID.IsNone() && BlockedItemID != ItemID)) return false;
 
     auto MakeBag = [Definitions](int32 Width, int32 Height)
     {

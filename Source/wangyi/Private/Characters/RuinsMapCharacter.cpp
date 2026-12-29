@@ -445,6 +445,8 @@ ARuinsMapCharacter::ARuinsMapCharacter()
     CameraBoom->SocketOffset = FVector(0.f, 45.f, 55.f);
 
     UExplorerLocomotion::ConfigureBody(*this, false);
+    // 专服没有渲染视口，发射帧也需要更新手骨和枪口的世界坐标。
+    GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
     Locomotion = CreateDefaultSubobject<UExplorerLocomotion>(TEXT("ExplorerLocomotion"));
     HandWeapon = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HandWeapon"));
     HandWeapon->SetupAttachment(GetMesh(), TEXT("hand_r"));
@@ -581,7 +583,7 @@ void ARuinsMapCharacter::Tick(float DeltaSeconds)
 }
 
 void ARuinsMapCharacter::MouseYaw(float Value) { if (CanControl() && !bInventoryOpen) AddControllerYawInput(Value * MouseSensitivity); }
-void ARuinsMapCharacter::MousePitch(float Value) { if (CanControl() && !bInventoryOpen) AddControllerPitchInput(-Value * MouseSensitivity); }
+void ARuinsMapCharacter::MousePitch(float Value) { if (CanControl() && !bInventoryOpen) AddControllerPitchInput(Value * MouseSensitivity); }
 void ARuinsMapCharacter::MapJump() { if (CanControl() && !bInventoryOpen) Jump(); }
 void ARuinsMapCharacter::MapStopJump() { StopJumping(); }
 void ARuinsMapCharacter::PostInitializeComponents()
@@ -1359,6 +1361,7 @@ void ARuinsMapCharacter::ApplyHeldWeapon(FName Next)
     HandWeapon->SetStaticMesh(Next == "ScoutBow" ? CrossbowModel.Get()
         : Next == "SurveyBlade" ? SwordModel.Get() : Next == "SunMaul" ? HammerModel.Get() : nullptr);
     if(auto* G=GearFor(InventoryComponent,Next))if(auto* Model=G->Model.LoadSynchronous())HandWeapon->SetStaticMesh(Model);
+    GetMesh()->SetMorphTarget(TEXT("ExplorerGrip"), HandWeapon->GetStaticMesh() ? 1.f : 0.f);
     SetWeaponGrip();
 }
 
@@ -1367,17 +1370,19 @@ void ARuinsMapCharacter::SetWeaponGrip()
     const auto* Gear=GearFor(InventoryComponent,HeldItem);
     const auto Style=StrikeFor(HeldItem,Gear);
     const bool bBow=Style==ERaidStrike::Bow || Style==ERaidStrike::Caster;
+    Locomotion->SetRangedPose(bBow && HandWeapon->GetStaticMesh());
     if (!HandWeapon->GetStaticMesh()) return;
     const auto* Body = GetMesh()->GetSkeletalMeshAsset();
     const FTransform Hand(Body->GetComposedRefPoseMatrix(TEXT("hand_r")));
-    // In mesh space the reference palm sits below the wrist and faces +Y.
-    const FVector Palm = Hand.GetLocation() + FVector(2.f, 1.f, -8.f);
-    const FQuat WeaponAxis = bBow ? FRotator(0,90,0).Quaternion() : FQuat(FVector::ForwardVector,-HALF_PI);
-    // Authored rest-space grip offsets. The bow rail is level when both elbows are at the ribs.
-    const FQuat GripRotation = bBow ? FQuat(-.8268989, -.0492736, .2202329, .5150804)
-        : FQuat(FVector::UpVector, FMath::DegreesToRadians(115.f)) * FQuat(FVector::ForwardVector, FMath::DegreesToRadians(-52.f));
-    const FQuat Facing = GripRotation * WeaponAxis;
-    const FVector Grip = bBow ? FVector(-13,0,4.3) : FVector(0,0,Style==ERaidStrike::Hammer ? 13.f : 7.8f);
+    // 握拳后的掌心在手腕内侧。固定在参考姿势下，挥动时只跟随右手骨骼。
+    const FVector Palm = Hand.GetLocation() + FVector(3.3f, 2.f, -10.5f);
+    FQuat Facing = bBow
+        ? FQuat(-.8268989, -.0492736, .2202329, .5150804).GetNormalized() * FRotator(0,90,0).Quaternion()
+        : FQuat(FVector::UpVector, FMath::DegreesToRadians(12.f)) * FQuat(FVector::ForwardVector, FMath::DegreesToRadians(-124.f));
+    // 祭灯铳模型与手弩的本地前轴相反。
+    if (Style == ERaidStrike::Caster) Facing = Facing * FQuat(FVector::UpVector, PI);
+    const FVector Grip = bBow ? (Style==ERaidStrike::Caster ? FVector(3,0,6) : FVector(-13,0,3.5))
+        : FVector(0,0,Style==ERaidStrike::Hammer ? 13.f : 7.8f);
     const FTransform Weapon(Facing, Palm - Facing.RotateVector(Grip));
     HandWeapon->SetRelativeTransform((Gear?Gear->GripOffset:FTransform::Identity)*Weapon.GetRelativeTransform(Hand));
 }
@@ -1403,10 +1408,10 @@ bool ARuinsMapCharacter::CanResolveAttack() const
         && (!Mode || Mode->IsRunning() || (GetNetMode() == NM_Standalone && Mode->Result == EExtractionResult::Waiting));
 }
 
-void ARuinsMapCharacter::MulticastAttackMotion_Implementation(bool bBow)
+void ARuinsMapCharacter::MulticastAttackMotion_Implementation(bool bBow, float Rate)
 {
     if (!HasAuthority())
-        Locomotion->PlayAttack(bBow ? CrossbowShot : SwordSlash, FSimpleDelegate());
+        Locomotion->PlayAttack(bBow ? CrossbowShot : SwordSlash, FSimpleDelegate(), {}, Rate);
 }
 
 void ARuinsMapCharacter::StartAuthorityAttack()
@@ -1426,20 +1431,23 @@ void ARuinsMapCharacter::StartAuthorityAttack()
         if (Locomotion->PlayAttack(SwordSlash, FSimpleDelegate(),
             TDelegate<void(float, float)>::CreateUObject(this, &ARuinsMapCharacter::SweepMeleeWindow))){
             ShotReady=Now+Interval;
-            MulticastAttackMotion(false);
+            MulticastAttackMotion(false, 1.f);
         }
         return;
     }
-    if(Style==ERaidStrike::Bow)
+    if(Style==ERaidStrike::Bow || Style==ERaidStrike::Caster)
     {
         const FName Ammo=AmmoFor(Style,Gear);
         if(!InventoryComponent->GetGridItems().ContainsByPredicate([Ammo](const FInventoryItem& Item)
             {return Item.ItemID==Ammo && Item.StackCount>0;})){
             NotifyRaidInteraction(TEXT("背包弹药不足"));return;
         }
-        if(Locomotion->PlayAttack(CrossbowShot,FSimpleDelegate::CreateUObject(this,&ARuinsMapCharacter::ReleaseAttack,ID))){
-            ShotReady=Now+(Interval>0?Interval:.85f);
-            MulticastAttackMotion(true);
+        const float Delay = Interval > 0.f ? Interval : (Style == ERaidStrike::Caster ? .55f : .85f);
+        const float Rate = Style == ERaidStrike::Caster && CrossbowShot
+            ? FMath::Clamp(CrossbowShot->GetPlayLength()/Delay, 1.f, 2.f) : 1.f;
+        if(Locomotion->PlayAttack(CrossbowShot,FSimpleDelegate::CreateUObject(this,&ARuinsMapCharacter::ReleaseAttack,ID), {}, Rate)){
+            ShotReady=Now+Delay;
+            MulticastAttackMotion(true, Rate);
         }
         return;
     }
@@ -1454,41 +1462,75 @@ static ECollisionChannel RaidAttackChannel(const ARuinsMapCharacter& Attacker)
     return Rules && Rules->EnablePvP ? ECC_GameTraceChannel1 : ECC_Visibility;
 }
 
+FVector ARuinsMapCharacter::WeaponMuzzle(bool bBow) const
+{
+    static const FName Muzzle(TEXT("Muzzle"));
+    if (HandWeapon->DoesSocketExist(Muzzle)) return HandWeapon->GetSocketLocation(Muzzle);
+    // 原版祭灯铳的枪管沿局部 -X，取枪管前端圆环的圆心，随握持偏移和手骨一起变换。
+    const FVector Local = bBow ? FVector(15, 0, 4) : FVector(-15.825, 0, 14.938);
+    return HandWeapon->GetComponentTransform().TransformPosition(Local);
+}
+
+bool ARuinsMapCharacter::TraceWeaponShot(bool bBow, float Range, FVector& Start, FVector& End, FHitResult& Hit) const
+{
+    if (!HasAuthority() || !HandWeapon->GetStaticMesh() || Range <= 0.f) return false;
+    Start = WeaponMuzzle(bBow);
+    FVector Camera = FollowCamera->GetComponentLocation();
+    FRotator View = GetBaseAimRotation();
+    if (const auto* PC = Cast<APlayerController>(GetController()); PC && PC->IsLocalController())
+        PC->GetPlayerViewPoint(Camera, View);
+
+    // 第一条射线只选准心目标，补偿第三人称镜头与枪口的距离。
+    const auto Channel = RaidAttackChannel(*this);
+    const FCollisionQueryParams Params(SCENE_QUERY_STAT(RuinsRanged), false, this);
+    const FVector Forward = View.Vector();
+    const FVector Far = Camera + Forward * (Range + FVector::Dist(Camera, Start));
+    FHitResult AimHit;
+    const FVector Target = GetWorld()->LineTraceSingleByChannel(AimHit, Camera, Far, Channel, Params)
+        ? AimHit.ImpactPoint : Far;
+    const FVector Delta = Target - Start;
+    if (FVector::DotProduct(Delta, Forward) <= 0.f) return false;
+
+    // 第二条射线从枪口收敛到准心，只有它决定遮挡、实际命中和光束终点。
+    End = Start + Delta.GetSafeNormal() * FMath::Min(double(Range), Delta.Size() + 2.0);
+    if (GetWorld()->LineTraceSingleByChannel(Hit, Start, End, Channel, Params))
+        End = Hit.ImpactPoint;
+    return true;
+}
+
+void ARuinsMapCharacter::MulticastCasterShot_Implementation(FVector_NetQuantize10 Start,
+    FVector_NetQuantize10 End, FLinearColor Tint, bool bPower, bool bHit)
+{
+    if (GetNetMode() == NM_DedicatedServer) return;
+    // 网络延迟可能使各端手骨处于不同帧。表现从本地枪口出发，命中点使用服务器结果。
+    if (!HandWeapon->GetStaticMesh() || StrikeFor(HeldItem, GearFor(InventoryComponent, HeldItem)) != ERaidStrike::Caster)
+        return;
+    const FVector Origin = WeaponMuzzle(false);
+    if (FVector::DotProduct(End - Origin, End - Start) <= 0.) return;
+    FActorSpawnParameters Spawn;
+    Spawn.Owner = this;
+    if (auto* Beam = GetWorld()->SpawnActor<ARuinsBossBeam>(Origin, FRotator::ZeroRotator, Spawn))
+        Beam->ShowShot(HandWeapon, End, Tint, bPower, bHit);
+}
+
 void ARuinsMapCharacter::ReleaseAttack(FName ID)
 {
     if (!CanResolveAttack() || EquippedAttackItem() != ID) return;
-    FVector Eye;
-    FRotator Aim;
-    if (const auto* PC = Cast<APlayerController>(GetController())) PC->GetPlayerViewPoint(Eye, Aim);
-    else GetActorEyesViewPoint(Eye, Aim);
-    const FVector Direction = Aim.Vector();
-    auto* Gear=GearFor(InventoryComponent,ID);
-    const auto Style=StrikeFor(ID,Gear);
-    if (Style==ERaidStrike::Bow || Style==ERaidStrike::Caster)
+    auto* Gear = GearFor(InventoryComponent, ID);
+    const auto Style = StrikeFor(ID, Gear);
+    if (Style != ERaidStrike::Bow && Style != ERaidStrike::Caster) return;
+    const bool bBow = Style == ERaidStrike::Bow;
+    FVector Start, End;
+    FHitResult Impact;
+    if (!TraceWeaponShot(bBow, 6500.f, Start, End, Impact)) return;
+    const FLinearColor Tint = Gear ? Gear->Tint : FLinearColor(1.f, .68f, .23f);
+    if (!InventoryComponent->ConsumeOne(AmmoFor(Style, Gear)))
     {
-        const bool bBow = Style==ERaidStrike::Bow;
-        if (!InventoryComponent->ConsumeOne(AmmoFor(Style,Gear)))
-        {
-            ShowNotice(TEXT("背包弹药不足"));
-            return;
-        }
-        if (!bBow) ShotReady=GetWorld()->GetTimeSeconds()+(Gear && Gear->Interval>0?FMath::Clamp(Gear->Interval,.15f,60.f):.55f);
-        const FCollisionQueryParams Params(SCENE_QUERY_STAT(RuinsRanged), false, this);
-        const ECollisionChannel Channel = RaidAttackChannel(*this);
-        FVector Target = Eye + Direction * 6500.f;
-        FHitResult AimHit;
-        if (GetWorld()->LineTraceSingleByChannel(AimHit, Eye, Target, Channel, Params))
-            Target = AimHit.ImpactPoint;
-        const FVector Origin = bBow && HandWeapon->GetStaticMesh()
-            ? HandWeapon->GetComponentTransform().TransformPosition(FVector(15,0,4))
-            : GetPawnViewLocation();
-        if (FVector::DotProduct(Target-Origin, Direction) <= 0.f) return;
-        FHitResult Impact;
-        if (GetWorld()->LineTraceSingleByChannel(Impact, Origin,
-            Target + (Target-Origin).GetSafeNormal()*2.f, Channel, Params))
-            ApplyWeaponDamage(Impact.GetActor(), bBow ? 30.f : 45.f);
+        ShowNotice(TEXT("背包弹药不足"));
         return;
     }
+    if (!bBow) MulticastCasterShot(Start, End, Tint, false, Impact.bBlockingHit);
+    if (Impact.bBlockingHit) ApplyWeaponDamage(Impact.GetActor(), bBow ? 30.f : 45.f);
 }
 
 void ARuinsMapCharacter::ApplyWeaponDamage(AActor* Target, float Damage)
@@ -2000,7 +2042,7 @@ void ARuinsMapCharacter::ServerGearSkill_Implementation(bool Armor)
  FGameplayAbilitySpec Spec(URuinsPowerAbility::StaticClass(),Armor?2:1);
  GetAbilitySystemComponent()->GiveAbilityAndActivateOnce(Spec);
 }
-bool ARuinsMapCharacter::ExecuteGearSkill(bool Armor)
+bool ARuinsMapCharacter::ExecuteGearSkill(bool Armor, bool bBeamRelease)
 {
  if(!CanResolveAttack())return false;
  float& Ready=Armor?ArmorReady:GearReady;
@@ -2021,6 +2063,29 @@ bool ARuinsMapCharacter::ExecuteGearSkill(bool Armor)
    NotifyRaidInteraction(TEXT("装备技能不可用"));
    return false;
   }
+  // 贯光沿用射击动作。出光时复验持有物与角色状态，再扣除能量和耐久。
+  if(!Armor && !Custom && G->Power==EGearPower::Beam && !bBeamRelease)
+  {
+   const FName WeaponId = I.ItemID;
+   const FGuid Instance = I.InstanceId;
+   auto Fire = FSimpleDelegate::CreateWeakLambda(this, [this, WeaponId, Instance]()
+   {
+       if (!CanResolveAttack() || bServerRaidInventoryOpen || EquippedAttackItem() != WeaponId) return;
+       for (const auto& Current : InventoryComponent->Slots)
+           if (Current.Item.ItemID == WeaponId && Current.Item.InstanceId == Instance)
+           {
+               ExecuteGearSkill(false, true);
+               return;
+           }
+   });
+   if (!Locomotion->PlayAttack(CrossbowShot, MoveTemp(Fire), {}, 1.f)) return false;
+   MulticastAttackMotion(true, 1.f);
+   return true;
+  }
+  FVector ShotStart, ShotEnd;
+  FHitResult ShotHit;
+  if(!Custom && G->Power==EGearPower::Beam && !TraceWeaponShot(false,G->Range,ShotStart,ShotEnd,ShotHit))
+      return false;
   if(!Custom && G->Power==EGearPower::Restore && Health>=MaxHealth)return false;
   CancelItemUse();
   const float PreviousReady=Ready;
@@ -2056,16 +2121,8 @@ bool ARuinsMapCharacter::ExecuteGearSkill(bool Armor)
   FCollisionQueryParams Params(SCENE_QUERY_STAT(GearSkill),false,this);
   if(G->Power==EGearPower::Restore)URuinsResourceEffect::Apply(*GetAbilitySystemComponent(),G->Magnitude,0);
   else if(G->Power==EGearPower::Beam){
-   FHitResult Hit;
-   const FVector End=Eye+Aim.Vector()*G->Range;
-   GetWorld()->LineTraceSingleByChannel(Hit,Eye,End,RaidAttackChannel(*this),Params);
-   const FVector Delta=(Hit.bBlockingHit?Hit.ImpactPoint:End)-Eye;
-   FActorSpawnParameters Spawn;Spawn.Owner=this;
-   if(auto* Beam=GetWorld()->SpawnActor<ARuinsBossBeam>(Eye,Aim,Spawn)){
-    Beam->Aim(Delta.GetSafeNormal(),Delta.Size(),7,G->Tint);
-    Beam->Pulse(.35f);Beam->UpdateBeam(nullptr,0,0);Beam->SetLifeSpan(.4f);
-   }
-   ApplyWeaponDamage(Hit.GetActor(),G->Magnitude);
+   MulticastCasterShot(ShotStart, ShotEnd, G->Tint, true, ShotHit.bBlockingHit);
+   if(ShotHit.bBlockingHit) ApplyWeaponDamage(ShotHit.GetActor(),G->Magnitude);
   }else{
    for(TActorIterator<ACombatCharacter> It(GetWorld());It;++It){
     if(*It==this || GetDistanceTo(*It)>G->Range)continue;

@@ -3,6 +3,7 @@
 #include "AI/RuinsPatrolGuard.h"
 #include "AI/RuinsPatrolPoint.h"
 #include "AIController.h"
+#include "GameFramework/PlayerController.h"
 #include "BehaviorTree/BehaviorTree.h"
 #include "BehaviorTree/BehaviorTreeComponent.h"
 #include "BehaviorTree/BlackboardComponent.h"
@@ -179,7 +180,14 @@ bool FRoleBPopulationTest::RunTest(const FString&)
     UWorld* World=MakeEncounterWorld();
     if(!TestNotNull(TEXT("World"),World))return false;
     auto* Mode=World->GetAuthGameMode<ASurvivalGameMode>();Mode->MaxAliveEnemies=6;
-    auto* Player=World->SpawnActor<ACombatCharacter>(FVector(-5000,0,100),FRotator::ZeroRotator);
+    // 刷新判定从控制器枚举玩家。六条路线均处于 60 米内，且不触发 6 米避让。
+    auto* Player=World->SpawnActor<ACombatCharacter>(FVector(3000,-1800,100),FRotator::ZeroRotator);
+    auto* PC=World->SpawnActor<APlayerController>();
+    // 临时世界未进入 BeginPlay，控制器不会像正式关卡一样自动注册。
+    if (World->GetNumPlayerControllers()==0) World->AddController(PC);
+    PC->Possess(Player);
+    TestEqual(TEXT("刷新逻辑可以枚举玩家"),World->GetNumPlayerControllers(),1);
+    TestTrue(TEXT("玩家控制器已接管角色"),PC->GetPawn()==Player);
     for(int32 Route=0;Route<6;++Route)for(int32 Index=0;Index<3;++Index)
     {
         auto* Point=World->SpawnActor<ARuinsPatrolPoint>(FVector(Route*1200,Index*500,0),FRotator::ZeroRotator);
@@ -187,7 +195,7 @@ bool FRoleBPopulationTest::RunTest(const FString&)
     }
     auto Populate=[&](int32 Limit=16){return ARuinsPatrolGuard::Populate(World->PersistentLevel,ARuinsPatrolGuard::StaticClass(),Mode,2,Limit);};
     TestEqual(TEXT("No generation before start"),Populate(),0);
-    Mode->StartRun(Player);
+    TestTrue(TEXT("开始对局后才允许分批生成"),Mode->StartRun(Player));
     TestEqual(TEXT("Per pass budget limits first batch"),Populate(),2);
     TestEqual(TEXT("Level limit prevents overflow"),Populate(2),0);
     for(int32 Batch=0;Batch<100;++Batch)Populate();

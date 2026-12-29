@@ -15,6 +15,8 @@
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "Inventory/InventoryComponent.h"
+#include "Gameplay/RaidLoot.h"
+#include "Engine/DataTable.h"
 #include "Misc/Paths.h"
 #include "TimerManager.h"
 
@@ -25,7 +27,11 @@ static FAutoConsoleCommandWithWorld CaptureExplorerSlash(TEXT("Ruins.CaptureExpl
 {
     if (!World || !World->IsGameWorld() || !FParse::Param(FCommandLine::Get(), TEXT("RuinsArtPreview"))) return;
     auto* PC = World->GetFirstPlayerController();
-    auto* Clip = LoadObject<UAnimSequence>(nullptr,TEXT("/Game/角色/探索者/A_探索者_短剑斜斩"));
+    FString Item = TEXT("SurveyBlade");
+    FParse::Value(FCommandLine::Get(), TEXT("PreviewItem="), Item);
+    const bool bRanged = Item == TEXT("ScoutBow") || Item == TEXT("LanternCaster") || Item == TEXT("RoyalRay");
+    if (!bRanged && Item != TEXT("SurveyBlade") && Item != TEXT("SunMaul")) return;
+    auto* Clip = LoadObject<UAnimSequence>(nullptr,bRanged ? TEXT("/Game/角色/探索者/A_探索者_手弩射击") : TEXT("/Game/角色/探索者/A_探索者_短剑斜斩"));
     if (!PC || !Clip) return;
     const FVector Stage(0,0,2000);
     auto* Pawn = World->SpawnActor<ARuinsMapCharacter>(Stage+FVector(0,0,88),FRotator::ZeroRotator);
@@ -33,7 +39,13 @@ static FAutoConsoleCommandWithWorld CaptureExplorerSlash(TEXT("Ruins.CaptureExpl
     Pawn->SetActorTickEnabled(false);
     Pawn->GetCharacterMovement()->DisableMovement();
     Pawn->FindComponentByClass<UExplorerLocomotion>()->SetComponentTickEnabled(false);
-    Pawn->InventoryComponent->AddItemToSlot(TEXT("SurveyBlade"),0);
+    Pawn->InventoryComponent->ItemTable = GetDefault<URaidLootSettings>()->ItemDefinitions.LoadSynchronous();
+    Pawn->InventoryComponent->LoadContents({});
+    if (!ensure(Pawn->InventoryComponent->AddItemToSlot(FName(*Item),0) != INDEX_NONE))
+    {
+        FPlatformMisc::RequestExit(false);
+        return;
+    }
     auto* Mesh = Pawn->GetMesh();
     Mesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
     Mesh->PlayAnimation(Clip,false);
@@ -54,14 +66,15 @@ static FAutoConsoleCommandWithWorld CaptureExplorerSlash(TEXT("Ruins.CaptureExpl
     Ground->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube")));
     Ground->SetActorScale3D(FVector(80,80,.16));
     const FString Folder = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/TEXT("ExplorerFBX")/
-        (FParse::Param(FCommandLine::Get(),TEXT("SwordBefore")) ? TEXT("UE_SlashBefore") : TEXT("UE_SlashAfter")));
+        (FParse::Param(FCommandLine::Get(),TEXT("SwordBefore")) ? TEXT("UE_SlashBefore") : TEXT("UE_SlashAfter")) / Item);
     IFileManager::Get().MakeDirectory(*Folder,true);
     const auto Step = MakeShared<int32>(0);
     FTimerHandle Timer;
-    World->GetTimerManager().SetTimer(Timer,FTimerDelegate::CreateLambda([Mesh,Stage,Folder,Camera,Step]()
+    const int32 LastFrame = FMath::RoundToInt(Clip->GetPlayLength()*30.f);
+    World->GetTimerManager().SetTimer(Timer,FTimerDelegate::CreateLambda([Mesh,Stage,Folder,Camera,Step,LastFrame]()
     {
         const int32 Frame = *Step/2;
-        if (Frame>=28) { FPlatformMisc::RequestExit(false); return; }
+        if (Frame>LastFrame) { FPlatformMisc::RequestExit(false); return; }
         if ((*Step)%2==0)
         {
             Mesh->SetPosition(Frame/30.f,false);

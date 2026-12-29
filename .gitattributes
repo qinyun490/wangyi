@@ -14,3 +14,9 @@
 # 音频
 *.wav filter=lfs diff=lfs merge=lfs -text
 *.mp3 filter=lfs diff=lfs merge=lfs -text
+# 答辩演示与 Windows 启动脚本
+答辩材料/*.pptx filter=lfs diff=lfs merge=lfs -text
+答辩材料/*.pdf filter=lfs diff=lfs merge=lfs -text
+答辩材料/*.gif filter=lfs diff=lfs merge=lfs -text
+答辩材料/*.mp4 filter=lfs diff=lfs merge=lfs -text
+答辩材料/启动脚本/*.cmd text eol=crlf

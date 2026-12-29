@@ -1,4 +1,5 @@
 #include "Game/MatchedRaidGameMode.h"
+#include "Game/QuestHubMode.h"
 #include "Gameplay/RaidDesign.h"
 #include "Game/RaidExtractionReceipt.h"
 #include "Game/RaidAccountSave.h"
@@ -111,7 +112,7 @@ void AMatchedRaidGameMode::BeginPlay()
     for (int32 A = 0; A < RaidPlayerCount; ++A)
         for (int32 B = A + 1; B < RaidPlayerCount; ++B)
             if (Tickets[A] == Tickets[B]) { UE_LOG(LogTemp, Error, TEXT("Matched raid duplicate ticket")); FPlatformMisc::RequestExit(false); return; }
-    if (GetNetMode()!=NM_DedicatedServer || !Driver || ReadyPath.IsEmpty())
+    if (!URaidLocalPlayer::IsRoomHost(GetNetMode()) || !Driver || ReadyPath.IsEmpty())
     {
         UE_LOG(LogTemp, Error, TEXT("Matched raid could not initialize admission"));
         FPlatformMisc::RequestExit(false);

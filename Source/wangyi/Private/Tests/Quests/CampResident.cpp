@@ -71,6 +71,12 @@ static ACampHouseHUD* CampHUD(const AController* Controller)
 void ACampResident::SetupPlayerInputComponent(UInputComponent* Input)
 {
     Super::SetupPlayerInputComponent(Input);
+    if (auto* PC = Cast<APlayerController>(GetController()))
+    {
+        PRAGMA_DISABLE_DEPRECATION_WARNINGS
+        PC->SetDeprecatedInputPitchScale(1.f);
+        PRAGMA_ENABLE_DEPRECATION_WARNINGS
+    }
     Input->BindAxisKey(EKeys::MouseX).AxisDelegate.GetDelegateForManualSet().BindLambda([this](float V){AddControllerYawInput(V);});
     Input->BindAxisKey(EKeys::MouseY).AxisDelegate.GetDelegateForManualSet().BindLambda([this](float V){AddControllerPitchInput(V);});
     Input->BindKey(EKeys::SpaceBar, IE_Pressed, this, &ACampResident::CampJump);

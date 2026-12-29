@@ -13,8 +13,9 @@ class WANGYI_API UExplorerLocomotion : public UActorComponent
 public:
     UExplorerLocomotion();
     bool PlayAttack(UAnimSequence* Sequence, FSimpleDelegate OnImpact,
-        TDelegate<void(float, float)> OnWindow = {});
+        TDelegate<void(float, float)> OnWindow = {}, float Rate = 1.f);
     void StopAttack();
+    void SetRangedPose(bool bEnabled);
     bool IsAttacking() const { return Attack != nullptr; }
     static void ConfigureBody(ACharacter& Character, bool bFirstPerson);
 protected:
@@ -24,6 +25,10 @@ private:
     UPROPERTY() TObjectPtr<UAnimSequence> Idle;
     UPROPERTY() TObjectPtr<UAnimSequence> Walk;
     UPROPERTY() TObjectPtr<UAnimSequence> Run;
+    UPROPERTY() TObjectPtr<UAnimSequence> RangedIdle;
+    UPROPERTY() TObjectPtr<UAnimSequence> RangedWalk;
+    UPROPERTY() TObjectPtr<UAnimSequence> RangedRun;
+    bool bRangedPose = false;
     UPROPERTY() TObjectPtr<UAnimSequence> Rise;
     UPROPERTY() TObjectPtr<UAnimSequence> Fall;
     UPROPERTY() TObjectPtr<UAnimSequence> Land;
@@ -34,6 +39,7 @@ private:
     float WindowStart = 0.f;
     float WindowEnd = 0.f;
     float AttackTime = 0.f;
+    float AttackRate = 1.f;
     float ReleaseTime = 0.f;
     bool bOrientBeforeAttack = false;
     float LandingRemaining = 0.f;

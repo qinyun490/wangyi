@@ -77,6 +77,8 @@ bool FVerifyCampInteraction::Update()
         return true;
     }
 
+    // 瞬移与转向后立即执行与按 E 一致的同步查询，不依赖组件轮询的帧序。
+    if (Resident->GetInteraction()) Resident->GetInteraction()->Refresh();
     Test->TestTrue(TEXT("交互组件检测到委托板"),
         Resident->GetInteraction() && Resident->FocusedStation() == Station);
     Resident->Interact();
@@ -131,6 +133,7 @@ bool FVerifyRayFallbackStation::Update()
         return true;
     }
 
+    if (Resident->GetInteraction()) Resident->GetInteraction()->Refresh();
     Test->TestTrue(TEXT("无碰撞设施可被视线射线选中"),
         Resident->GetInteraction() && Resident->FocusedStation() == Station);
     Resident->Interact();

@@ -1,6 +1,7 @@
 #include "Gameplay/RuinsBossBeam.h"
 #include "Characters/RuinsMapCharacter.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Kismet/GameplayStatics.h"
 #include "UObject/ConstructorHelpers.h"
@@ -30,6 +31,32 @@ ARuinsBossBeam::ARuinsBossBeam()
     Halo = MakePart(TEXT("Halo"), Tube.Object);
     SourceFlare = MakePart(TEXT("SourceFlare"), Sphere.Object);
     ImpactFlare = MakePart(TEXT("ImpactFlare"), Sphere.Object);
+}
+
+void ARuinsBossBeam::ShowShot(UStaticMeshComponent* Weapon, FVector End, FLinearColor Tint, bool bPower, bool bImpact)
+{
+    if (HasAuthority()) SetReplicates(false);
+    ShotWeapon = Weapon;
+    ShotModel = Weapon->GetStaticMesh();
+    ShotEnd = End;
+    // 根组件直接挂在枪口，随手移动，但光束朝向始终由枪口和命中点决定。
+    GetRootComponent()->SetAbsolute(false, true, true);
+    static const FName Muzzle(TEXT("Muzzle"));
+    if (Weapon->DoesSocketExist(Muzzle))
+    {
+        AttachToComponent(Weapon, FAttachmentTransformRules::KeepWorldTransform, Muzzle);
+        GetRootComponent()->SetRelativeLocation(FVector::ZeroVector);
+    }
+    else
+        AttachToComponent(Weapon, FAttachmentTransformRules::KeepWorldTransform);
+    // 等手骨刷新完再更新起点。命中位置固定，特效不做二次伤害判定。
+    SetTickGroup(TG_PostUpdateWork);
+    bFixedShot = bFired = true;
+    bFixedImpact = bImpact;
+    PulseLength = PulseTime = bPower ? .35f : .11f;
+    const FVector Delta = End - GetActorLocation();
+    ApplyAim(Delta.GetSafeNormal(), Delta.Size(), bPower ? 3.5f : 1.5f, Tint);
+    SetLifeSpan(PulseLength + .04f);
 }
 
 void ARuinsBossBeam::ApplyAim(FVector Direction, float Range, float Radius, FLinearColor Tint)
@@ -81,7 +108,19 @@ void ARuinsBossBeam::MulticastPulse_Implementation(float Duration)
 void ARuinsBossBeam::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
-    if (!HasAuthority()) UpdateBeam(nullptr, 0.f, DeltaSeconds);
+    if (bFixedShot)
+    {
+        const auto* Weapon = ShotWeapon.Get();
+        if (!Weapon || !ShotModel.IsValid() || Weapon->GetStaticMesh() != ShotModel.Get())
+        {
+            Destroy();
+            return;
+        }
+        const FVector Delta = ShotEnd - GetActorLocation();
+        Axis = Delta.GetSafeNormal();
+        Reach = Delta.Size();
+    }
+    if (bFixedShot || !HasAuthority()) UpdateBeam(nullptr, 0.f, DeltaSeconds);
 }
 
 void ARuinsBossBeam::UpdateBeam(ACombatCharacter* Target, float Damage, float DeltaSeconds)
@@ -91,7 +130,7 @@ void ARuinsBossBeam::UpdateBeam(ACombatCharacter* Target, float Damage, float De
     FCollisionQueryParams Query(SCENE_QUERY_STAT(RuinsBossBeam), false, GetOwner());
     Query.AddIgnoredActor(this);
     FHitResult Hit;
-    const bool Obstructed = GetWorld()->SweepSingleByChannel(Hit, Start, Start + Axis * Reach,
+    const bool Obstructed = !bFixedShot && GetWorld()->SweepSingleByChannel(Hit, Start, Start + Axis * Reach,
         FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(BeamRadius), Query);
     const float Length = Obstructed ? FMath::Clamp(float(FVector::DotProduct(Hit.ImpactPoint - Start, Axis)), 0.f, Reach) : Reach;
     const bool Firing = PulseTime > 0.f;
@@ -113,8 +152,10 @@ void ARuinsBossBeam::UpdateBeam(ACombatCharacter* Target, float Damage, float De
     DrawTube(Core, Radius * .45f);
     DrawTube(Halo, Radius);
     SourceFlare->SetVisibility(Visible);
-    SourceFlare->SetWorldScale3D(FVector((Firing ? Radius * 1.7f : 3.f + FMath::Min(Age * 6.f, 7.f)) / 50.f));
-    ImpactFlare->SetVisibility(Visible && Obstructed);
+    const float Glow = bFixedShot ? FMath::Min(Radius * 1.2f, 3.5f) :
+        (Firing ? Radius * 1.7f : 3.f + FMath::Min(Age * 6.f, 7.f));
+    SourceFlare->SetWorldScale3D(FVector(Glow / 50.f));
+    ImpactFlare->SetVisibility(Visible && (Obstructed || bFixedImpact));
     ImpactFlare->SetWorldLocation(Start + Axis * Length);
     ImpactFlare->SetWorldScale3D(FVector((Firing ? Radius * 2.f : 2.5f) / 50.f));
     PulseTime = FMath::Max(0.f, PulseTime - DeltaSeconds);

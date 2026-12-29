@@ -6,6 +6,7 @@
 #include "UI/RuinsStorageView.h"
 #include "UI/StorageScreen.h"
 #include "Quests/RuinsQuests.h"
+#include "Gameplay/RaidDesign.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Inventory/InventoryComponent.h"
@@ -49,13 +50,23 @@ bool FArrangeInventoryDesign::Update()
     auto* Screen=Fixture->Screen.Get();
     if(!Test->TestNotNull(TEXT("Real designer blueprint owns interaction surface"),Screen))return true;
     Q->State->Credits=100;
-    auto* Settings=GetMutableDefault<UCampCommerceSettings>();
-    TGuardValue<FCampUpgradeCosts> Costs(Settings->StorageCosts,{});
-    Settings->StorageCosts.Level2.Add(TEXT("RuinsShard"),3);
+    auto* Design=const_cast<URaidDesign*>(URaidDesign::Get());
+    if(!Test->TestNotNull(TEXT("玩法配置"),Design))return true;
+    auto* Table=NewObject<UDataTable>();
+    Table->RowStruct=FRaidUpgrade::StaticStruct();
+    TGuardValue<TObjectPtr<UDataTable>> UseTable(Design->Upgrades,Table);
+    FRaidUpgrade Rule;
+    Rule.Costs.Add(TEXT("RuinsShard"),3);
+    Rule.Bonus=8;
+    Table->AddRow(TEXT("仓库2"),Rule);
+    Q->State->WarehouseRows=Q->Warehouse->GridHeight;
+    const int32 ExpectedRows=Q->State->WarehouseRows+Rule.Bonus;
     Q->Warehouse->AddItemAuto(TEXT("RuinsShard"),3);
     auto* Upgrade=Cast<UButton>(Screen->GetWidgetFromName(TEXT("UpgradeButton")));
     if(Test->TestNotNull(TEXT("Storage upgrade button"),Upgrade)) Upgrade->OnClicked.Broadcast();
-    Test->TestEqual(TEXT("Storage button expands live warehouse"),Q->Warehouse->GridHeight,40);
+    Test->TestEqual(TEXT("Storage button expands live warehouse"),Q->Warehouse->GridHeight,ExpectedRows);
+    Test->TestEqual(TEXT("升级后扣除委托币"),Q->State->Credits,0);
+    Test->TestTrue(TEXT("升级后扣除材料"),Q->Warehouse->Contents().IsEmpty());
     auto* ScrollHost=Cast<UNativeWidgetHost>(Screen->GetWidgetFromName(TEXT("WarehouseScrollBar")));
     Test->TestTrue(TEXT("Warehouse scrollbar mounted"),ScrollHost && ScrollHost->GetContent().IsValid());
     auto* Slot=CastChecked<UCanvasPanelSlot>(Screen->PackRegion->Slot);

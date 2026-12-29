@@ -19,6 +19,12 @@ UExplorerLocomotion::UExplorerLocomotion()
     Idle = IdleAsset.Object;
     Walk = WalkAsset.Object;
     Run = RunAsset.Object;
+    static ConstructorHelpers::FObjectFinder<UAnimSequence> ReadyIdle(TEXT("/Game/角色/探索者/A_探索者_远程待机"));
+    static ConstructorHelpers::FObjectFinder<UAnimSequence> ReadyWalk(TEXT("/Game/角色/探索者/A_探索者_远程行走"));
+    static ConstructorHelpers::FObjectFinder<UAnimSequence> ReadyRun(TEXT("/Game/角色/探索者/A_探索者_远程奔跑"));
+    RangedIdle = ReadyIdle.Object;
+    RangedWalk = ReadyWalk.Object;
+    RangedRun = ReadyRun.Object;
     Rise = RiseAsset.Object;
     Fall = FallAsset.Object;
     Land = LandAsset.Object;
@@ -53,7 +59,7 @@ void UExplorerLocomotion::TickComponent(float Delta, ELevelTick Tick, FActorComp
 }
 
 bool UExplorerLocomotion::PlayAttack(UAnimSequence* Sequence, FSimpleDelegate OnImpact,
-    TDelegate<void(float, float)> OnWindow)
+    TDelegate<void(float, float)> OnWindow, float Rate)
 {
     if (!Sequence || Attack) return false;
     const auto* Release = Sequence->AuthoredSyncMarkers.FindByPredicate(
@@ -77,8 +83,16 @@ bool UExplorerLocomotion::PlayAttack(UAnimSequence* Sequence, FSimpleDelegate On
     ReleaseTime = Release->Time;
     Current = nullptr;
     Owner->GetMesh()->PlayAnimation(Sequence, false);
-    Owner->GetMesh()->SetPlayRate(1.f);
+    AttackRate = FMath::Clamp(Rate, 1.f, 2.f);
+    Owner->GetMesh()->SetPlayRate(AttackRate);
     return true;
+}
+
+void UExplorerLocomotion::SetRangedPose(bool bEnabled)
+{
+    if (bRangedPose == bEnabled) return;
+    bRangedPose = bEnabled;
+    if (HasBegunPlay() && !Attack) UpdatePose(0.f);
 }
 
 void UExplorerLocomotion::StopAttack()
@@ -99,7 +113,7 @@ void UExplorerLocomotion::UpdatePose(float Delta)
     {
         if (Owner->HasAuthority()) Owner->SetActorRotation(FRotator(0, Owner->GetControlRotation().Yaw, 0));
         const float PreviousTime = AttackTime;
-        AttackTime += Delta;
+        AttackTime += Delta * AttackRate;
         const float From = FMath::Max(PreviousTime, WindowStart);
         const float To = FMath::Min(AttackTime, WindowEnd);
         if (To > From && AttackWindow.IsBound())
@@ -144,11 +158,17 @@ void UExplorerLocomotion::UpdatePose(float Delta)
             bLoop = true;
             if (Speed > 5.f)
             {
-                const bool bRun = Speed > (Current == Run ? 620.f : 650.f);
+                const bool bRun = Speed > ((Current == Run || Current == RangedRun) ? 620.f : 650.f);
                 Next = bRun ? Run : Walk;
                 Rate = FMath::Clamp(Speed / (bRun ? 720.f : 360.f), .55f, 1.7f);
             }
         }
+    }
+    if (bRangedPose && bLoop)
+    {
+        if (Next == Idle && RangedIdle) Next = RangedIdle;
+        else if (Next == Walk && RangedWalk) Next = RangedWalk;
+        else if (Next == Run && RangedRun) Next = RangedRun;
     }
     bWasAirborne = bAirborne;
     if (Next && Current != Next)

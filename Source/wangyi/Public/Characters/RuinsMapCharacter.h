@@ -283,7 +283,7 @@ public:
     void GearSkill();
     void ArmorSkill();
     UFUNCTION(Server,Reliable) void ServerGearSkill(bool Armor);
-    bool ExecuteGearSkill(bool Armor);
+    bool ExecuteGearSkill(bool Armor, bool bBeamRelease = false);
     float GearReady=0, ArmorReady=0;
     bool CanContinueItemUse() const;
     void CloseRaidContainerAuthority(AExtractionChest* Chest = nullptr);
@@ -351,6 +351,7 @@ private:
     void MapInteract();
 
     friend class URuinsUseItemAbility;
+    friend class FRuinsMuzzleTest;
     UPROPERTY() TObjectPtr<class UExplorerLocomotion> Locomotion;
     UPROPERTY() TObjectPtr<UStaticMeshComponent> HandWeapon;
     UPROPERTY() TObjectPtr<class UAnimSequence> SwordSlash;
@@ -360,6 +361,10 @@ private:
     FName HeldItem;
     UFUNCTION() void RefreshHandWeapon();
     FName EquippedAttackItem() const;
+    FVector WeaponMuzzle(bool bBow) const;
+    bool TraceWeaponShot(bool bBow, float Range, FVector& Start, FVector& End, FHitResult& Hit) const;
+    UFUNCTION(NetMulticast, Unreliable)
+    void MulticastCasterShot(FVector_NetQuantize10 Start, FVector_NetQuantize10 End, FLinearColor Tint, bool bPower, bool bHit);
     void ReleaseAttack(FName Item);
     void ApplyWeaponDamage(AActor* Target, float Damage);
     float HitFeedbackUntil = 0.f;
@@ -392,7 +397,7 @@ private:
     UFUNCTION(Server, Reliable) void ServerUseRaidItem(int32 UID);
     virtual void Died() override;
     UFUNCTION(Client, Reliable) void ClientRaidInteractionNotice(const FString& NoticeText);
-    UFUNCTION(NetMulticast, Unreliable) void MulticastAttackMotion(bool bBow);
+    UFUNCTION(NetMulticast, Unreliable) void MulticastAttackMotion(bool bBow, float Rate);
     UFUNCTION(Client, Unreliable) void ClientHitFeedback(float Damage);
     UFUNCTION() void OnRep_VisibleWeapon();
     UFUNCTION(BlueprintPure, Category="背包", meta=(DisplayName="服务端背包版本")) int32 GetRaidInventoryVersion() const { return RaidInventoryVersion; }

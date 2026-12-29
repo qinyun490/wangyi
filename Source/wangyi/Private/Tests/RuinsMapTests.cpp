@@ -1,6 +1,7 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
 #include "Editor.h"
+#include "Camera/CameraComponent.h"
 #include "Tests/AutomationCommon.h"
 #include "Tests/AutomationEditorCommon.h"
 #include "Engine/World.h"
@@ -13,7 +14,60 @@
 #include "InputCoreTypes.h"
 #include "Game/RuinsMapGameMode.h"
 #include "Gameplay/RuinsMapDoor.h"
+#include "Gameplay/RuinsBossBeam.h"
 #include "UI/RuinsMapHUD.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRuinsMuzzleTest, "Wangyi.MapIntegration.LanternMuzzle", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FRuinsMuzzleTest::RunTest(const FString& Parameters)
+{
+    const auto Init = UWorld::InitializationValues().AllowAudioPlayback(false).CreateNavigation(false)
+        .CreateAISystem(false).ShouldSimulatePhysics(false).SetTransactional(false);
+    auto* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Init);
+    if (!TestNotNull(TEXT("World"), World)) return false;
+    auto* Player = World->SpawnActor<ARuinsMapCharacter>();
+    auto* Caster = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/物品/武器/模型/SM_祭灯铳.SM_祭灯铳"));
+    auto* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+    if (TestNotNull(TEXT("Player"), Player) && TestNotNull(TEXT("Caster"), Caster) && TestNotNull(TEXT("Cube"), Cube))
+    {
+        Player->FollowCamera->SetWorldLocation(FVector(-300, 0, 100));
+        Player->HandWeapon->SetStaticMesh(Caster);
+        Player->HandWeapon->SetWorldTransform(FTransform(FRotator(0, 180, 0), FVector(34.175, 45, 70.062)));
+        auto AddBox = [&](FVector Position)
+        {
+            auto* Box = World->SpawnActor<AStaticMeshActor>();
+            auto* Mesh = Box->GetStaticMeshComponent();
+            Mesh->SetMobility(EComponentMobility::Movable);
+            Mesh->SetStaticMesh(Cube);
+            Mesh->SetCollisionProfileName(TEXT("BlockAll"));
+            Box->SetActorScale3D(FVector(.2, .2, .2));
+            Box->SetActorLocation(Position);
+            return Box;
+        };
+        auto* Target = AddBox(FVector(800, 0, 100));
+        FVector Start, End;
+        FHitResult Hit;
+        TestTrue(TEXT("Muzzle converges on camera target"), Player->TraceWeaponShot(false, 1000, Start, End, Hit) && Hit.GetActor() == Target);
+        TestTrue(TEXT("Starts at barrel center"), Start.Equals(FVector(50,45,85), .05));
+        TestTrue(TEXT("Ends at target surface"), End.Equals(FVector(790,0,100), .1));
+        TestTrue(TEXT("Caster has an authored muzzle"), Caster->FindSocket(TEXT("Muzzle")) != nullptr);
+        auto* Beam = World->SpawnActor<ARuinsBossBeam>(Start, FRotator::ZeroRotator);
+        Beam->ShowShot(Player->HandWeapon, End, FLinearColor::Yellow, true, true);
+        Player->HandWeapon->AddWorldOffset(FVector(8, 5, 25));
+        Beam->Tick(.033f);
+        TestTrue(TEXT("Moving gun carries the live beam"), Beam->GetActorLocation().Equals(Player->HandWeapon->GetSocketLocation(TEXT("Muzzle")), .05));
+        Player->HandWeapon->AddWorldOffset(FVector(-8, -5, -25));
+        // 准心能看到目标，但枪口前方被低矮掩体挡住。
+        auto* Cover = AddBox(FVector(110, 41, 86));
+        FHitResult Blocked;
+        TestTrue(TEXT("Cover blocks damage"), Player->TraceWeaponShot(false, 1000, Start, End, Blocked) && Blocked.GetActor() == Cover);
+        TestTrue(TEXT("Beam stops at cover"), FMath::IsNearlyEqual(End.X, 100., .1));
+        FHitResult Short;
+        TestTrue(TEXT("Range is measured from muzzle"), Player->TraceWeaponShot(false, 30, Start, End, Short) &&
+            !Short.bBlockingHit && FMath::IsNearlyEqual(FVector::Dist(Start, End), 30., .1));
+    }
+    World->DestroyWorld(false);
+    return true;
+}
 
 DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FVerifyRuinsPawnControls, FAutomationTestBase*, Test);
 
@@ -118,7 +172,10 @@ bool FVerifyRuinsPawnControls::Update()
         Mouse(EKeys::MouseX, 1.f);
         Mouse(EKeys::MouseY, 1.f);
         Test->TestTrue(TEXT("Mouse X reaches controller yaw"), FMath::IsNearlyEqual(Controller->RotationInput.Yaw, 1.f));
-        Test->TestTrue(TEXT("Mouse Y is not double-inverted by legacy settings"), FMath::IsNearlyEqual(Controller->RotationInput.Pitch, -1.f));
+        Test->TestTrue(TEXT("Mouse Y is not double-inverted by legacy settings"), FMath::IsNearlyEqual(Controller->RotationInput.Pitch, 1.f));
+        Controller->RotationInput = FRotator::ZeroRotator;
+        Mouse(EKeys::MouseY, -1.f);
+        Test->TestTrue(TEXT("Mouse down lowers pitch"), FMath::IsNearlyEqual(Controller->RotationInput.Pitch, -1.f));
         Press(EKeys::Tab);
         Test->TestTrue(TEXT("Tab opens native inventory"), Player->bInventoryOpen);
         Controller->RotationInput = FRotator::ZeroRotator;

@@ -52,3 +52,7 @@ CrashReportClient/
 **/__pycache__/
 *.pyc
 
+# Windows 打包成品只保留在本机
+/答辩材料/*.zip
+/答辩材料/*.partial
+

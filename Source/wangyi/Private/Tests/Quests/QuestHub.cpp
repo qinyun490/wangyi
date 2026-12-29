@@ -34,6 +34,19 @@ static ACampHouseHUD* LocalCampHUD(UWorld* World)
     return PC && PC->IsLocalController() ? Cast<ACampHouseHUD>(PC->GetHUD()) : nullptr;
 }
 
+bool URaidLocalPlayer::IsRoomHost(ENetMode Mode)
+{
+    return Mode == NM_DedicatedServer ||
+        (Mode == NM_ListenServer && FParse::Param(FCommandLine::Get(), TEXT("RaidHost")));
+}
+
+bool URaidLocalPlayer::SpawnPlayActor(const FString& URL, FString& OutError, UWorld* InWorld)
+{
+    if (InWorld && InWorld->GetNetMode() == NM_ListenServer && IsRoomHost(InWorld->GetNetMode()))
+        return true;
+    return Super::SpawnPlayActor(URL, OutError, InWorld);
+}
+
 AQuestHubMode::AQuestHubMode()
 {
     DefaultPawnClass = ACampResident::StaticClass();
@@ -629,9 +642,17 @@ bool AQuestHubMode::LaunchRaid(FPendingRaid& Raid)
     static const TCHAR* TicketNames[] = { TEXT("A"), TEXT("B"), TEXT("C") };
     for (int32 Seat = 0; Seat < PlayerCount && Raid.Tickets.IsValidIndex(Seat); ++Seat)
         TicketArgs += FString::Printf(TEXT(" -RaidTicket%s=%s"), TicketNames[Seat], *Raid.Tickets[Seat]);
+    const bool bListenHost = GetNetMode() == NM_ListenServer && HostsNetworkCamp();
     FString Arguments = Prefix + FString::Printf(
-        TEXT("\"/Game/地图/遗迹/L_遗迹总图?game=/Script/wangyi.MatchedRaidGameMode\" -server -port=%d -unattended -nosound -nullrhi -RaidReady=\"%s\" -RaidPlayerCount=%d%s -RaidId=%s -ini:Game:[/Script/wangyi.RuinsQuests]:ProfileSlot=Match_%s"),
+        TEXT("\"/Game/地图/遗迹/L_遗迹总图%s?game=/Script/wangyi.MatchedRaidGameMode\" %s -port=%d -unattended -nosound -nullrhi -RaidReady=\"%s\" -RaidPlayerCount=%d%s -RaidId=%s -ini:Game:[/Script/wangyi.RuinsQuests]:ProfileSlot=Match_%s"),
+        bListenHost ? TEXT("?listen") : TEXT(""), bListenHost ? TEXT("-RaidHost -NoSplash") : TEXT("-server"),
         Raid.Port, *Raid.ReadyPath, PlayerCount, *TicketArgs, *Raid.Id.ToString(EGuidFormats::Digits), *Raid.Id.ToString(EGuidFormats::Digits));
+    if (bListenHost)
+    {
+        FString BindIP;
+        if (FParse::Value(FCommandLine::Get(), TEXT("MULTIHOME="), BindIP) && !BindIP.IsEmpty())
+            Arguments += TEXT(" -MULTIHOME=") + BindIP;
+    }
     for (int32 Seat = 0; Seat < Raid.Accounts.Num(); ++Seat)
     {
         if (!Raid.Accounts[Seat].IsValid()) continue;
@@ -762,7 +783,7 @@ bool AQuestHubMode::RecoverAccount(URaidAccountSave& Account, const FGuid& Crede
 
 void AQuestHubMode::StartCampEndpoint()
 {
-    if (GetNetMode() != NM_DedicatedServer) return;
+    if (!HostsNetworkCamp()) return;
     int32 Port = 7790;
     FParse::Value(FCommandLine::Get(), TEXT("RaidMatchPort="), Port);
     if (Port < 1 || Port > 65535) return;

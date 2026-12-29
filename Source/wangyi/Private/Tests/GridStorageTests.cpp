@@ -18,8 +18,10 @@ bool FGridStorageTest::RunTest(const FString&)
     Q->Warehouse=NewObject<UInventoryComponent>(Q);Q->Safe=NewObject<UInventoryComponent>(Q);
     Q->CampPack=NewObject<UInventoryComponent>(Q);
     auto* Bag=NewObject<UInventoryComponent>(Q);
-    Bag->GridWidth=3;Bag->GridHeight=1;
     TestTrue(TEXT("Enter isolated raid"),Q->BeginRun(Bag));
+    // BeginRun 会按成长配置设置容量。这里单独构造一条 3×1 空隙和可容纳两件装备的来源。
+    Bag->GridWidth=3;Bag->GridHeight=1;
+    Q->Safe->GridWidth=3;Q->Safe->GridHeight=3;
     const auto Sword=FName(TEXT("SurveyBlade")),Vest=FName(TEXT("StoneVest"));
     const int UID=Q->Safe->AddItemToGrid(Sword,0,0);
     TestFalse(TEXT("2x2 cannot fit a 3x1 strip"),Bag->CanPlaceInGrid(Vest,false,0,0));

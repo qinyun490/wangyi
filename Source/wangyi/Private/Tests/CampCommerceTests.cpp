@@ -122,18 +122,29 @@ bool FVerifyCampCommerce::Update()
         }else Test->AddError(TEXT("Warehouse item template unavailable"));
     }else Test->AddError(TEXT("Shop designer asset failed to load"));
     Test->TestFalse(TEXT("Insufficient credits reject upgrade"),Q->UpgradeFacility(ECampFacility::Storage));
-    TGuardValue<FCampUpgradeCosts> ShopCosts(Settings->ShopCosts,{});
-    TGuardValue<FCampUpgradeCosts> CraftCosts(Settings->CraftCosts,{});
-    TGuardValue<FCampUpgradeCosts> StorageCosts(Settings->StorageCosts,{});
-    Settings->ShopCosts.Level2.Add(Cost.Item,11);
-    Settings->CraftCosts.Level2.Add(Cost.Item,1);
-    Settings->StorageCosts.Level2.Add(Cost.Item,1);
-    Settings->StorageCosts.Level3.Add(Cost.Item,1);
+    // 正式逻辑优先读取升级数据表。用临时表模拟两种材料和跨堆扣除，离开作用域即恢复。
+    auto* Design=const_cast<URaidDesign*>(URaidDesign::Get());
+    if(!Test->TestNotNull(TEXT("玩法配置"),Design))return true;
+    auto* Table=NewObject<UDataTable>();
+    Table->RowStruct=FRaidUpgrade::StaticStruct();
+    TGuardValue<TObjectPtr<UDataTable>> UseTable(Design->Upgrades,Table);
+    FRaidUpgrade Rule;
+    Rule.Costs.Add(Cost.Item,1);
+    Table->AddRow(TEXT("合成台2"),Rule);
+    Rule.Bonus=8;
+    Table->AddRow(TEXT("仓库2"),Rule);
+    Rule.Fee=200;
+    Table->AddRow(TEXT("仓库3"),Rule);
+    Rule.Fee=100;
+    Rule.Bonus=10;
+    Rule.Costs.Add(Cost.Item,11);
     Q->State->Credits=1000;
-    Settings->ShopCosts.Level2.Add(TEXT("SunSigil"),1);
+    Rule.Costs.Add(TEXT("SunSigil"),1);
+    Table->AddRow(TEXT("商店2"),Rule);
     Test->TestFalse(TEXT("Missing second ingredient cancels upgrade"),Q->UpgradeFacility(ECampFacility::Shop));
     Test->TestTrue(TEXT("Failed upgrade leaves materials and wallet intact"),Q->Warehouse->FindItem(First,Remaining) && Remaining.StackCount==8 && Q->State->Credits==1000);
-    Settings->ShopCosts.Level2.Remove(TEXT("SunSigil"));
+    Rule.Costs.Remove(TEXT("SunSigil"));
+    Table->AddRow(TEXT("商店2"),Rule);
     Q->State->WarehouseRows=Q->Warehouse->GridHeight;
     auto ClickUpgrade=[&](const TCHAR* Path, ECampAction Action){
         auto* Screen=OpenScreen(Path,Action);
