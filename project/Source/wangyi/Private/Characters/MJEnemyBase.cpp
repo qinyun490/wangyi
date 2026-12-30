@@ -25,9 +25,12 @@
 
 // 2026-12-30：可见模型横向远大于 34 胶囊（运行实测 Basic 组件半宽 88~101cm，胶囊 R34），
 // 用户看到的"巡逻队穿墙"是模型穿墙而非胶囊。只缩可见网格的 X/Y（胶囊/战斗/动画逻辑不动）。
-static int32 GRuinsEnemyMeshFit = 1;
+// 2026-12-30 二次（L0 用户反馈"怪物太小了"）：默认改回 0 = 不缩放，模型恢复原始尺寸（Basic 半宽 ~88~101cm）。
+// 取舍：模型比胶囊宽是 1.0 尺寸下的既有事实，模型穿墙观感会回来；碰撞/寻路仍以胶囊（R34，白名单）为准，不穿墙。
+// 需要对照时可运行：Ruins.EnemyMeshFit 1（按胶囊横向适配，~×0.29）。
+static int32 GRuinsEnemyMeshFit = 0;
 static FAutoConsoleVariableRef GRuinsEnemyMeshFitRef(TEXT("Ruins.EnemyMeshFit"), GRuinsEnemyMeshFit,
-    TEXT("怪物可见网格横向适配胶囊（1=开，默认；0=关闭，用于对照模型穿墙）"), ECVF_Default);
+    TEXT("怪物可见网格横向适配胶囊（1=开，按胶囊缩 X/Y；0=关，默认，模型原始尺寸）"), ECVF_Default);
 
 namespace
 {

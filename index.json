@@ -1080,7 +1080,7 @@
                         {
                             "id":  "SQUAD-34",
                             "doc":  "docs/Agent/03_文件框架设计.md §3.19-A",
-                            "designPoint":  "2026-12-30 穿墙根因：可见模型半宽 88~101cm vs 胶囊 R34；Ruins.EnemyMeshFit 只缩可见网格 XY 适配胶囊",
+                            "designPoint":  "2026-12-30 穿墙根因：可见模型半宽 88~101cm vs 胶囊 R34；Ruins.EnemyMeshFit 只缩可见网格 XY 适配胶囊（默认 0=还原原始尺寸，1=可选对照）",
                             "checkType":  "symbol",
                             "checkTarget":  "project/Source/wangyi/Private/Characters/MJEnemyBase.cpp",
                             "symbol":  "GRuinsEnemyMeshFit",
@@ -1129,6 +1129,24 @@
                             "checkType":  "has",
                             "checkTarget":  "docs/怪物据点.md",
                             "symbol":  "",
+                            "status":  "ok"
+                        },
+                        {
+                            "id":  "STRONGHOLD-06",
+                            "doc":  "docs/Agent/03_文件框架设计.md §3.19-C",
+                            "designPoint":  "2026-12-30 性能：守卫按只累计+每帧限量错峰推进、远处降频、审计限频（Guards/GuardsPerFrame/FarGuardInterval/FarDistance）",
+                            "checkType":  "symbol",
+                            "checkTarget":  "project/Source/wangyi/Private/Gameplay/RuinsStrongholdDirector.cpp",
+                            "symbol":  "GRuinsStrongholdGuardsPerFrame",
+                            "status":  "ok"
+                        },
+                        {
+                            "id":  "STRONGHOLD-07",
+                            "doc":  "docs/Agent/03_文件框架设计.md §3.19-C",
+                            "designPoint":  "2026-12-30 性能：行进审计限频（Ruins.Squad.MarchAuditInterval 默认 1.0）+ 位移>胶囊直径才扫掠复核",
+                            "checkType":  "symbol",
+                            "checkTarget":  "project/Source/wangyi/Private/AI/RuinsSquadDirector_MarchAudit.cpp",
+                            "symbol":  "GRuinsSquadMarchAuditInterval",
                             "status":  "ok"
                         },
                         {

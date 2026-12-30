@@ -16,7 +16,6 @@ UCLASS()
 class WANGYI_API ARuinsSquadDirector : public AActor
 {
     GENERATED_BODY()
-
 public:
     ARuinsSquadDirector();
 
@@ -216,12 +215,13 @@ public:
         bool bStraightOnly = false);
     static bool RepairMarchPath(UWorld* World, TArray<FVector>& Path, float Radius, float HalfHeight,
         int32& OutRepaired, int32& OutUnrepaired);
-private:
-    // 行进审计（2026-12-30）：每 0.5s 用实际胶囊复核边缘队成员的位置/上段位移，穿透与隧道应为 0。
+private: // 行进审计（穿透/隧道应为 0）；同类怪忽略名单按注册表版本号重建，March 与 Audit 共用。
     void AuditMarchOverlap();
+    const TArray<AActor*>& GetMarchIgnoredEnemies(UWorld* World);
     int32 MarchAuditChecks = 0, MarchPenetrationCount = 0, MarchTunnelCount = 0;
     double LastMarchAuditTime = -1000.0, LastMarchAuditLogTime = -1000.0;
     TMap<TWeakObjectPtr<AEnemyCharacter>, FVector> MarchAuditLastLocations;
+    TArray<AActor*> MarchIgnoredEnemies; uint64 MarchIgnoredEnemiesVersion = MAX_uint64;
     // ---- 帧时间仪表的实现（RuinsSquadDirector_Perf.cpp，从 .cpp 拆出以守住 ≤400 行）----
     static constexpr int32 FrameRingCapacity = 600;   // 10 秒 @60fps 的定长环形缓冲（p95 就从这里排序取）
     static constexpr int32 EventRingCapacity = 8;     // 最近 8 条关键事件（顿卡现场对应用）

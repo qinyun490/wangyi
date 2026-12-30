@@ -126,11 +126,8 @@ void ARuinsSquadDirector::TickMarchEdgeSquads(float DeltaSeconds)
         }
     }
     // 2026-12-24：怪物部位碰撞体是 WorldDynamic，同伴会互相算成"被挡"（0° 被挡按打点 ~25%）→ 统一忽略同类，只把地图几何当墙
-    TArray<AActor*> IgnoredEnemies;
-    for (TActorIterator<AEnemyCharacter> It(World); It; ++It)
-    {
-        IgnoredEnemies.Add(*It);
-    }
+    // 2026-12-30 性能：名单按 AEnemyCharacter 注册表版本号缓存（GetMarchIgnoredEnemies），不再每帧 TActorIterator 全场景。
+    const TArray<AActor*>& IgnoredEnemies = GetMarchIgnoredEnemies(World);
 
     for (FSquad& Squad : Squads)
     {

@@ -37,7 +37,7 @@ public:
     static constexpr int32 DefaultStrongholdCount = 3;
     static constexpr int32 DefaultChestCount = 5;
     static constexpr int32 DefaultGoldPileCount = 6;
-    static constexpr int32 DefaultGuardCount = 10;
+    static constexpr int32 DefaultGuardCount = 5;
     static constexpr float DefaultClusterRadius = 2000.f;
     static constexpr int32 DefaultMinContainers = 2;
     static constexpr float DefaultMinSeparation = 2500.f;
@@ -68,6 +68,7 @@ private:
         float PreferredAngle = 0.f;
         float StallSeconds = 0.f;
         float TravelledCm = 0.f;
+        float PendingStep = 0.f;   // 分帧错峰：这只守卫累计到自己的间隔才推进
         bool bWasCombat = false;
         int32 DirectBlockedCount = 0;
         int32 AllBlockedCount = 0;
@@ -85,6 +86,7 @@ private:
         bool bLoopClosed = true;
         float LoopLength = 0.f;
         TArray<FGuardState> Guards;
+        int32 GuardCursor = 0;   // 分帧错峰的轮转起点
         int32 ChestGold = 0;
         int32 PileGold = 0;
         double LastPatrolLogTime = -1000.0;
@@ -100,7 +102,11 @@ private:
     bool bConfigLogged = false;
     double WaitStart = -1.0;
     float InitCheckTimer = 0.f;
-    float GuardAccum = 0.f;
+    // 同类怪忽略名单缓存（AEnemyCharacter 注册表版本号变化才重建，避免每拍 TActorIterator 全场景）
+    TArray<AActor*> CachedIgnoredEnemies;
+    uint64 CachedIgnoredEnemiesVersion = MAX_uint64;
+    double LastStrongholdAuditTime = -1000.0;
+    const TArray<AActor*>& GetIgnoredEnemies(UWorld* World);
 
     void LogConfigOnce();
     bool BuildStrongholds();

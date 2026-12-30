@@ -16,4 +16,7 @@ extern float GRuinsStrongholdPatrolRadius;
 extern float GRuinsStrongholdGuardSpeed;
 extern float GRuinsStrongholdLootRadius;
 extern float GRuinsStrongholdGuardInterval;
+extern int32 GRuinsStrongholdGuardsPerFrame;
+extern float GRuinsStrongholdFarGuardInterval;
+extern float GRuinsStrongholdFarDistance;
 extern float GRuinsStrongholdAuditInterval;

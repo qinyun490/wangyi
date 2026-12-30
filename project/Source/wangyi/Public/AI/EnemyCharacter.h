@@ -182,7 +182,13 @@ public:
 public:
 	AEnemyCharacter();
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void Tick(float DeltaTime) override;
+	// 2026-12-30 性能：同类怪注册表（BeginPlay 登记 / EndPlay 注销；版本号变了才重建缓存，避免每帧 TActorIterator）
+	static const TArray<TWeakObjectPtr<AEnemyCharacter>>& GetRegistry() { return Registry; }
+	static uint64 GetRegistryVersion() { return RegistryVersion; }
+	static TArray<TWeakObjectPtr<AEnemyCharacter>> Registry;
+	static uint64 RegistryVersion;
 	virtual void Died() override;
 	UFUNCTION()
 	void OnPerceptionUpdated(AActor* Actor, FAIStimulus Stimulus);

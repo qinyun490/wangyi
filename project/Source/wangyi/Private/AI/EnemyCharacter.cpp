@@ -28,6 +28,9 @@
 #include "TimerManager.h"
 #include "AI/RuinsSquadDiag.h"
 
+TArray<TWeakObjectPtr<AEnemyCharacter>> AEnemyCharacter::Registry;
+uint64 AEnemyCharacter::RegistryVersion = 0;
+
 AEnemyCharacter::AEnemyCharacter()
 {
     GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
@@ -73,6 +76,8 @@ AEnemyCharacter::AEnemyCharacter()
 void AEnemyCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+	Registry.Add(this);
+	++RegistryVersion;
 
 	// 卡顿分诊开关落到组件上（2026-12-10 从 BeginPlay 拆出）：原块把 7 个 if 嵌套成了
 	// 「只有 Ruins.NoRVO 打开才会执行其余分诊」的形态，等于其余开关全没生效；实现见 EnemyTriage.cpp。
@@ -130,6 +135,16 @@ void AEnemyCharacter::BeginPlay()
 			WidgetComponent->SetWidgetClass(HealthBarWidgetClass);
 		}
 	}
+}
+
+void AEnemyCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	Registry.RemoveAll([this](const TWeakObjectPtr<AEnemyCharacter>& Weak)
+	{
+		return !Weak.IsValid() || Weak.Get() == this;
+	});
+	++RegistryVersion;
+	Super::EndPlay(EndPlayReason);
 }
 
 void AEnemyCharacter::Tick(float DeltaTime)

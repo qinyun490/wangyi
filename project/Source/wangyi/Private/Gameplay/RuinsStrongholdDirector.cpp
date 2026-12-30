@@ -32,9 +32,9 @@ static FAutoConsoleVariableRef GRuinsStrongholdChestsRef(TEXT("Ruins.Stronghold.
 int32 GRuinsStrongholdGoldPiles = 6;
 static FAutoConsoleVariableRef GRuinsStrongholdGoldPilesRef(TEXT("Ruins.Stronghold.GoldPiles"), GRuinsStrongholdGoldPiles,
     TEXT("每据点金币堆数（默认 6；建议 4~8）"), ECVF_Default);
-int32 GRuinsStrongholdGuards = 10;
+int32 GRuinsStrongholdGuards = 5;
 static FAutoConsoleVariableRef GRuinsStrongholdGuardsRef(TEXT("Ruins.Stronghold.Guards"), GRuinsStrongholdGuards,
-    TEXT("每据点守卫数（默认 10；建议 8~12）"), ECVF_Default);
+    TEXT("每据点守卫数（默认 5；建议 4~6；2026-12-30 由 10 减半）"), ECVF_Default);
 int32 GRuinsStrongholdGoldAmount = 30;
 static FAutoConsoleVariableRef GRuinsStrongholdGoldAmountRef(TEXT("Ruins.Stronghold.GoldAmount"), GRuinsStrongholdGoldAmount,
     TEXT("每堆金币数量（默认 30）"), ECVF_Default);
@@ -61,7 +61,16 @@ static FAutoConsoleVariableRef GRuinsStrongholdLootRadiusRef(TEXT("Ruins.Strongh
     TEXT("箱子/金币堆围绕据点中心的散布半径 cm（默认 900）"), ECVF_Default);
 float GRuinsStrongholdGuardInterval = 0.2f;
 static FAutoConsoleVariableRef GRuinsStrongholdGuardIntervalRef(TEXT("Ruins.Stronghold.GuardInterval"), GRuinsStrongholdGuardInterval,
-    TEXT("守卫巡逻推进批量间隔（秒，默认 0.2 = 5Hz；实测 20Hz 时 20 只守卫把帧成本抬到 60ms，5Hz 约 2ms）"), ECVF_Default);
+    TEXT("守卫巡逻推进间隔（秒，默认 0.2 = 5Hz；按只累计，累计够才推进这只）"), ECVF_Default);
+int32 GRuinsStrongholdGuardsPerFrame = 2;
+static FAutoConsoleVariableRef GRuinsStrongholdGuardsPerFrameRef(TEXT("Ruins.Stronghold.GuardsPerFrame"), GRuinsStrongholdGuardsPerFrame,
+    TEXT("每帧最多推进几只到点的守卫（分帧错峰，默认 2；<=0 表示不限=旧的整批推进）"), ECVF_Default);
+float GRuinsStrongholdFarGuardInterval = 0.8f;
+static FAutoConsoleVariableRef GRuinsStrongholdFarGuardIntervalRef(TEXT("Ruins.Stronghold.FarGuardInterval"), GRuinsStrongholdFarGuardInterval,
+    TEXT("远离玩家时的守卫推进间隔（秒，默认 0.8；与 GuardInterval 取大，远处降频、近处保持近身手感）"), ECVF_Default);
+float GRuinsStrongholdFarDistance = 2500.f;
+static FAutoConsoleVariableRef GRuinsStrongholdFarDistanceRef(TEXT("Ruins.Stronghold.FarDistance"), GRuinsStrongholdFarDistance,
+    TEXT("守卫距离玩家超过多少 cm 视为远处（默认 2500）；无玩家时按远处处理"), ECVF_Default);
 float GRuinsStrongholdAuditInterval = 1.0f;
 static FAutoConsoleVariableRef GRuinsStrongholdAuditIntervalRef(TEXT("Ruins.Stronghold.AuditInterval"), GRuinsStrongholdAuditInterval,
     TEXT("据点守卫穿墙审计间隔秒（默认 1.0；0=关）"), ECVF_Default);
@@ -320,12 +329,8 @@ void ARuinsStrongholdDirector::Tick(float DeltaSeconds)
     }
     if (Strongholds.Num() == 0) return;
 
-    GuardAccum += DeltaSeconds;
-    const float Interval = FMath::Max(0.02f, GRuinsStrongholdGuardInterval);
-    if (GuardAccum < Interval) return;
-    const float Step = GuardAccum;
-    GuardAccum = 0.f;
-    TickGuards(Step);
+    // 2026-12-30：守卫按只累计（到点才动）+ 每帧限量错峰推进，见 TickGuards；审计内部自带 AuditInterval。
+    TickGuards(DeltaSeconds);
     LogPatrol(static_cast<float>(World->GetTimeSeconds()));
     AuditStrongholds();
 }

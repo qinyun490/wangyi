@@ -1,5 +1,5 @@
-// 系统：玩法 / 职责：据点守卫巡逻的每拍推进与自证——各自独立切战斗（CurrentEnemy）/脱战回环、环上弧长取样、白名单胶囊扫掠、穿墙审计与限频日志 / 信号：无 / 方法：TickGuards, AuditStrongholds, LogPatrol / 依赖：AEnemyCharacter, ARuinsSquadDirector, RuinsStrongholdCVars
-// 挂载场景：ARuinsStrongholdDirector::Tick 每帧调用（内部按 GuardInterval 20Hz 批量）；一局固定生成、不重生。
+// 系统：玩法 / 职责：据点守卫巡逻的每拍推进与自证——各自独立切战斗（CurrentEnemy）/脱战回环、环上弧长取样、白名单胶囊扫掠、穿墙审计与限频日志 / 信号：无 / 方法：TickGuards, AuditStrongholds, LogPatrol, GetIgnoredEnemies / 依赖：AEnemyCharacter, ARuinsSquadDirector, RuinsStrongholdCVars
+// 挂载场景：ARuinsStrongholdDirector::Tick 每帧调用（2026-12-30 起按只累计、每帧限量错峰推进）；一局固定生成、不重生。
 
 #include "Gameplay/RuinsStrongholdDirector.h"
 
@@ -9,6 +9,8 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 #include "Gameplay/RuinsStrongholdCVars.h"
 
 namespace
@@ -41,16 +43,36 @@ namespace
     }
 }
 
-void ARuinsStrongholdDirector::TickGuards(float StepSeconds)
+const TArray<AActor*>& ARuinsStrongholdDirector::GetIgnoredEnemies(UWorld* World)
+{
+    // 注册表版本号变化（有怪生成/销毁）才重建，新增的怪当帧就被忽略；不再每拍 TActorIterator 全场景。
+    if (AEnemyCharacter::GetRegistryVersion() != CachedIgnoredEnemiesVersion)
+    {
+        CachedIgnoredEnemies.Reset();
+        for (const TWeakObjectPtr<AEnemyCharacter>& Weak : AEnemyCharacter::GetRegistry())
+        {
+            AEnemyCharacter* Enemy = Weak.Get();
+            if (IsValid(Enemy) && (!World || Enemy->GetWorld() == World)) CachedIgnoredEnemies.Add(Enemy);
+        }
+        CachedIgnoredEnemiesVersion = AEnemyCharacter::GetRegistryVersion();
+    }
+    return CachedIgnoredEnemies;
+}
+
+void ARuinsStrongholdDirector::TickGuards(float DeltaSeconds)
 {
     UWorld* World = GetWorld();
     if (!World) return;
-    TArray<AActor*> IgnoredEnemies;
-    for (TActorIterator<AEnemyCharacter> It(World); It; ++It) IgnoredEnemies.Add(*It);
+    const float NearInterval = FMath::Max(0.02f, GRuinsStrongholdGuardInterval);
+    const float FarInterval = FMath::Max(NearInterval, GRuinsStrongholdFarGuardInterval);
+    const int32 MaxPerFrame = GRuinsStrongholdGuardsPerFrame > 0 ? GRuinsStrongholdGuardsPerFrame : MAX_int32;
+    const APawn* Player = World->GetFirstPlayerController() ? World->GetFirstPlayerController()->GetPawn() : nullptr;
+    const float FarDistanceSq = FMath::Square(FMath::Max(0.f, GRuinsStrongholdFarDistance));
+    const TArray<AActor*>& IgnoredEnemies = GetIgnoredEnemies(World);
 
+    // ① 每帧：逐只累计真实经过的时间；战斗归属切换也每帧检查（发现玩家立刻交回 BT，不等低频拍）。
     for (FStronghold& Stronghold : Strongholds)
     {
-        if (Stronghold.Loop.Num() < 2 || Stronghold.LoopLength <= 1.f) continue;
         for (FGuardState& Guard : Stronghold.Guards)
         {
             AEnemyCharacter* Enemy = Guard.Actor.Get();
@@ -66,8 +88,39 @@ void ARuinsStrongholdDirector::TickGuards(float StepSeconds)
             {
                 Guard.bWasCombat = true;
                 Guard.StallSeconds = 0.f;
+                Guard.PendingStep = 0.f;   // 战斗中不累计，脱战不补跳
                 continue;
             }
+            Guard.PendingStep = FMath::Min(Guard.PendingStep + DeltaSeconds, 2.f);
+        }
+    }
+
+    // ② 分帧错峰推进：每帧最多处理 MaxPerFrame 只到点的守卫（远处用更低频率），尖峰被摊平成每帧小成本。
+    int32 Processed = 0;
+    for (FStronghold& Stronghold : Strongholds)
+    {
+        if (Stronghold.Loop.Num() < 2 || Stronghold.LoopLength <= 1.f) continue;
+        const int32 Num = Stronghold.Guards.Num();
+        if (Num <= 0) continue;
+        for (int32 Offset = 0; Offset < Num && Processed < MaxPerFrame; ++Offset)
+        {
+            const int32 Index = (Stronghold.GuardCursor + Offset) % Num;
+            FGuardState& Guard = Stronghold.Guards[Index];
+            AEnemyCharacter* Enemy = Guard.Actor.Get();
+            if (!IsValid(Enemy) || Enemy->Health <= 0.f || Enemy->IsDying()) continue;
+
+            float Interval = NearInterval;
+            if (!Player || FVector::DistSquared(Enemy->GetActorLocation(), Player->GetActorLocation()) > FarDistanceSq)
+            {
+                Interval = FarInterval;
+            }
+            if (Guard.PendingStep < Interval) continue;
+
+            Processed++;
+            Stronghold.GuardCursor = (Index + 1) % Num;
+            const float StepSeconds = Guard.PendingStep;
+            Guard.PendingStep = 0.f;
+
             if (Guard.bWasCombat)
             {
                 Guard.bWasCombat = false;
@@ -136,8 +189,10 @@ void ARuinsStrongholdDirector::AuditStrongholds()
     UWorld* World = GetWorld();
     if (!World) return;
     const double Now = World->GetTimeSeconds();
-    TArray<AActor*> IgnoredEnemies;
-    for (TActorIterator<AEnemyCharacter> It(World); It; ++It) IgnoredEnemies.Add(*It);
+    // 2026-12-30：审计按自己的间隔跑（原来挂在 5Hz 巡逻拍上 → 每 0.2s 全量 overlap+扫掠，是尖峰源之一）。
+    if (Now - LastStrongholdAuditTime < GRuinsStrongholdAuditInterval) return;
+    LastStrongholdAuditTime = Now;
+    const TArray<AActor*>& IgnoredEnemies = GetIgnoredEnemies(World);
 
     FCollisionObjectQueryParams Objects;
     Objects.AddObjectTypesToQuery(ECC_WorldStatic);
@@ -145,8 +200,6 @@ void ARuinsStrongholdDirector::AuditStrongholds()
 
     for (FStronghold& Stronghold : Strongholds)
     {
-        const bool bDue = (Now - Stronghold.LastAuditTime >= GRuinsStrongholdAuditInterval);
-        if (bDue) Stronghold.LastAuditTime = Now;
         for (FGuardState& Guard : Stronghold.Guards)
         {
             AEnemyCharacter* Enemy = Guard.Actor.Get();
@@ -159,7 +212,7 @@ void ARuinsStrongholdDirector::AuditStrongholds()
             Params.AddIgnoredActor(Enemy);
             Params.AddIgnoredActors(IgnoredEnemies);
             const FVector Location = Enemy->GetActorLocation();
-            if (bDue && World->OverlapAnyTestByObjectType(Location, FQuat::Identity, Objects, Shape, Params))
+            if (World->OverlapAnyTestByObjectType(Location, FQuat::Identity, Objects, Shape, Params))
             {
                 ++Stronghold.PenetrationCount;
                 if (Stronghold.PenetrationCount == 1)
@@ -177,15 +230,20 @@ void ARuinsStrongholdDirector::AuditStrongholds()
             {
                 if (!Previous->Equals(Location, 1.f))
                 {
-                    FHitResult Hit;
-                    if (World->SweepSingleByObjectType(Hit, *Previous, Location, FQuat::Identity, Objects, Shape, Params))
+                    // 隧道复核只在"单段位移比胶囊直径还长"时做（正常巡逻一拍 44cm < 68cm，不可能隧穿）。
+                    const float MovedCm = FVector::Dist(*Previous, Location);
+                    if (MovedCm > Capsule->GetScaledCapsuleRadius() * 2.f + 2.f)
                     {
-                        ++Stronghold.TunnelCount;
-                        if (Stronghold.TunnelCount == 1)
+                        FHitResult Hit;
+                        if (World->SweepSingleByObjectType(Hit, *Previous, Location, FQuat::Identity, Objects, Shape, Params))
                         {
-                            UE_LOG(LogTemp, Warning, TEXT("[Stronghold] 守卫审计：隧道 %s prev=%s now=%s hit=%s"),
-                                *Enemy->GetName(), *Previous->ToCompactString(), *Location.ToCompactString(),
-                                Hit.GetActor() ? *Hit.GetActor()->GetName() : TEXT("?"));
+                            ++Stronghold.TunnelCount;
+                            if (Stronghold.TunnelCount == 1)
+                            {
+                                UE_LOG(LogTemp, Warning, TEXT("[Stronghold] 守卫审计：隧道 %s prev=%s now=%s hit=%s"),
+                                    *Enemy->GetName(), *Previous->ToCompactString(), *Location.ToCompactString(),
+                                    Hit.GetActor() ? *Hit.GetActor()->GetName() : TEXT("?"));
+                            }
                         }
                     }
                 }

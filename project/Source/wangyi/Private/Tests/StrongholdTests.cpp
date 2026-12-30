@@ -52,10 +52,11 @@ bool FStrongholdPlanTest::RunTest(const FString& Parameters)
     ARuinsStrongholdDirector::BuildLoopPoints(FVector::ZeroVector, 500.f, 1, 0.f, Loop);
     TestEqual(TEXT("少于 2 点不生成环"), Loop.Num(), 0);
 
-    // ④ 守卫编制：只用 Basic/Scout，10 只时两种都在场
+    // ④ 守卫编制：只用 Basic/Scout，默认 5 只时两种都在场（2026-12-30 每据点守卫 10→5）
+    TestEqual(TEXT("默认守卫数 5"), ARuinsStrongholdDirector::DefaultGuardCount, 5);
     FRandomStream Stream(20261230);
     TArray<TSubclassOf<AEnemyCharacter>> Roster;
-    ARuinsStrongholdDirector::ComposeGuardRoster(10, Stream, Roster);
+    ARuinsStrongholdDirector::ComposeGuardRoster(5, Stream, Roster);
     int32 Basic = 0;
     int32 Scout = 0;
     for (const TSubclassOf<AEnemyCharacter>& Class : Roster)
@@ -63,7 +64,7 @@ bool FStrongholdPlanTest::RunTest(const FString& Parameters)
         if (Class == AMJEnemy_Basic::StaticClass()) ++Basic;
         else if (Class == AMJEnemy_Scout::StaticClass()) ++Scout;
     }
-    TestEqual(TEXT("编制 10 只"), Roster.Num(), 10);
+    TestEqual(TEXT("编制 5 只"), Roster.Num(), 5);
     TestTrue(TEXT("两种小怪都在场"), Basic > 0 && Scout > 0);
     TestTrue(TEXT("前两只固定 Basic + Scout"),
         Roster.Num() >= 2 && Roster[0] == AMJEnemy_Basic::StaticClass() && Roster[1] == AMJEnemy_Scout::StaticClass());
@@ -73,16 +74,16 @@ bool FStrongholdPlanTest::RunTest(const FString& Parameters)
     // ⑤ 守卫相位：均匀铺开、交替方向
     TArray<float> Distances;
     TArray<int32> Directions;
-    ARuinsStrongholdDirector::DistributeGuardPhases(1000.f, 10, Stream, Distances, Directions);
-    TestEqual(TEXT("相位数量=守卫数"), Distances.Num(), 10);
-    bool bInRange = Distances.Num() == 10;
+    ARuinsStrongholdDirector::DistributeGuardPhases(1000.f, 5, Stream, Distances, Directions);
+    TestEqual(TEXT("相位数量=守卫数"), Distances.Num(), 5);
+    bool bInRange = Distances.Num() == 5;
     for (const float Distance : Distances)
     {
         if (Distance < 0.f || Distance >= 1000.f) bInRange = false;
     }
     TestTrue(TEXT("相位都在 [0, 环长) 内"), bInRange);
     TestTrue(TEXT("方向按 +/- 交替"), Directions.Num() >= 2 && Directions[0] == 1 && Directions[1] == -1);
-    ARuinsStrongholdDirector::DistributeGuardPhases(0.f, 10, Stream, Distances, Directions);
+    ARuinsStrongholdDirector::DistributeGuardPhases(0.f, 5, Stream, Distances, Directions);
     TestEqual(TEXT("环长 0 不出相位"), Distances.Num(), 0);
 
     // ⑥ 丰厚掉落池 + 金币合计
