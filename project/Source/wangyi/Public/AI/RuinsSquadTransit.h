@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 
+class UWorld;
+
 /**
  * 边缘过境（Ruins.SquadMode=1）的路径几何。
  *
@@ -64,6 +66,17 @@ public:
 
     /** 折线长度（厘米，只算 XY）：验收"位移持续增长"和日志用 */
     static float PathLength(const TArray<FVector>& Points);
+
+    /** 纯判定：两点地面高度差是否还在同一层可走范围（楼梯/坡道连续）。 */
+    static bool IsFloorContinuous(float FromGroundZ, float ToGroundZ, float MaxStepZ);
+
+    /**
+     * 2026-12-30：把导航路径的**内部点**逐点贴到"从上一个贴地点可达的地面"（只改 Z、不动 XY，保留首尾端点）。
+     * 导航网格点可能悬空/落在别的楼层，运行时却按地面贴地；不贴地会让预检通过、运行时被挡。
+     * OutAdjusted=修正 Z 的点数、OutDropped=与上一层不连续而丢弃的点数、OutMaxDelta=修正点与导航原 Z 的最大偏差。
+     */
+    static void CanonicalizeGroundPath(UWorld* World, TArray<FVector>& Path, float MaxStepZ,
+        float LayerMinZ, float LayerMaxZ, int32& OutAdjusted, int32& OutDropped, float& OutMaxDelta);
 };
 
 // ==== 边缘过境开关（变量实体与 FAutoConsoleVariableRef 在 RuinsSquadTransit.cpp）====
@@ -79,5 +92,7 @@ extern float GRuinsSquadBossChance;
 extern int32 GRuinsSquadMaxCount;
 // 1 = 被 AI 移动 LOD 冻结的队伍沿路径廉价推进（不扫掠/不寻路），默认开
 extern int32 GRuinsSquadFrozenAdvance;
+// 导航路径点贴地/同层连续性最大高度差（cm，默认 300；超过视为跨层/跳层点）
+extern float GRuinsSquadPathMaxStepZ;
 // 冻结推进的批量间隔（秒）：远处看不见，按间隔批量位移（默认 0.2s = 5Hz）
 extern float GRuinsSquadFrozenInterval;

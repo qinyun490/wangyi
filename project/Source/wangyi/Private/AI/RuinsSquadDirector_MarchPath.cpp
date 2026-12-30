@@ -177,7 +177,7 @@ bool ARuinsSquadDirector::RefreshMarchPath(FSquad& Squad) const
 }
 
 bool ARuinsSquadDirector::RepairMarchPath(UWorld* World, TArray<FVector>& Path, float Radius, float HalfHeight,
-    int32& OutRepaired, int32& OutUnrepaired) const
+    int32& OutRepaired, int32& OutUnrepaired)
 {
     OutRepaired = 0;
     OutUnrepaired = 0;

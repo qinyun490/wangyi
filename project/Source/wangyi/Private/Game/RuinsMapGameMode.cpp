@@ -12,6 +12,7 @@
 #include "BrainComponent.h"
 #include "Gameplay/ExtractionActors.h"
 #include "Gameplay/RuinsPuzzleSubsystem.h"
+#include "Gameplay/RuinsStrongholdDirector.h"
 #include "Inventory/InventoryComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
@@ -210,6 +211,11 @@ void ARuinsMapGameMode::Tick(float DeltaSeconds)
                 if (SquadDirector)
                 {
                     SquadDirector->RegisterLevel(Level, bDungeon);
+                }
+                // 怪物据点：与边缘队分开计数；自己等谜题初始化完成后再选建筑区生成（幂等）。
+                if (!StrongholdDirector)
+                {
+                    StrongholdDirector = GetWorld()->SpawnActor<ARuinsStrongholdDirector>();
                 }
                 // 供奉台与区域首领（自 main 并入；刷的是 Warden/Sentinel/King 三型，与编队调度不重叠）
                 UpdateBossRoom(Level, bDungeon);

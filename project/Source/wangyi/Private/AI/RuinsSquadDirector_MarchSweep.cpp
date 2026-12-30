@@ -175,7 +175,7 @@ bool ARuinsSquadDirector::IsMarchCapsuleFree(UWorld* World, const FVector& Capsu
 
 ARuinsSquadDirector::FMarchSteerResult ARuinsSquadDirector::SteerMarchActor(AActor* Actor,
     const FVector& TargetLocation, float MaxStepCm, const FRotator& TargetRotation, float PreferredAngleDeg,
-    const TArray<AActor*>* IgnoredActors) const
+    const TArray<AActor*>* IgnoredActors, bool bStraightOnly)
 {
     FMarchSteerResult Result;
     UWorld* World = IsValid(Actor) ? Actor->GetWorld() : nullptr;
@@ -313,7 +313,7 @@ ARuinsSquadDirector::FMarchSteerResult ARuinsSquadDirector::SteerMarchActor(AAct
         return true;
     };
     bool bFound = SweepAngle(0);   // 正对目标可走 → 永远走直线
-    if (!bFound)
+    if (!bFound && !bStraightOnly)
     {
         // 防抖：上次成功的偏角仍可走就优先沿用；否则按偏角从小到大找第一个通畅方向
         if (!FMath::IsNearlyZero(PreferredAngleDeg, 0.01f))

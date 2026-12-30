@@ -21,6 +21,13 @@
 #include "Weapons/Weapon_Base.h"
 #include "Weapons/Weapon_DataAsset.h"
 #include "Weapons/Weapon_Crossbow.h"
+#include "HAL/IConsoleManager.h"
+
+// 2026-12-30：可见模型横向远大于 34 胶囊（运行实测 Basic 组件半宽 88~101cm，胶囊 R34），
+// 用户看到的"巡逻队穿墙"是模型穿墙而非胶囊。只缩可见网格的 X/Y（胶囊/战斗/动画逻辑不动）。
+static int32 GRuinsEnemyMeshFit = 1;
+static FAutoConsoleVariableRef GRuinsEnemyMeshFitRef(TEXT("Ruins.EnemyMeshFit"), GRuinsEnemyMeshFit,
+    TEXT("怪物可见网格横向适配胶囊（1=开，默认；0=关闭，用于对照模型穿墙）"), ECVF_Default);
 
 namespace
 {
@@ -117,6 +124,32 @@ void AMJEnemyBase::BeginPlay()
 		// 2026-12-23 朝向：怪物模型与探索者同套美术（前向 +Y），Actor 前向 +X —— 不设这个相对旋转，视觉
 		// 永远比 Actor 朝向偏 90°（侧身走/攻击）。武器挂在 hand_r 上会跟着一起转。
 		GetMesh()->SetRelativeRotation(FRotator(0.f, GRuinsEnemyMeshYaw, 0.f));
+		// 2026-12-30 可见网格横向适配：资产/当前组件包围盒都比胶囊宽得多（实测 2m 级 vs 胶囊 0.68m）。
+		// 只缩 X/Y（Yaw -90，两轴都覆盖），保留 Z 高度；胶囊、移动、战斗、动画播放都不动。
+		if (GRuinsEnemyMeshFit > 0 && GetCapsuleComponent())
+		{
+			const FBoxSphereBounds AssetBounds = MonsterMesh->GetBounds();
+			const FBoxSphereBounds CompBounds = GetMesh()->Bounds;
+			const float Horizontal = FMath::Max(
+				FMath::Max(FMath::Abs(AssetBounds.BoxExtent.X), FMath::Abs(AssetBounds.BoxExtent.Y)),
+				FMath::Max(FMath::Abs(CompBounds.BoxExtent.X), FMath::Abs(CompBounds.BoxExtent.Y)));
+			const float Target = GetCapsuleComponent()->GetScaledCapsuleRadius() * 0.75f;
+			if (Horizontal > Target && Target > 1.f)
+			{
+				const float Fit = Target / Horizontal;
+				FVector Scale = GetMesh()->GetRelativeScale3D();
+				Scale.X *= Fit;
+				Scale.Y *= Fit;
+				GetMesh()->SetRelativeScale3D(Scale);
+				static bool bMeshFitLogged = false;
+				if (!bMeshFitLogged)
+				{
+					bMeshFitLogged = true;
+					UE_LOG(LogTemp, Display, TEXT("[Enemy] 可见网格适配：%s 水平半宽 %.0fcm → 目标 %.0fcm（胶囊半径 %.0f），XY 缩放 ×%.2f"),
+						*GetName(), Horizontal, Target, GetCapsuleComponent()->GetScaledCapsuleRadius(), Fit);
+				}
+			}
+		}
 
 		HeadPart->SetVisibility(false, true);
 		TorsoPart->SetVisibility(false, true);

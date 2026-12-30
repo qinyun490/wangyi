@@ -160,6 +160,8 @@ bool URuinsPuzzleSubsystem::EnsureInitialized()
         AExtractionChest* ChestActor = *It;
         if (!IsValid(ChestActor) || ChestActor->IsActorBeingDestroyed()) continue;
         if (ChestActor->ActorHasTag(TEXT("RuinsPuzzleVault"))) continue;
+        // 2026-12-30：据点箱子只做搜刮奖励，不参与 4 张箱源纸条的宿主随机绑定。
+        if (ChestActor->ActorHasTag(TEXT("RuinsStronghold"))) continue;
         if (ChestActor->GetOwner() && ChestActor->GetOwner()->IsA<ARuinsCryptexChest>()) continue;
         if (ULevel* Level = ChestActor->GetLevel(); Level && !Level->bIsVisible) continue;
         Containers.Add(ChestActor);

@@ -32,7 +32,7 @@ float GRuinsSquadMarchSweep = 1.f;
 static FAutoConsoleVariableRef GRuinsSquadMarchSweepRef(
     TEXT("Ruins.SquadMarchSweep"),
     GRuinsSquadMarchSweep,
-    TEXT("边缘队直驱行进胶囊扫掠碰撞（1=开，默认；0=关，仅 A/B 性能基线/回退用）"),
+    TEXT("边缘队直驱行进碰撞（1=多方向绕行，默认；0=只试正前方单次扫掠，性能基线——仍做扫掠+写前复核，绝不关碰撞）"),
     ECVF_Default);
 
 namespace
@@ -116,6 +116,15 @@ void ARuinsSquadDirector::TickMarchEdgeSquads(float DeltaSeconds)
         return;
     }
     const double Now = World->GetTimeSeconds();
+    if (GRuinsSquadMarchSweep <= 0.f)
+    {
+        static bool bSweepZeroWarned = false;
+        if (!bSweepZeroWarned)
+        {
+            bSweepZeroWarned = true;
+            UE_LOG(LogTemp, Warning, TEXT("[Squad] Ruins.SquadMarchSweep=0：只试正前方单次扫掠（仍做扫掠+写前复核，不会关碰撞）"));
+        }
+    }
     // 2026-12-24：怪物部位碰撞体是 WorldDynamic，同伴会互相算成"被挡"（0° 被挡按打点 ~25%）→ 统一忽略同类，只把地图几何当墙
     TArray<AActor*> IgnoredEnemies;
     for (TActorIterator<AEnemyCharacter> It(World); It; ++It)
@@ -257,11 +266,12 @@ void ARuinsSquadDirector::TickMarchEdgeSquads(float DeltaSeconds)
             }
         };
 
-        if (GRuinsSquadMarchSweep > 0.f)
         {
+            // 2026-12-30：即使 Ruins.SquadMarchSweep=0（性能基线）也只写经过扫掠+写前复核的位置，不再有无校验写入。
+            const bool bStraightOnly = GRuinsSquadMarchSweep <= 0.f;
             const FVector HeadBefore = Head->GetActorLocation();
             const FMarchSteerResult HeadSteer = SteerMarchActor(Head, HeadTarget, Speed * StepDelta,
-                HeadRotation, Squad.MarchSteerAngleDeg, &IgnoredEnemies);
+                HeadRotation, Squad.MarchSteerAngleDeg, &IgnoredEnemies, bStraightOnly);
             Absorb(HeadSteer);
             if (HeadSteer.bMoved)
             {
@@ -281,12 +291,6 @@ void ARuinsSquadDirector::TickMarchEdgeSquads(float DeltaSeconds)
             const float NearestArc = ClosestDistanceAlongPath(Squad.MarchPath, HeadAfter);
             const float PositionalCommit = FMath::Clamp(NearestArc - Squad.MarchDistanceCm, 0.f, Speed * StepDelta);
             Squad.MarchDistanceCm = FMath::Min(Squad.MarchTotalLengthCm, Squad.MarchDistanceCm + FMath::Max(ForwardCommit, PositionalCommit));
-        }
-        else
-        {
-            // CVar=0：仅性能 A/B / 回退基线（不校验碰撞）
-            Head->SetActorLocationAndRotation(HeadTarget, HeadRotation, false, nullptr, ETeleportType::None);
-            Squad.MarchDistanceCm = TentativeDistance;
         }
 
         // 卡死兜底（2026-12-24）：连续所有候选方向被挡 ≥ 3 秒（被卡在死角，绕不出去）→ 回收整队，
@@ -363,7 +367,6 @@ void ARuinsSquadDirector::TickMarchEdgeSquads(float DeltaSeconds)
             const FRotator FollowerRotation = FMath::RInterpTo(Follower->GetActorRotation(),
                 FRotator(0.f, FollowerYaw, 0.f), StepDelta, 6.f + static_cast<float>(Seed % 5u));
 
-            if (GRuinsSquadMarchSweep > 0.f)
             {
                 // 落点必须先在自由空间：被占就把横偏逐步缩到 0（退回路径线）；路径线也被挡就只朝路径线方向 steer 小步
                 FVector ChosenTarget = FormationTarget;
@@ -376,12 +379,8 @@ void ARuinsSquadDirector::TickMarchEdgeSquads(float DeltaSeconds)
                 const FVector SteerTarget = bTargetFree ? ChosenTarget : PathLineTarget;
                 const float FollowerMaxStep = FMath::Max(MarchFollowerMaxStepCm, Speed * StepDelta);
                 const FMarchSteerResult FollowerSteer = SteerMarchActor(Follower, SteerTarget,
-                    FollowerMaxStep, FollowerRotation, 0.f, &IgnoredEnemies);
+                    FollowerMaxStep, FollowerRotation, 0.f, &IgnoredEnemies, GRuinsSquadMarchSweep <= 0.f);
                 Absorb(FollowerSteer);
-            }
-            else
-            {
-                Follower->SetActorLocationAndRotation(FormationTarget, FollowerRotation, false, nullptr, ETeleportType::None);
             }
         }
         // ---- 限频日志（每队每 5 秒一条；到终点也补一条便于验收）----

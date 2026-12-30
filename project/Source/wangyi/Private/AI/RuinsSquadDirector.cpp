@@ -321,6 +321,9 @@ void ARuinsSquadDirector::Tick(float DeltaSeconds)
         }
     }
 
+    // ①.8 行进审计（2026-12-30，内部 0.5s 限频）：只读复核边缘队成员胶囊是否与几何重叠、上段是否穿墙。
+    AuditMarchOverlap();
+
     // ② 边缘过境（Ruins.SquadMode=1，默认）：冻结推进 + 错峰生成 + 到边离场。
     //    它自己管节奏（Ruins.SquadSpawnInterval），所以放在下面的"按刷新周期补满"之前。
     if (TickEdgeTransit(DeltaSeconds)) return;

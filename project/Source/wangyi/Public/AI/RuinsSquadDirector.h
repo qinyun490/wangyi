@@ -87,9 +87,7 @@ public:
         TArray<FVector> MarchPath;         // 缓存的路径折线（Points 的世界位置）
         double LastMarchLogTime = -1000.0; // 上一次"行进"限频日志的世界时刻
 
-        // ==== 行进碰撞（2026-12-23 治"沿直线穿墙"；2026-12-24 白名单式候选方向）====
-        // 每次位移都走胶囊扫掠无命中的候选方向；起点嵌进几何只沿脱出法线弹开（限 1 次/拍）；
-        // 弧长只按实际前进提交；被挡/全堵原地不动（绝不写未验证位置）。
+        // ==== 行进碰撞（2026-12-24 白名单式候选方向；只写已扫掠+复核位置）====
         float MarchStallSeconds = 0.f;        // 连续"所有候选方向都被挡"的累计时长
         float MarchSteerAngleDeg = 0.f;       // 上一次成功的方向偏角（防抖，0° 被挡时下一拍优先沿用）
         int32 MarchBlockedCount = 0;          // 正对目标（0°）被挡次数（队头 + 跟随者）
@@ -99,7 +97,6 @@ public:
         int32 MarchRejectedWriteCount = 0;    // 写前复核没通过而被拦下（未写入）的次数；安全拦截，不是穿墙
         int32 MarchPathRepairCount = 0;       // 生成时路径预检成功插入绕行点的段数
         int32 MarchPathUnrepairedCount = 0;   // 生成时路径预检没能修正的段数
-        double LastMarchCollisionLogTime = -1000.0;
     };
 
     /** 由 GameMode 在子关卡可见后调用：登记该层的路线，并立刻按上限刷满 */
@@ -205,7 +202,26 @@ public:
     // 胶囊中心（脚底点 + 半高 + 2）是否不与 WorldStatic/WorldDynamic 重叠（生成点/跟随者落点/初始站位共用；公开供 RuinsSquadBuilder 调用）
     static bool IsMarchCapsuleFree(UWorld* World, const FVector& CapsuleCenter, const AActor* IgnoreActor = nullptr,
         const TArray<AActor*>* IgnoredActors = nullptr);
+
+    // ==== 白名单移动（2026-12-30 公开给据点守卫复用；仍只写经过扫掠+写前复核的位置）====
+    struct FMarchSteerResult
+    {
+        bool bMoved = false, bBlocked = false, bEscaped = false, bDirectBlocked = false;
+        float AngleDeg = 0.f;
+        int32 Hits = 0, RejectedWrites = 0;
+    };
+    // bStraightOnly=true：只试正前方（SquadMarchSweep=0 的性能基线）——仍做扫掠与写前复核，不再关碰撞。
+    static FMarchSteerResult SteerMarchActor(AActor* Actor, const FVector& TargetLocation, float MaxStepCm,
+        const FRotator& TargetRotation, float PreferredAngleDeg, const TArray<AActor*>* IgnoredActors = nullptr,
+        bool bStraightOnly = false);
+    static bool RepairMarchPath(UWorld* World, TArray<FVector>& Path, float Radius, float HalfHeight,
+        int32& OutRepaired, int32& OutUnrepaired);
 private:
+    // 行进审计（2026-12-30）：每 0.5s 用实际胶囊复核边缘队成员的位置/上段位移，穿透与隧道应为 0。
+    void AuditMarchOverlap();
+    int32 MarchAuditChecks = 0, MarchPenetrationCount = 0, MarchTunnelCount = 0;
+    double LastMarchAuditTime = -1000.0, LastMarchAuditLogTime = -1000.0;
+    TMap<TWeakObjectPtr<AEnemyCharacter>, FVector> MarchAuditLastLocations;
     // ---- 帧时间仪表的实现（RuinsSquadDirector_Perf.cpp，从 .cpp 拆出以守住 ≤400 行）----
     static constexpr int32 FrameRingCapacity = 600;   // 10 秒 @60fps 的定长环形缓冲（p95 就从这里排序取）
     static constexpr int32 EventRingCapacity = 8;     // 最近 8 条关键事件（顿卡现场对应用）
@@ -337,24 +353,8 @@ private:
     // 刷新路径折线缓存（Points → FVector[] + 总长）；有点位失效时返回 false
     bool RefreshMarchPath(FSquad& Squad) const;
 
-    // ==== 行进碰撞（实现见 RuinsSquadDirector_MarchSweep.cpp，2026-12-24 白名单式）====
+    // ==== 行进碰撞（实现见 RuinsSquadDirector_MarchSweep.cpp，2026-12-24 白名单式；SteerMarchActor/RepairMarchPath 已在 public）====
     // 候选方向逐一胶囊扫掠，只写无命中的已验证位置；全被挡原地不动；起点嵌进几何只沿脱出法线弹开（1 次/拍）。
-    struct FMarchSteerResult
-    {
-        bool bMoved = false;
-        bool bBlocked = false;
-        bool bEscaped = false;
-        bool bDirectBlocked = false;
-        float AngleDeg = 0.f;
-        int32 Hits = 0;
-        int32 RejectedWrites = 0;
-    };
-    FMarchSteerResult SteerMarchActor(AActor* Actor, const FVector& TargetLocation, float MaxStepCm,
-        const FRotator& TargetRotation, float PreferredAngleDeg, const TArray<AActor*>* IgnoredActors = nullptr) const;
-
-    // 生成路径时逐段胶囊扫掠预检：被挡就尝试中点 V 形绕行 / 整段横向偏移插点；OutRepaired/OutUnrepaired 记修正与未修正段数
-    bool RepairMarchPath(UWorld* World, TArray<FVector>& Path, float Radius, float HalfHeight,
-        int32& OutRepaired, int32& OutUnrepaired) const;
 
     // 销毁一支边缘队本次生成的临时路点（旧固定路线的点位属于关卡，绝不销毁）
     void ReleaseSquadPoints(FSquad& Squad);

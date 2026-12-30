@@ -36,6 +36,8 @@ private:
     UPROPERTY(EditDefaultsOnly, Category="巡逻", meta=(DisplayName="地下巡逻怪物类")) TSubclassOf<ARuinsPatrolGuard> UndergroundGuard;
     // 巡逻编队调度器（2026-12-02）：维持地表/地下总量上限（死亡补刷）+ 横穿队伍到终点离场
     UPROPERTY() TObjectPtr<class ARuinsSquadDirector> SquadDirector;
+    // 怪物据点导演（2026-12-30）：容器密集簇选建筑区，一次性生成箱子/金币/守卫（与边缘队独立计数）
+    UPROPERTY() TObjectPtr<class ARuinsStrongholdDirector> StrongholdDirector;
 
     // ==== 首领刷新与祭坛（自 main 并入）====
     // 由 Config 读（DefaultGame.ini 的 [/Script/wangyi.RuinsMapGameMode] 已配好两条概率）

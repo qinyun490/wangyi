@@ -200,10 +200,7 @@ bool ARuinsSquadDirector::TrySpawnEdgeSquad(int32 LayerIndex)
     TArray<AActor*> IgnoredEnemies;
     for (TActorIterator<AEnemyCharacter> It(World); It; ++It)
     {
-        if (IsValid(*It))
-        {
-            IgnoredEnemies.Add(*It);
-        }
+        if (IsValid(*It)) IgnoredEnemies.Add(*It);
     }
 
     // ---- 1) 边界取样：出生边 = 离玩家最近的地图边界，目的地 = 对侧边界 ----
@@ -246,30 +243,33 @@ bool ARuinsSquadDirector::TrySpawnEdgeSquad(int32 LayerIndex)
     if (NavPath->IsPartial()) Path.Add(EndPoint);
     Path[0] = StartPoint;
     Path.Last() = EndPoint;
+    // 2.2) 导航点贴地/同层化（2026-12-30）：导航 Z 可能悬空/落别的楼层，运行时却按地面，预检会按错高度放行。
+    int32 GroundAdjusted = 0, GroundDropped = 0;
+    float GroundMaxDelta = 0.f;
+    FRuinsSquadTransit::CanonicalizeGroundPath(World, Path, GRuinsSquadPathMaxStepZ,
+        Layer.Bounds.Min.Z, Layer.Bounds.Max.Z, GroundAdjusted, GroundDropped, GroundMaxDelta);
 
-    // ---- 2.5) 路径段胶囊预检：逐段扫掠；被挡先试中点 V 形绕行、再试整段横向偏移。
-    //          只要还有未修正段就丢弃本次（绝不穿墙/无路径硬刷），下一拍重采样。 ----
-    int32 RepairedSegments = 0;
-    int32 UnrepairedSegments = 0;
+    // 2.5) 路径段胶囊预检：逐段扫掠；被挡先试中点 V 形绕行、再试整段横向偏移；有未修正段就丢弃重采样。
+    int32 RepairedSegments = 0, UnrepairedSegments = 0;
     RepairMarchPath(World, Path, 34.f, 88.f, RepairedSegments, UnrepairedSegments);
     if (Path.Num() < 2) return false;
-    const int32 TotalRepairSegments = Path.Num() - 1;
     const double Now = World->GetTimeSeconds();
-    if ((RepairedSegments > 0 || UnrepairedSegments > 0) && (Now - GLastEdgeRepairLogTime) >= 5.0)
+    if ((RepairedSegments > 0 || UnrepairedSegments > 0 || GroundAdjusted > 0 || GroundDropped > 0)
+        && (Now - GLastEdgeRepairLogTime) >= 5.0)
     {
         GLastEdgeRepairLogTime = Now;
+        if (GroundAdjusted > 0 || GroundDropped > 0)
+        {
+            UE_LOG(LogTemp, Display, TEXT("[Squad] 导航路径贴地：修正 %d 点、丢弃跨层 %d 点、最大 Z 偏差 %.0fcm（按上一贴地点同层取地面）"),
+                GroundAdjusted, GroundDropped, GroundMaxDelta);
+        }
         UE_LOG(LogTemp, Display, TEXT("[Squad] 路径预检（胶囊扫掠）：修正 %d 段、未修正 %d 段、最终 %d 点"),
             RepairedSegments, UnrepairedSegments, Path.Num());
         if (UnrepairedSegments > 0)
-        {
             UE_LOG(LogTemp, Display, TEXT("[Squad] 路径预检：%d/%d 段未修正 → 丢弃本次生成并重采样"),
-                UnrepairedSegments, TotalRepairSegments);
-        }
+                UnrepairedSegments, Path.Num() - 1);
     }
-    if (UnrepairedSegments > 0)
-    {
-        return false;
-    }
+    if (UnrepairedSegments > 0) return false;
 
     // ---- 3) 用 ARuinsPatrolPoint 落地：运行时临时点位，bClosedLoop=false，离场时销毁 ----
     TArray<ARuinsPatrolPoint*> TempPoints;
