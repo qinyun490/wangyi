@@ -63,7 +63,7 @@ public:
 
     /**
      * 边缘过境的两种队型构成（纯函数，可单测）：
-     *  - Normal：只含 Basic + Scout，成员数在 NormalSize 的 ±2 内随机（默认 12 → 10~14），至少各 1 只
+     *  - Normal：只含 Basic + Scout，成员数在 NormalSize 的 ±2 内随机（默认 6 → 4~8），至少各 1 只
      *  - Boss：恰好 1 只，从 Ranged / Heavy / Support 随机一种
      */
     static void ComposeEdgeSquad(ESquadKind Kind, int32 NormalSize, FRandomStream& Stream,

@@ -20,11 +20,11 @@ static FAutoConsoleVariableRef GRuinsSquadSpawnIntervalRef(
     TEXT("边缘过境刷新时钟：每多少秒只尝试生成一支队伍（默认 15.0；最多 Ruins.SquadMaxCount 队）"),
     ECVF_Default);
 
-int32 GRuinsSquadNormalSize = 12;
+int32 GRuinsSquadNormalSize = 6;
 static FAutoConsoleVariableRef GRuinsSquadNormalSizeRef(
     TEXT("Ruins.SquadNormalSize"),
     GRuinsSquadNormalSize,
-    TEXT("边缘过境小怪队人数（默认 12；实际在 ±2 内随机 → 10~14；首领队恒 1）"),
+    TEXT("边缘过境小怪队人数（默认 6；实际在 ±2 内随机 → 4~8；首领队恒 1）"),
     ECVF_Default);
 
 float GRuinsSquadBossChance = 0.1f;

@@ -1017,7 +1017,7 @@
                         {
                             "id":  "SQUAD-27",
                             "doc":  "docs/Agent/03_文件框架设计.md §3.18",
-                            "designPoint":  "边缘过境两种队型：小怪队=不含首领的 Basic(M01)+Scout(M02) 10~14 只；首领队=单只 Ranged(B01)/Heavy(B02)/Support(H01)；每次 10% 概率首领",
+                            "designPoint":  "边缘过境两种队型：小怪队=不含首领的 Basic(M01)+Scout(M02) 4~8 只（SquadNormalSize 默认 6，±2）；首领队=单只 Ranged(B01)/Heavy(B02)/Support(H01)；每次 10% 概率首领",
                             "checkType":  "symbol",
                             "checkTarget":  "project/Source/wangyi/Private/AI/RuinsSquadBuilder.cpp",
                             "symbol":  "ComposeEdgeSquad/RollEdgeSquadKind",

@@ -1,4 +1,4 @@
-// 系统：测试 / 职责：验证边缘过境两种巡逻队的纯逻辑——小怪队无首领且只含 Basic(M01)/Scout(M02)、数量较多（默认 10~14），
+// 系统：测试 / 职责：验证边缘过境两种巡逻队的纯逻辑——小怪队无首领且只含 Basic(M01)/Scout(M02)、数量为默认 ±2（现默认 6 → 4~8），
 //         首领队恰好 1 只且是 Ranged(B01)/Heavy(B02)/Support(H01)；首领概率 10% 与 0/1 边界 / 信号：无 / 方法：RunTest / 依赖：FRuinsSquadBuilder
 // 挂载场景：Automation RunTests Wangyi.AI.SquadTypes（纯逻辑，不起世界）
 
@@ -40,7 +40,7 @@ bool FMJSquadTypesTest::RunTest(const FString& Parameters)
     TestTrue(*FString::Printf(TEXT("默认 10%% 首领概率实测 %d/%d（期望 800~1200）"), BossRolls, Rolls),
         BossRolls >= 800 && BossRolls <= 1200);
 
-    // ---- 小怪队：无首领，只含 Basic/Scout，品种齐全，人数 10~14（默认 12±2）----
+    // ---- 小怪队：无首领，只含 Basic/Scout，品种齐全，人数 4~8（默认 6±2）----
     bool bNormalShapeOk = true;
     bool bSawBasic = false;
     bool bSawScout = false;
@@ -51,7 +51,7 @@ bool FMJSquadTypesTest::RunTest(const FString& Parameters)
         TArray<TSubclassOf<AEnemyCharacter>> Order;
         FRuinsSquadBuilder::ComposeEdgeSquad(ESquadKind::Normal, GRuinsSquadNormalSize, Stream, Order);
 
-        if (Order.Num() < 10 || Order.Num() > 14)
+        if (Order.Num() < 4 || Order.Num() > 8)
         {
             bNormalShapeOk = false;
         }
@@ -79,7 +79,7 @@ bool FMJSquadTypesTest::RunTest(const FString& Parameters)
             bBothTypes = false;
         }
     }
-    TestTrue(TEXT("小怪队人数在 10~14（默认 12±2）"), bNormalShapeOk);
+    TestTrue(TEXT("小怪队人数在 4~8（默认 6±2）"), bNormalShapeOk);
     TestTrue(TEXT("小怪队含 Basic(M01)"), bSawBasic);
     TestTrue(TEXT("小怪队含 Scout(M02)"), bSawScout);
     TestFalse(TEXT("小怪队不含首领单位（Ranged/Heavy/Support）"), bSawBossClass);
@@ -137,7 +137,7 @@ bool FMJSquadTypesTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("NormalSize=10 时人数在 8~12"), bSizedOk);
 
     // 默认 CVar 值本身也是口径的一部分
-    TestEqual(TEXT("默认小怪队人数 12"), GRuinsSquadNormalSize, 12);
+    TestEqual(TEXT("默认小怪队人数 6（原 12 的一半）"), GRuinsSquadNormalSize, 6);
     TestEqual(TEXT("默认首领概率 0.1"), GRuinsSquadBossChance, 0.1f);
 
     return true;

@@ -84,7 +84,7 @@ public:
 extern int32 GRuinsSquadMode;
 // 刷新时钟间隔（秒）：每过一个间隔才尝试生成一支队伍（默认 15 秒）
 extern float GRuinsSquadSpawnInterval;
-// 小怪巡逻队人数（默认 12；实际在 ±2 内随机 → 10~14；首领队恒 1）
+// 小怪巡逻队人数（默认 6；实际在 ±2 内随机 → 4~8；首领队恒 1）
 extern int32 GRuinsSquadNormalSize;
 // 首领巡逻队概率（默认 0.1 = 10%）
 extern float GRuinsSquadBossChance;
